@@ -540,18 +540,33 @@ const defaultSettings = {
 // تم إلغاء استخدام أي منتجات تجريبية أو مثبتة داخل الكود نهائياً
 // الاعتماد الحصري هو على بيانات الشامل لايت المحفوظة في قاعدة بيانات Supabase الدائمة
 
-// ذاكرة تخزين مؤقت للمنتجات (تُحدَّث عند كل عملية تعديل أو مزامنة)
-let _productsCache = null;
-let _invoicesCache = null;
-let _invoicesCacheTime = 0;
-let _receiptsCache = null;
-let _receiptsCacheTime = 0;
-let _customersCache = null;
-let _customersCacheTime = 0;
-let _suppliersCache = null;
-let _suppliersCacheTime = 0;
+// ذاكرة تخزين مؤقت فائقة السرعة للمنتجات والبيانات (تُهيَّأ فوراً من الملفات المحلية لمنع أي تجميد عند بدء التشغيل)
+let _productsCache = (function() {
+  try {
+    const prods = readJson(PRODUCTS_FILE, null);
+    return (Array.isArray(prods) && prods.length > 0)
+      ? prods.filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))))
+      : null;
+  } catch (_) { return null; }
+})();
+let _productsCacheTime = _productsCache ? Date.now() : 0;
+let _invoicesCache = (function() {
+  try { return readJson(INVOICES_FILE, null); } catch (_) { return null; }
+})();
+let _invoicesCacheTime = _invoicesCache ? Date.now() : 0;
+let _receiptsCache = (function() {
+  try { return readJson(RECEIPTS_FILE, null); } catch (_) { return null; }
+})();
+let _receiptsCacheTime = _receiptsCache ? Date.now() : 0;
+let _customersCache = (function() {
+  try { return readJson(CUSTOMERS_FILE, null); } catch (_) { return null; }
+})();
+let _customersCacheTime = _customersCache ? Date.now() : 0;
+let _suppliersCache = (function() {
+  try { return readJson(SUPPLIERS_FILE, null); } catch (_) { return null; }
+})();
+let _suppliersCacheTime = _suppliersCache ? Date.now() : 0;
 const CUSTOMERS_CACHE_TTL_MS = 15 * 1000; // 15 ثانية لتحديث فوري للأرصدة
-let _productsCacheTime = 0;
 let _storeConfigCache = null;
 let _storeConfigCacheTime = 0;
 let _settingsCache = null;

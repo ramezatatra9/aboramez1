@@ -14,33 +14,12 @@
   <meta property="og:title" content="شركة ابو رامز للأجهزة الكهربائية">
   <meta property="og:description" content="لوحة التحكم والإدارة الرسمية المعتمدة">
   
-  <!-- Force clear old Service Workers on every page load to prevent stale JS caching -->
+  <!-- Safe Boot Setup & PIN Lock Fallback -->
   <script>
     (function() {
-      // Immediately force-unregister ANY old service worker so stale JS is never served
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function(regs) {
-          var currentVersion = 'aboramez-pos-v11.0.7';
-          regs.forEach(function(reg) {
-            // Check if this SW is outdated
-            if (reg.active && reg.active.scriptURL) {
-              reg.unregister().then(function() {
-                console.log('[Boot] Old Service Worker unregistered');
-              });
-            }
-          });
-        }).catch(function(){});
-        // Also purge ALL caches to ensure fresh JS
-        if ('caches' in window) {
-          caches.keys().then(function(keys) {
-            keys.forEach(function(k) { caches.delete(k); });
-          }).catch(function(){});
-        }
-      }
       // Inline fallback: if pin-barcode.js fails to load or crashes, these still work
       window.__pinFallbackReady = false;
       window.pinKeyPress = window.pinKeyPress || function(digit) {
-        // Fallback will be overwritten by pin-barcode.js when it loads
         console.warn('[Fallback] pinKeyPress called before pin-barcode.js loaded, digit:', digit);
       };
       window.pinKeyDelete = window.pinKeyDelete || function() {
@@ -1164,6 +1143,9 @@
             <h3>لا توجد سندات قبض بعد</h3>
             <p>قم بإصدار أول سند قبض من النموذج المجاور</p>
           </div>
+
+          <!-- شريط ترقيم صفحات السندات فائق السرعة -->
+          <div class="catalog-pagination" id="receiptsPagination" style="margin-top: 1rem;"></div>
         </div>
       </div>
     </section>
@@ -1303,6 +1285,9 @@
             <h3>لا توجد حسابات مطابقة للبحث أو الفلتر المحدد</h3>
             <p>يمكنك تغيير خيارات الفلتر أو إضافة حساب جديد</p>
           </div>
+
+          <!-- شريط ترقيم صفحات حسابات الزبائن والموردين فائق السرعة -->
+          <div class="catalog-pagination" id="customersPagination" style="margin-top: 1rem;"></div>
         </div>
 
 
@@ -1786,6 +1771,9 @@
           <h3>لا توجد فواتير سابقة حتى الآن</h3>
           <p>قم بإنشاء فاتورتك الأولى من تبويب "إنشاء فاتورة جديدة"</p>
         </div>
+
+        <!-- شريط ترقيم صفحات الفواتير فائق السرعة -->
+        <div class="catalog-pagination" id="invoicesPagination" style="margin-top: 1rem;"></div>
       </div>
     </section>
 
@@ -4641,15 +4629,15 @@
   </div>
 
   <!-- JavaScript -->
-  <script src="/js/html2pdf.bundle.min.js?v=11.0.0"></script>
-  <script src="/js/warranties.js"></script>
-  <script src="/js/brandsAudit.js"></script>
-  <script src="/js/aiImageStudio.js?v=2.1.0"></script>
-  <script src="/js/app.js?v=11.0.7"></script>
-  <script src="/js/pwa.js?v=11.0.7"></script>
+  <script src="/js/html2pdf.bundle.min.js?v=11.0.8" defer></script>
+  <script src="/js/warranties.js?v=11.0.8" defer></script>
+  <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
+  <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
+  <script src="/js/app.js?v=11.0.8" defer></script>
+  <script src="/js/pwa.js?v=11.0.8" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
-  <script src="/js/html5-qrcode.min.js?v=3.5.0"></script>
-  <script src="/js/pin-barcode.js?v=11.0.7"></script>
+  <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
+  <script src="/js/pin-barcode.js?v=11.0.8" defer></script>
 
 
 
