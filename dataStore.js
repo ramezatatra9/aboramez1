@@ -495,6 +495,12 @@ let _initialized = false;
 let _initPromise = null;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 دقائق
 
+function isValidProduct(p) {
+  if (!p || !p.name) return false;
+  if (p.isSuspended || (p.name && (p.name.includes("ملغي") || p.name.includes("مجمد")))) return false;
+  return true;
+}
+
 const dataStore = {
   isInitialized() {
     return _initialized;
@@ -530,8 +536,8 @@ const dataStore = {
             3500
           );
           if (!snapErr && snapRow && Array.isArray(snapRow.data) && snapRow.data.length > 0) {
-            const cleanProds = snapRow.data.filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
-            if (!force && cleanProds.length > 50) {
+            const cleanProds = snapRow.data.filter(isValidProduct);
+            if (!force && cleanProds.length > 0) {
               _productsCache = cleanProds;
               _productsCacheTime = Date.now();
               return cleanProds;
@@ -604,7 +610,7 @@ const dataStore = {
             };
           });
 
-          const activeMerged = merged.filter(p => !p.isSuspended && !(p.name && (p.name.includes("ملغي") || p.name.includes("مجمد"))));
+          const activeMerged = merged.filter(isValidProduct);
           _productsCache = activeMerged;
           _productsCacheTime = Date.now();
           return activeMerged;
@@ -618,7 +624,7 @@ const dataStore = {
 
   getProducts() {
     if (Array.isArray(_productsCache)) {
-      return _productsCache.filter(p => !p.isSuspended && !(p.name && (p.name.includes("ملغي") || p.name.includes("مجمد"))));
+      return _productsCache.filter(isValidProduct);
     }
     return [];
   },
@@ -3988,9 +3994,10 @@ const dataStore = {
           };
         });
 
-        _productsCache = merged;
+        const freshProducts = merged.filter(isValidProduct);
+        _productsCache = freshProducts;
         _productsCacheTime = Date.now();
-        console.log(`✅ تم دمج وتحديث ${merged.length} صنف من Supabase`);
+        console.log(`✅ تم دمج وتحديث ${freshProducts.length} صنف حي وجديد من Supabase`);
       } else if (snapProducts.length === 0) {
         _productsCache = [];
         _productsCacheTime = Date.now();
@@ -4608,13 +4615,15 @@ const dataStore = {
                 lastSyncAt: p.lastSyncAt || (loc ? loc.lastSyncAt : null)
               };
             });
-            _productsCache = merged;
+            const freshMerged = merged.filter(isValidProduct);
+            _productsCache = freshMerged;
             _productsCacheTime = Date.now();
-            results.updated.push('products:' + merged.length);
+            results.updated.push('products:' + freshMerged.length);
           } else if (snapProducts.length > 0) {
-            _productsCache = snapProducts;
+            const freshSnap = snapProducts.filter(isValidProduct);
+            _productsCache = freshSnap;
             _productsCacheTime = Date.now();
-            results.updated.push('products:' + snapProducts.length);
+            results.updated.push('products:' + freshSnap.length);
           }
         } catch (pErr) {
           console.warn('⚠️ Supabase products refresh timed out / failed:', pErr.message);
