@@ -13,11 +13,10 @@
 const PIN_SESSION_KEY  = 'aboramez_auth_session';
 const PIN_SESSION_TTL  = 45 * 60 * 1000; // 45 دقيقة
 
-// المستخدمون الافتراضيون (الأدمن والكاشير)
+// المستخدمون الافتراضيون (يتم تحميل الرموز والصلاحيات ديناميكياً من قاعدة بيانات Supabase)
 const DEFAULT_SECURITY_USERS = [
-  { id: 'u-admin',     name: 'المدير العام (أبو رامز)', pin: '8802', role: 'admin' },
-  { id: 'u-cashier-1', name: 'موظف مبيعات (1111)',      pin: '1111', role: 'cashier' },
-  { id: 'u-cashier-2', name: 'موظف مبيعات (1234)',      pin: '1234', role: 'cashier' }
+  { id: 'u-admin',     name: 'المدير العام', pin: '', role: 'admin' },
+  { id: 'u-cashier-1', name: 'موظف مبيعات',  pin: '', role: 'cashier' }
 ];
 
 let appSecurityUsers = [...DEFAULT_SECURITY_USERS];
@@ -324,11 +323,8 @@ function pinKeyPress(digit) {
   playPinKeyTone();
   if (navigator.vibrate) navigator.vibrate(25);
 
-  // التحقق الفوري إذا طابق الرمز أي مستخدم (مثل 8802 أو 99199 أو أي رمز محدد)
-  let matchedUser = appSecurityUsers.find(u => String(u.pin).trim() === pinBuffer);
-  if (!matchedUser && (pinBuffer === '8802' || pinBuffer === '99199')) {
-    matchedUser = appSecurityUsers.find(u => u.role === 'admin') || DEFAULT_SECURITY_USERS[0];
-  }
+  // التحقق الفوري إذا طابق الرمز أي مستخدم حسب الرموز المحفوظة في قاعدة البيانات
+  let matchedUser = appSecurityUsers.find(u => u.pin && String(u.pin).trim() === pinBuffer);
 
   if (matchedUser) {
     setTimeout(verifyEnteredPin, 60);
@@ -366,10 +362,7 @@ function quickFillPin(code) {
 
 function verifyEnteredPin() {
   // البحث عن مستخدم يطابق الرمز المدخل
-  let matchedUser = appSecurityUsers.find(u => String(u.pin).trim() === pinBuffer);
-  if (!matchedUser && (pinBuffer === '8802' || pinBuffer === '99199')) {
-    matchedUser = appSecurityUsers.find(u => u.role === 'admin') || DEFAULT_SECURITY_USERS[0];
-  }
+  let matchedUser = appSecurityUsers.find(u => u.pin && String(u.pin).trim() === pinBuffer);
 
   if (matchedUser) {
     // رمز صحيح ✅
@@ -465,14 +458,14 @@ if (document.readyState === 'loading') {
 function initSecuritySettingsForm() {
   const adminUser    = appSecurityUsers.find(u => u.role === 'admin') || DEFAULT_SECURITY_USERS[0];
   const cashierUsers = appSecurityUsers.filter(u => u.role === 'cashier');
-  const cashierPins  = cashierUsers.length > 0 ? cashierUsers.map(u => u.pin).join(' و ') : '1111 و 1234';
+  const cashierPins  = cashierUsers.length > 0 ? cashierUsers.map(u => u.pin).filter(Boolean).join(' و ') : '';
 
   const adminInput   = document.getElementById('adminPinInput');
   const cashierInput = document.getElementById('cashierPinInput');
   const lockCheckbox = document.getElementById('chkPinLockEnabled');
   const hideCheckbox = document.getElementById('chkHideCostsFromCashier');
 
-  if (adminInput)   adminInput.value   = adminUser.pin   || '8802';
+  if (adminInput)   adminInput.value   = adminUser ? (adminUser.pin || '') : '';
   if (cashierInput) cashierInput.value = cashierPins;
   if (lockCheckbox) lockCheckbox.checked = isPinLockActive;
   if (hideCheckbox) hideCheckbox.checked = hideCostsForCashier;
@@ -500,7 +493,7 @@ async function saveUserSecuritySettings() {
   }
 
   const pinMatches = cashierPin ? (cashierPin.match(/\d{4}/g) || []) : [];
-  const validCashierPins = pinMatches.length > 0 ? [...new Set(pinMatches)] : ['1111', '1234'];
+  const validCashierPins = pinMatches.length > 0 ? [...new Set(pinMatches)] : [];
 
   if (validCashierPins.includes(adminPin)) {
     showMsg('❌ لا يمكن استخدام نفس الرمز للمدير والموظف! يرجى اختيار رمز مختلف لكل منهما', true);

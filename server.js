@@ -87,29 +87,24 @@ app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d', etag: true }));
 
 // â”€â”€â”€ ÙØ­Øµ Ø¬Ø§Ù‡Ø²ÙŠØ© Supabase Ù‚Ø¨Ù„ ÙƒÙ„ Ø¹Ù…Ù„ÙŠØ© ÙƒØªØ§Ø¨Ø© (Read-Only Degraded Mode) â”€â”€â”€
 
-// تهيئة أولية لبيئات Vercel Serverless لضمان تفعيل وضع القراءة والكتابة وجلب أحدث البيانات
-let serverlessInitStarted = false;
-app.use((req, res, next) => {
-  if (process.env.VERCEL && !serverlessInitStarted) {
-    serverlessInitStarted = true;
-    systemMode.verifyReadiness({ quiet: true }).then(async (r) => {
-      if (r && r.ok && supabase) {
-        try {
-          const { data: existingSc } = await supabase.from('settings').select('id').eq('id', 'store_config').maybeSingle();
-          if (!existingSc) {
-            const initialSc = dataStore.getStoreConfig();
-            await supabase.from('settings').upsert({ id: 'store_config', data: initialSc });
-          }
-          const { data: existingGen } = await supabase.from('settings').select('id').eq('id', 'general').maybeSingle();
-          if (!existingGen) {
-            const initialGen = dataStore.getSettings();
-            await supabase.from('settings').upsert({ id: 'general', data: initialGen });
-          }
-        } catch (_) {}
-        await dataStore.refreshFromCloud().catch(() => {});
-      }
-    }).catch(() => {});
+// تهيئة أولية شاملة للاتصال وجلب كافة البيانات من Supabase قبل معالجة الطلبات
+app.use(async (req, res, next) => {
+  if (
+    req.path === '/api/health' ||
+    req.path.startsWith('/css') ||
+    req.path.startsWith('/js') ||
+    req.path.startsWith('/icons') ||
+    req.path === '/favicon.ico' ||
+    req.path === '/manifest.json'
+  ) {
+    return next();
   }
+  try {
+    if (typeof dataStore.isInitialized === 'function' && !dataStore.isInitialized()) {
+      await systemMode.verifyReadiness({ quiet: true }).catch(() => {});
+      await dataStore.ensureInitialized();
+    }
+  } catch (_) {}
   next();
 });
 
@@ -253,10 +248,10 @@ app.get('/api/public/store-data', async (req, res) => {
       popupOffer: storeConfig.popupOffer || { enabled: false },
       storeSettings: storeConfig.storeSettings || {},
       company: {
-        name: settings.companyName || 'شركة ابو رامز للأجهزة الكهربائية',
-        phone: (storeConfig.storeSettings && storeConfig.storeSettings.phone) || settings.companyPhone || '0595979592',
-        whatsapp: (storeConfig.storeSettings && storeConfig.storeSettings.whatsapp) || settings.companyPhone || '0595979592',
-        address: (storeConfig.storeSettings && storeConfig.storeSettings.address) || settings.companyAddress || 'الفرع الاول: جنين / يعبد - الكراج | الفرع الثاني: جنين / يعبد - بطن الضبع',
+        name: settings.companyName || '',
+        phone: (storeConfig.storeSettings && storeConfig.storeSettings.phone) || settings.companyPhone || '',
+        whatsapp: (storeConfig.storeSettings && storeConfig.storeSettings.whatsapp) || settings.companyPhone || '',
+        address: (storeConfig.storeSettings && storeConfig.storeSettings.address) || settings.companyAddress || '',
         currency: (storeConfig.storeSettings && storeConfig.storeSettings.currency) || settings.currency || 'شيكل',
         logo: (storeConfig.storeSettings && storeConfig.storeSettings.companyLogo) || settings.companyLogo || ''
       }
@@ -288,8 +283,7 @@ app.post('/api/internal/orders/receive', (req, res) => {
     } else {
       orders.unshift(order);
     }
-    const ORDERS_FILE = path.join(__dirname, 'data', 'orders.json');
-    fs.writeFileSync(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8');
+    dataStore.receiveExternalOrder(order);
     console.log(`ðŸ“¡ [Admin/Store Sync] ØªÙ… Ø§Ø³ØªÙ„Ø§Ù… ÙˆØ­ÙØ¸ Ø§Ù„Ø·Ù„Ø¨ #${order.id} Ø¨Ù†Ø¬Ø§Ø­ Ù…Ù† Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ø´Ù‚ÙŠÙ‚`);
     res.json({ success: true, message: 'ØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ø§Ù„Ø·Ù„Ø¨ Ø¨Ù†Ø¬Ø§Ø­' });
   } catch (err) {
@@ -318,9 +312,9 @@ app.post('/api/public/orders', async (req, res) => {
     const newOrder = dataStore.createOrder({ customer, items });
 
     // Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
-    const settings = dataStore.getSettings() || {};
-    const telegramBotToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '8796168868:AAGmJPZWGM_s0Z8FhDVNjFu1IuLPS92s0mk';
-    const telegramChatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID || '-5562183330';
+    const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
+    const telegramBotToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN;
+    const telegramChatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID;
     let telegramResult = { ok: false, error: 'ØºÙŠØ± Ù…Ù‡ÙŠØ£' };
     if (telegramBotToken && telegramChatId) {
       try {
@@ -425,9 +419,8 @@ app.get('/api/admin/orders', async (req, res) => {
       try {
         const { data: ordRow } = await Promise.race([supabase.from('settings').select('data').eq('id', 'orders').maybeSingle(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3500))]);
         if (ordRow && Array.isArray(ordRow.data) && ordRow.data.length > 0) {
-          const ORDERS_FILE = path.join(__dirname, 'data', 'orders.json');
-          fs.writeFileSync(ORDERS_FILE, JSON.stringify(ordRow.data, null, 2), 'utf-8');
-          orders = ordRow.data;
+          ordRow.data.forEach(o => dataStore.receiveExternalOrder(o));
+          orders = dataStore.getOrders();
         }
       } catch (_) {}
     }
@@ -1501,8 +1494,11 @@ app.post('/api/invoices/:id/convert-to-sales', async (req, res) => {
 // -------------------------------------------------------------
 
 // Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙƒÙØ§Ù„Ø§Øª
-app.get('/api/warranties', (req, res) => {
+app.get('/api/warranties', async (req, res) => {
   try {
+    if (typeof dataStore.getWarrantiesAsync === 'function') {
+      await dataStore.getWarrantiesAsync();
+    }
     dataStore.checkWarrantyStatuses();
     const warranties = dataStore.getWarranties();
     res.json({ success: true, warranties });
@@ -2583,7 +2579,7 @@ app.delete('/api/receipts/:id', async (req, res) => {
 // -------------------------------------------------------------
 
 // Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙÙˆØ§ØªÙŠØ± ÙˆØ³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ (Ù…Ø¹ Ø§Ù„Ø§Ø­ØªÙØ§Ø¸ Ø¨Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª)
-app.post('/api/reset-sales', (req, res) => {
+app.post('/api/reset-sales', async (req, res) => {
   try {
     const { confirmPhrase } = req.body;
 
@@ -2592,21 +2588,13 @@ app.post('/api/reset-sales', (req, res) => {
       return res.status(400).json({ success: false, error: 'Ø¹Ø¨Ø§Ø±Ø© Ø§Ù„ØªØ£ÙƒÙŠØ¯ ØºÙŠØ± ØµØ­ÙŠØ­Ø©' });
     }
 
-    const INVOICES_FILE = path.join(__dirname, 'data', 'invoices.json');
-    const RECEIPTS_FILE = path.join(__dirname, 'data', 'receipts.json');
-
-    // Ù…Ø³Ø­ Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙÙˆØ§ØªÙŠØ±
-    fs.writeFileSync(INVOICES_FILE, JSON.stringify([], null, 2), 'utf-8');
-    // Ù…Ø³Ø­ Ø¬Ù…ÙŠØ¹ Ø³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶
-    fs.writeFileSync(RECEIPTS_FILE, JSON.stringify([], null, 2), 'utf-8');
-
-    // Ù…Ø³Ø­ Ù…Ù† Supabase Ø£ÙŠØ¶Ø§Ù‹ ÙÙŠ Ø§Ù„Ø³Ø­Ø§Ø¨Ø©
     const { supabase } = require('./supabaseClient');
     if (supabase) {
-      supabase.from('invoices').delete().neq('id', '___non_existent___').then(() => {});
-      supabase.from('receipts').delete().neq('id', '___non_existent___').then(() => {});
+      await supabase.from('invoices').delete().neq('id', '___non_existent___');
+      await supabase.from('receipts').delete().neq('id', '___non_existent___');
+      try { await supabase.from('settings').delete().in('id', ['invoices', 'receipts']); } catch (_) {}
     }
-
+    await dataStore.refreshFromCloud();
     console.log(`âš ï¸ ØªÙ… Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ§Ù„Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª ÙÙŠ: ${formatServerDateTime(new Date())}`);
 
     res.json({ success: true, message: 'ØªÙ… Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ Ø¨Ù†Ø¬Ø§Ø­. Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ù…Ø­ÙÙˆØ¸Ø©.' });
@@ -2739,10 +2727,10 @@ app.post('/api/backups/restore', pdfUpload.single('backupFile'), (req, res) => {
 const brandClassifier = require('./brandClassifier');
 
 // Ø¬Ù„Ø¨ Ø§Ù„ØªØ¯Ù‚ÙŠÙ‚ Ø§Ù„ÙƒØ§Ù…Ù„ Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£ØµÙ†Ø§Ù ÙˆØ§Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.get('/api/brands-classification/audit', (req, res) => {
+app.get('/api/brands-classification/audit', async (req, res) => {
   try {
     const products = dataStore.getProducts();
-    const dictionary = brandClassifier.loadDictionary();
+    const dictionary = await brandClassifier.loadDictionaryAsync();
     const analysis = brandClassifier.analyzeAllProducts(products, dictionary);
     res.json({ success: true, ...analysis });
   } catch (err) {
@@ -2752,10 +2740,10 @@ app.get('/api/brands-classification/audit', (req, res) => {
 });
 
 // ÙØ­Øµ ØªØ¹Ø§Ø±Ø¶ Ø§Ù„Ù…Ø§Ø±ÙƒØ© Ø¹Ù†Ø¯ Ø¥Ø¶Ø§ÙØ© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ù…Ù†ØªØ¬ (Real-time conflict detection)
-app.post('/api/brands-classification/check-conflict', (req, res) => {
+app.post('/api/brands-classification/check-conflict', async (req, res) => {
   try {
     const { name, model, brand } = req.body;
-    const dictionary = brandClassifier.loadDictionary();
+    const dictionary = await brandClassifier.loadDictionaryAsync();
     const analysis = brandClassifier.analyzeProductBrand({ name, description: model, brand }, dictionary);
     const hasConflict = analysis.status === 'candidate_change' && analysis.proposedBrand.toLowerCase() !== (brand || '').toLowerCase();
     res.json({
@@ -2776,12 +2764,11 @@ app.post('/api/brands-classification/check-conflict', (req, res) => {
 app.post('/api/brands-classification/apply', async (req, res) => {
   try {
     const { items, allHighConfidence, editorName } = req.body;
-    const productsPath = path.join(__dirname, 'data', 'products.json');
     let itemsToUpdate = [];
 
     if (allHighConfidence) {
       const products = dataStore.getProducts();
-      const dictionary = brandClassifier.loadDictionary();
+      const dictionary = await brandClassifier.loadDictionaryAsync();
       const analysis = brandClassifier.analyzeAllProducts(products, dictionary);
       itemsToUpdate = analysis.items.filter(i => i.status === 'candidate_change' && i.confidence === 'high');
     } else if (Array.isArray(items)) {
@@ -2794,7 +2781,8 @@ app.post('/api/brands-classification/apply', async (req, res) => {
       return res.json({ success: true, updatedCount: 0, message: 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£ØµÙ†Ø§Ù Ù…Ø¤Ù‡Ù„Ø© Ù„Ù„ØªØ­Ø¯ÙŠØ«' });
     }
 
-    const result = brandClassifier.applyBrandChanges(productsPath, itemsToUpdate, editorName || 'Ù…Ø¯ÙŠØ± Ø§Ù„Ù†Ø¸Ø§Ù…');
+    const products = dataStore.getProducts();
+    const result = await brandClassifier.applyBrandChanges(products, itemsToUpdate, editorName || 'مدير النظام');
 
     // Ø­ÙØ¸ Ø³Ø­Ø§Ø¨ÙŠ Ø¯Ø§Ø¦Ù… ÙˆÙ…Ø¨Ø§Ø´Ø± ÙÙŠ Supabase Ø¹Ø¨Ø± dataStore
     const brandUpdates = itemsToUpdate.map(u => ({
@@ -2816,10 +2804,9 @@ app.post('/api/brands-classification/apply', async (req, res) => {
 });
 
 // Ø§Ù„ØªØ±Ø§Ø¬Ø¹ Ø¹Ù† Ø¢Ø®Ø± Ø¹Ù…Ù„ÙŠØ© ØªØ¹Ø¯ÙŠÙ„ Ù„Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.post('/api/brands-classification/rollback', (req, res) => {
+app.post('/api/brands-classification/rollback', async (req, res) => {
   try {
-    const productsPath = path.join(__dirname, 'data', 'products.json');
-    const result = brandClassifier.rollbackLastChange(productsPath);
+    const result = await brandClassifier.rollbackLastChange(dataStore);
     if (!result.success) {
       return res.status(400).json(result);
     }
@@ -2831,9 +2818,9 @@ app.post('/api/brands-classification/rollback', (req, res) => {
 });
 
 // Ø¬Ù„Ø¨ Ù‚Ø§Ù…ÙˆØ³ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.get('/api/brands-classification/dictionary', (req, res) => {
+app.get('/api/brands-classification/dictionary', async (req, res) => {
   try {
-    const dict = brandClassifier.loadDictionary();
+    const dict = await brandClassifier.loadDictionaryAsync();
     res.json({ success: true, dictionary: dict });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2841,24 +2828,23 @@ app.get('/api/brands-classification/dictionary', (req, res) => {
 });
 
 // Ø­ÙØ¸ / ØªØ¹Ø¯ÙŠÙ„ Ù‚Ø§Ù…ÙˆØ³ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.post('/api/brands-classification/dictionary', (req, res) => {
+app.post('/api/brands-classification/dictionary', async (req, res) => {
   try {
     const { dictionary } = req.body;
     if (!Array.isArray(dictionary)) {
       return res.status(400).json({ success: false, error: 'ØµÙŠØºØ© Ø§Ù„Ù‚Ø§Ù…ÙˆØ³ ØºÙŠØ± ØµØ§Ù„Ø­Ø©' });
     }
-    const saved = brandClassifier.saveDictionary(dictionary);
-    res.json({ success: saved });
+    await brandClassifier.saveDictionary(dictionary);
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // Ø¬Ù„Ø¨ Ø³Ø¬Ù„ Ø§Ù„ØªØ¯Ù‚ÙŠÙ‚ ÙˆØªØ§Ø±ÙŠØ® Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª
-app.get('/api/brands-classification/logs', (req, res) => {
+app.get('/api/brands-classification/logs', async (req, res) => {
   try {
-    const logFile = path.join(__dirname, 'data', 'brand_changes_log.json');
-    const logs = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
+    const logs = await brandClassifier.loadAuditLogsAsync();
     res.json({ success: true, logs });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

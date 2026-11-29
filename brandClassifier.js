@@ -12,19 +12,11 @@
  * 7. سجل تاريخ التعديلات (Audit Log) والنسخ الاحتياطي التلقائي مع دعم التراجع (Rollback)
  */
 
-const fs = require('fs');
-const path = require('path');
+const { supabase } = require('./supabaseClient');
 
-const DATA_DIR = path.join(__dirname, 'data');
-const BACKUPS_DIR = process.env.VERCEL ? path.join('/tmp', 'backups') : path.join(__dirname, 'backups');
-const DICTIONARY_FILE = path.join(DATA_DIR, 'brands_dictionary.json');
-const AUDIT_LOG_FILE = path.join(DATA_DIR, 'brand_changes_log.json');
-
-try {
-  if (!fs.existsSync(BACKUPS_DIR)) {
-    fs.mkdirSync(BACKUPS_DIR, { recursive: true });
-  }
-} catch (e) {}
+let _dictionaryCache = null;
+let _auditLogCache = null;
+let _lastBrandBackup = null;
 
 // -------------------------------------------------------------
 // الماركات الافتراضية الشاملة وقاموس الموديلات والتهجئات
@@ -624,27 +616,73 @@ const GENERIC_DEVICE_WORDS = [
   'مدفأة', 'سشوار', 'ستريتر', 'ماكنة حلاقة', 'سماعة', 'كاميرا', 'راوتر', 'سلك', 'كابل'
 ];
 
-// تهيئة القاموس إذا لم يكن موجوداً
+// تحميل القاموس من الذاكرة المؤقتة أو الافتراضي المدمج (بدون قراءة/كتابة ملفات محلية)
 function loadDictionary() {
-  try {
-    if (fs.existsSync(DICTIONARY_FILE)) {
-      const data = JSON.parse(fs.readFileSync(DICTIONARY_FILE, 'utf8'));
-      if (Array.isArray(data) && data.length > 0) return data;
-    }
-  } catch (err) {
-    console.error('Error reading brands dictionary:', err);
+  if (Array.isArray(_dictionaryCache) && _dictionaryCache.length > 0) {
+    return _dictionaryCache;
   }
-  // حفظ القاموس الافتراضي
-  saveDictionary(DEFAULT_BRANDS_DICTIONARY);
   return DEFAULT_BRANDS_DICTIONARY;
 }
 
-function saveDictionary(dict) {
+async function loadDictionaryAsync() {
+  if (Array.isArray(_dictionaryCache) && _dictionaryCache.length > 0) {
+    return _dictionaryCache;
+  }
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('settings').select('data').eq('id', 'brands_dictionary').maybeSingle();
+      if (!error && data && Array.isArray(data.data) && data.data.length > 0) {
+        _dictionaryCache = data.data;
+        return _dictionaryCache;
+      }
+    } catch (err) {
+      console.error('Error reading brands dictionary from Supabase:', err.message);
+    }
+  }
+  return DEFAULT_BRANDS_DICTIONARY;
+}
+
+async function saveDictionary(dict) {
+  _dictionaryCache = dict;
+  if (!supabase) return false;
   try {
-    fs.writeFileSync(DICTIONARY_FILE, JSON.stringify(dict, null, 2), 'utf8');
+    const { error } = await supabase.from('settings').upsert({ id: 'brands_dictionary', data: dict }, { onConflict: 'id' });
+    if (error) {
+      console.error('Error saving brands dictionary to Supabase:', error.message);
+      return false;
+    }
     return true;
   } catch (err) {
-    console.error('Error saving brands dictionary:', err);
+    console.error('Error saving brands dictionary:', err.message);
+    return false;
+  }
+}
+
+async function loadAuditLogsAsync() {
+  if (Array.isArray(_auditLogCache)) return _auditLogCache;
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('settings').select('data').eq('id', 'brand_changes_log').maybeSingle();
+      if (!error && data && Array.isArray(data.data)) {
+        _auditLogCache = data.data;
+        return _auditLogCache;
+      }
+    } catch (err) {
+      console.error('Error reading brand audit logs from Supabase:', err.message);
+    }
+  }
+  return [];
+}
+
+async function saveAuditLogs(logs) {
+  const trimmed = Array.isArray(logs) ? logs.slice(0, 500) : [];
+  _auditLogCache = trimmed;
+  if (!supabase) return false;
+  try {
+    await supabase.from('settings').upsert({ id: 'brand_changes_log', data: trimmed }, { onConflict: 'id' });
+    return true;
+  } catch (err) {
+    console.error('Error saving brand audit logs to Supabase:', err.message);
     return false;
   }
 }
@@ -906,28 +944,23 @@ function findDuplicateBrands(brandNames) {
 }
 
 /**
- * تطبيق التغييرات المعتمدة على ملف products.json مع أخذ نسخة احتياطية وتسجيل في السجل
+ * تطبيق التغييرات المعتمدة على الأصناف في الذاكرة وقاعدة بيانات Supabase (بدون ملفات محلية)
  */
-function applyBrandChanges(productsFilePath, itemsToUpdate, editorName = 'مدير النظام') {
-  const products = JSON.parse(fs.readFileSync(productsFilePath, 'utf8'));
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  
-  // 1. أخذ نسخة احتياطية كاملة قبل أي تعديل
-  const backupFile = path.join(BACKUPS_DIR, `brands_backup_${timestamp}.json`);
-  fs.writeFileSync(backupFile, JSON.stringify(products, null, 2), 'utf8');
-
-  // 2. تطبيق التعديلات وتسجيل التغييرات في سجل التدقيق
-  const auditLogs = fs.existsSync(AUDIT_LOG_FILE) ? JSON.parse(fs.readFileSync(AUDIT_LOG_FILE, 'utf8')) : [];
+async function applyBrandChanges(products, itemsToUpdate, editorName = 'مدير النظام') {
+  const list = Array.isArray(products) ? products : [];
+  const auditLogs = [...(await loadAuditLogsAsync())];
   const now = new Date().toISOString();
   let updatedCount = 0;
   const changeEntries = [];
+  const backupSnapshot = [];
+  const brandUpdates = [];
 
   const updateMap = new Map();
-  itemsToUpdate.forEach(u => {
+  (itemsToUpdate || []).forEach(u => {
     updateMap.set(String(u.code).trim(), u);
   });
 
-  products.forEach(p => {
+  list.forEach(p => {
     const code = String(p.code || '').trim();
     if (updateMap.has(code)) {
       const u = updateMap.get(code);
@@ -935,10 +968,23 @@ function applyBrandChanges(productsFilePath, itemsToUpdate, editorName = 'مدي
       const prevBrandAr = p.brandAr;
 
       if (prevBrand !== u.proposedBrand || prevBrandAr !== u.proposedBrandAr) {
+        backupSnapshot.push({
+          id: p.id,
+          code: p.code,
+          brand: prevBrand || 'أخرى',
+          brandAr: prevBrandAr || 'أخرى / عام'
+        });
+
         p.brand = u.proposedBrand;
         p.brandAr = u.proposedBrandAr;
         p.updatedAt = now;
         updatedCount++;
+
+        brandUpdates.push({
+          code: p.code,
+          brand: u.proposedBrand,
+          brandAr: u.proposedBrandAr
+        });
 
         const logEntry = {
           code: p.code,
@@ -949,8 +995,7 @@ function applyBrandChanges(productsFilePath, itemsToUpdate, editorName = 'مدي
           newBrandAr: u.proposedBrandAr,
           reason: u.reason || 'موافقة المسؤول على تصحيح الماركة',
           changedAt: now,
-          changedBy: editorName,
-          backupFile: path.basename(backupFile)
+          changedBy: editorName
         };
         auditLogs.unshift(logEntry);
         changeEntries.push(logEntry);
@@ -958,48 +1003,56 @@ function applyBrandChanges(productsFilePath, itemsToUpdate, editorName = 'مدي
     }
   });
 
-  // حفظ الملفات
-  fs.writeFileSync(productsFilePath, JSON.stringify(products, null, 2), 'utf8');
-  fs.writeFileSync(AUDIT_LOG_FILE, JSON.stringify(auditLogs.slice(0, 500), null, 2), 'utf8');
+  if (backupSnapshot.length > 0) {
+    _lastBrandBackup = { createdAt: now, items: backupSnapshot };
+    if (supabase) {
+      await supabase.from('settings').upsert({ id: 'brands_last_backup', data: _lastBrandBackup }, { onConflict: 'id' }).catch(() => {});
+    }
+    await saveAuditLogs(auditLogs);
+  }
 
   return {
     success: true,
     updatedCount,
-    backupFile: path.basename(backupFile),
-    changeEntries
+    changeEntries,
+    brandUpdates
   };
 }
 
 /**
- * التراجع عن آخر عملية تعديل باستخدام النسخة الاحتياطية
+ * التراجع عن آخر عملية تعديل للماركات من Supabase
  */
-function rollbackLastChange(productsFilePath) {
-  const backups = fs.readdirSync(BACKUPS_DIR)
-    .filter(f => f.startsWith('brands_backup_') && f.endsWith('.json'))
-    .sort()
-    .reverse();
-
-  if (backups.length === 0) {
-    return { success: false, error: 'لا توجد نسخ احتياطية للتراجع عنها' };
+async function rollbackLastChange(dataStore) {
+  let backup = _lastBrandBackup;
+  if ((!backup || !Array.isArray(backup.items) || backup.items.length === 0) && supabase) {
+    try {
+      const { data, error } = await supabase.from('settings').select('data').eq('id', 'brands_last_backup').maybeSingle();
+      if (!error && data && data.data && Array.isArray(data.data.items)) {
+        backup = data.data;
+      }
+    } catch (_) {}
   }
 
-  const latestBackup = path.join(BACKUPS_DIR, backups[0]);
-  const backupData = fs.readFileSync(latestBackup, 'utf8');
-  fs.writeFileSync(productsFilePath, backupData, 'utf8');
+  if (!backup || !Array.isArray(backup.items) || backup.items.length === 0) {
+    return { success: false, error: 'لا توجد نسخة احتياطية للتراجع عنها' };
+  }
 
-  // تسجيل عملية التراجع
-  const auditLogs = fs.existsSync(AUDIT_LOG_FILE) ? JSON.parse(fs.readFileSync(AUDIT_LOG_FILE, 'utf8')) : [];
+  if (dataStore && typeof dataStore.bulkUpdateBrands === 'function') {
+    await dataStore.bulkUpdateBrands(backup.items, 'تراجع تلقائي عن تعديل الماركات');
+  }
+
+  const auditLogs = [...(await loadAuditLogsAsync())];
   auditLogs.unshift({
     action: 'rollback',
-    restoredFrom: backups[0],
+    restoredCount: backup.items.length,
     timestamp: new Date().toISOString()
   });
-  fs.writeFileSync(AUDIT_LOG_FILE, JSON.stringify(auditLogs.slice(0, 500), null, 2), 'utf8');
+  await saveAuditLogs(auditLogs);
 
   return {
     success: true,
-    restoredFrom: backups[0],
-    message: `تم التراجع بنجاح واستعادة بيانات الماركات من النسخة الاحتياطية: ${backups[0]}`
+    restoredCount: backup.items.length,
+    message: `تم التراجع بنجاح واستعادة ماركات ${backup.items.length} صنف من قاعدة البيانات`
   };
 }
 
@@ -1025,7 +1078,9 @@ function detectBrandAuto(productOrName) {
 module.exports = {
   detectBrandAuto,
   loadDictionary,
+  loadDictionaryAsync,
   saveDictionary,
+  loadAuditLogsAsync,
   analyzeProductBrand,
   analyzeAllProducts,
   applyBrandChanges,

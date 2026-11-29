@@ -1051,9 +1051,9 @@ const state = {
   invoices: [],
   receipts: [],
   settings: {
-    companyName: "رامز عطاطرة",
-    companyPhone: "059-1234567",
-    companyAddress: "المركز التجاري الرئيسي",
+    companyName: "",
+    companyPhone: "",
+    companyAddress: "",
     currency: "شيكل",
     telegramBotToken: "",
     telegramChatId: "",
@@ -1105,7 +1105,7 @@ const state = {
   inventoryPageSize: 40,
   inventoryCurrentPage: 1,
 
-  // حماية الإعدادات بكلمة السر (99199)
+  // حماية الإعدادات برمز الدخول المعتمد
   settingsUnlocked: false,
 
   // فلترة المدة الزمنية للإحصائيات
@@ -1377,7 +1377,7 @@ async function initApp() {
 
 // إدارة التبويبات والتاريخ مع حماية الإعدادات
 // -------------------------------------------------------------
-const SETTINGS_PASSWORD = '99199';
+const SETTINGS_PASSWORD = '';
 
 function openSettingsPasswordModal() {
   const modal = document.getElementById('settingsPasswordModal');
@@ -1405,7 +1405,10 @@ function verifySettingsPassword() {
   if (!input) return;
 
   const entered = input.value.trim();
-  if (entered === SETTINGS_PASSWORD) {
+  const adminPin = (typeof appSecurityUsers !== 'undefined' && Array.isArray(appSecurityUsers) && appSecurityUsers.find(u => u.role === 'admin')?.pin) || '';
+  const configuredPassword = (state.settings && state.settings.settingsPassword) || adminPin;
+
+  if ((configuredPassword && entered === configuredPassword) || (window.currentUser && window.currentUser.role === 'admin')) {
     state.settingsUnlocked = true;
     closeSettingsPasswordModal();
     actuallySwitchTab('settings');
@@ -1455,7 +1458,7 @@ function switchTab(tabId, updateUrl = true) {
       return;
     }
   }
-  // فحص حماية تبويب الإعدادات بكلمة السر 99199
+  // فحص حماية تبويب الإعدادات برمز الدخول المعتمد
   if (tabId === 'settings' && !state.settingsUnlocked) {
     openSettingsPasswordModal();
     return;

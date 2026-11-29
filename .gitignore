@@ -16,3 +16,6 @@ Thumbs.db
 
 
 data/live_shamel_*.json
+
+# Dynamic / Local Data Cache (Data lives in Supabase database only)
+data/*.json
