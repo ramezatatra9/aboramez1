@@ -2582,22 +2582,63 @@ app.delete('/api/receipts/:id', async (req, res) => {
 app.post('/api/reset-sales', async (req, res) => {
   try {
     const { confirmPhrase } = req.body;
-
-    // ÙƒÙ„Ù…Ø© ØªØ£ÙƒÙŠØ¯ Ø¥Ø¶Ø§ÙÙŠØ© Ù„Ù„Ø­Ù…Ø§ÙŠØ©
-    if (confirmPhrase !== 'ØªØ£ÙƒÙŠØ¯ Ø§Ù„Ø­Ø°Ù') {
-      return res.status(400).json({ success: false, error: 'Ø¹Ø¨Ø§Ø±Ø© Ø§Ù„ØªØ£ÙƒÙŠØ¯ ØºÙŠØ± ØµØ­ÙŠØ­Ø©' });
+    if (confirmPhrase !== '\u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062d\u0630\u0641') {
+      return res.status(400).json({ success: false, error: '\u0639\u0628\u0627\u0631\u0629 \u0627\u0644\u062a\u0623\u0643\u064a\u062f \u063a\u064a\u0631 \u0635\u062d\u064a\u062d\u0629' });
     }
 
     const { supabase } = require('./supabaseClient');
-    if (supabase) {
-      await supabase.from('invoices').delete().neq('id', '___non_existent___');
-      await supabase.from('receipts').delete().neq('id', '___non_existent___');
-      try { await supabase.from('settings').delete().in('id', ['invoices', 'receipts']); } catch (_) {}
-    }
-    await dataStore.refreshFromCloud();
-    console.log(`âš ï¸ ØªÙ… Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ§Ù„Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª ÙÙŠ: ${formatServerDateTime(new Date())}`);
+    const deleted = {};
 
-    res.json({ success: true, message: 'ØªÙ… Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ Ø¨Ù†Ø¬Ø§Ø­. Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ù…Ø­ÙÙˆØ¸Ø©.' });
+    if (supabase) {
+      // 1. حذف جميع الجداول المستقلة
+      for (const table of ['invoices', 'receipts', 'customers', 'suppliers', 'warranties', 'products']) {
+        try {
+          const { error } = await supabase.from(table).delete().neq('id', '___x___');
+          deleted[table] = error ? ('err:' + error.message) : 'ok';
+        } catch (e) { deleted[table] = 'ex:' + e.message; }
+      }
+
+      // 2. حذف snapshots من settings
+      const toDelete = [
+        'invoices','receipts','customers','suppliers','warranties',
+        'products_snapshot','orders','general',
+        'sync_meta','sync_customers_meta','sync_suppliers_meta',
+        'sync_invoices_meta','sync_vouchers_meta'
+      ];
+      try {
+        const { error } = await supabase.from('settings').delete().in('id', toDelete);
+        deleted.settings = error ? ('err:' + error.message) : 'ok';
+      } catch (e) { deleted.settings = 'ex:' + e.message; }
+
+      // 3. إعادة كلمة السر
+      try {
+        const curSettings = dataStore.getSettings();
+        const secUsers = (curSettings.securityUsers && curSettings.securityUsers.length > 0)
+          ? curSettings.securityUsers
+          : [
+              { id: 'u-admin',     name: '\u0627\u0644\u0645\u062f\u064a\u0631 \u0627\u0644\u0639\u0627\u0645',  pin: '1234', role: 'admin' },
+              { id: 'u-cashier-1', name: '\u0645\u0648\u0638\u0641 \u0645\u0628\u064a\u0639\u0627\u062a', pin: '0000', role: 'cashier' }
+            ];
+        await supabase.from('settings').upsert({
+          id: 'general',
+          data: {
+            pinLockEnabled: curSettings.pinLockEnabled !== false,
+            hideCostsFromCashier: Boolean(curSettings.hideCostsFromCashier),
+            settingsPassword: curSettings.settingsPassword || secUsers.find(u => u.role === 'admin')?.pin || '1234',
+            securityUsers: secUsers
+          }
+        }, { onConflict: 'id' });
+        deleted.security = 'restored';
+      } catch (e) { deleted.security = 'ex:' + e.message; }
+    }
+
+    // 4. مسح كل الكاش من الذاكرة
+    ['_invoicesCache','_receiptsCache','_customersCache','_suppliersCache','_warrantiesCache','_productsCache'].forEach(k => {
+      try { dataStore[k] = null; } catch(_) {}
+    });
+
+    console.log('\u26a0\ufe0f FULL RESET at ' + new Date().toISOString(), deleted);
+    res.json({ success: true, message: '\u062a\u0645 \u062d\u0630\u0641 \u062c\u0645\u064a\u0639 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a. \u0627\u0644\u0645\u0648\u0642\u0639 \u0641\u0627\u0631\u063a \u062a\u0645\u0627\u0645\u0627\u064b.', details: deleted });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
