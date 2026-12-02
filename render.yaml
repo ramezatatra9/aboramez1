@@ -1,0 +1,19 @@
+# Render Blueprint — خادم مستمر (Persistent Node.js Server)
+# يحافظ على الكاش في الذاكرة (SWR) ويتجنب Cold Start المتكرر لمنصات Serverless (Vercel)
+# تأكد من مطابقة حقل region مع منطقة مشروع Supabase (مثلاً frankfurt لـ eu-central-1 أو oregon لـ us-west-1)
+services:
+  - type: web
+    name: aboramez1
+    runtime: node
+    plan: starter
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

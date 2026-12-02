@@ -102,8 +102,10 @@ app.use(async (req, res, next) => {
   }
   try {
     if (typeof dataStore.isInitialized === 'function' && !dataStore.isInitialized()) {
-      await systemMode.verifyReadiness({ quiet: true }).catch(() => {});
-      await dataStore.ensureInitialized();
+      await Promise.all([
+        systemMode.verifyReadiness({ quiet: true }).catch(() => {}),
+        dataStore.ensureInitialized()
+      ]);
     }
   } catch (_) {}
   next();
@@ -498,14 +500,36 @@ app.post('/api/admin/store/toggle-manual-show', async (req, res) => {
 });
 
 
-// جلب جميع المنتجات النشطة واستبعاد الأصناف الملغية والمجمدة
+// جلب جميع المنتجات النشطة واستبعاد الأصناف الملغية والمجمدة (مع دعم Pagination والاستعلام المباشر وتخفيف الوصف الطويل)
 app.get('/api/products', async (req, res) => {
   try {
+    const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
+    const full = req.query.full === '1';
+
+    if (hasPaging && typeof dataStore.queryProductsPaginated === 'function') {
+      const result = await dataStore.queryProductsPaginated({
+        page: req.query.page || 1,
+        limit: req.query.limit || 50,
+        search: req.query.search || req.query.q || '',
+        category: req.query.category || '',
+        brand: req.query.brand || '',
+        inStock: req.query.inStock === '1' || req.query.inStock === 'true',
+        full,
+        direct: req.query.direct === '1'
+      });
+      return res.json({ success: true, products: result.items, pagination: result.pagination });
+    }
+
     const allProducts = typeof dataStore.getProductsAsync === 'function'
       ? await dataStore.getProductsAsync()
       : dataStore.getProducts();
-    const products = allProducts.filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
-    res.json({ success: true, products });
+    const slimFn = typeof dataStore.slimProductForList === 'function'
+      ? (p => dataStore.slimProductForList(p, { full }))
+      : (p => p);
+    const products = allProducts
+      .filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))))
+      .map(slimFn);
+    res.json({ success: true, products, total: products.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -682,8 +706,8 @@ app.get('/api/products/search', (req, res) => {
         id: p.id,
         code: p.code || 'PRD',
         name: p.name,
-        brand: p.brand || 'Ø¹Ø§Ù…',
-        category: p.category || 'Ø¹Ø§Ù…',
+        brand: p.brand || 'عام',
+        category: p.category || 'عام',
         sellPrice: p.sellPrice || 0,
         stock: p.stock !== undefined ? p.stock : 0,
         image: p.image || '',
@@ -692,6 +716,21 @@ app.get('/api/products/search', (req, res) => {
     });
   } catch (err) {
     console.error('Product search error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// جلب تفاصيل منتج واحد بالكامل (بما في ذلك الوصف الكامل والصور)
+app.get('/api/products/:id', async (req, res) => {
+  try {
+    const product = typeof dataStore.getProductByIdAsync === 'function'
+      ? await dataStore.getProductByIdAsync(req.params.id)
+      : dataStore.getProductById(req.params.id);
+    if (!product) {
+      return res.status(404).json({ success: false, error: 'المنتج غير موجود' });
+    }
+    res.json({ success: true, product });
+  } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -1219,16 +1258,37 @@ app.post('/api/sync/vouchers', requireSyncAuth, async (req, res) => {
 });
 
 // API Ù…Ø±Ø§Ø¯Ù Ù„Ø¬Ù„Ø¨ Ø§Ù„Ø³Ù†Ø¯Ø§Øª Ù…Ø¹ ØªØµÙÙŠØ© Ù†ÙˆØ¹ Ø§Ù„Ø³Ù†Ø¯
-app.get('/api/vouchers', (req, res) => {
+app.get('/api/vouchers', async (req, res) => {
   try {
-    const { type } = req.query;
-    let receipts = dataStore.getReceipts();
+    const { type, page, limit, search, from, to, sortOrder, full, direct } = req.query;
+    if ((page !== undefined || limit !== undefined) && typeof dataStore.queryReceiptsPaginated === 'function') {
+      const result = await dataStore.queryReceiptsPaginated({
+        page: page || 1,
+        limit: limit || 50,
+        type: type || 'all',
+        search: search || '',
+        from: from || '',
+        to: to || '',
+        sortOrder: sortOrder || 'desc',
+        full: full === '1',
+        direct: direct === '1'
+      });
+      return res.json({ success: true, vouchers: result.items, receipts: result.items, pagination: result.pagination });
+    }
+
+    let receipts = typeof dataStore.getReceiptsAsync === 'function'
+      ? await dataStore.getReceiptsAsync()
+      : dataStore.getReceipts();
     if (type === 'receipt' || type === 'R') {
       receipts = receipts.filter(r => r.voucherType !== 'payment' && r.typeCode !== 'P');
     } else if (type === 'payment' || type === 'P') {
       receipts = receipts.filter(r => r.voucherType === 'payment' || r.typeCode === 'P');
     }
-    res.json({ success: true, vouchers: receipts, receipts });
+    const slimFn = typeof dataStore.slimReceiptForList === 'function'
+      ? (r => dataStore.slimReceiptForList(r, { full: full === '1' }))
+      : (r => r);
+    const slimmed = receipts.map(slimFn);
+    res.json({ success: true, vouchers: slimmed, receipts: slimmed, total: slimmed.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1241,17 +1301,43 @@ app.get('/api/vouchers', (req, res) => {
 // Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙÙˆØ§ØªÙŠØ±
 app.get('/api/invoices', async (req, res) => {
   try {
-    const invoices = typeof dataStore.getInvoicesAsync === 'function' ? await dataStore.getInvoicesAsync() : dataStore.getInvoices();
-    res.json({ success: true, invoices });
+    const { page, limit, type, filter, search, from, to, sortOrder, light, summaryOnly, direct } = req.query;
+    const isLight = light === '1' || summaryOnly === '1';
+
+    if ((page !== undefined || limit !== undefined) && typeof dataStore.queryInvoicesPaginated === 'function') {
+      const result = await dataStore.queryInvoicesPaginated({
+        page: page || 1,
+        limit: limit || 50,
+        type: type || filter || 'all',
+        search: search || '',
+        from: from || '',
+        to: to || '',
+        sortOrder: sortOrder || 'desc',
+        light: isLight,
+        direct: direct === '1'
+      });
+      return res.json({ success: true, invoices: result.items, pagination: result.pagination });
+    }
+
+    const rawInvoices = typeof dataStore.getInvoicesAsync === 'function'
+      ? await dataStore.getInvoicesAsync()
+      : dataStore.getInvoices();
+    const slimFn = typeof dataStore.slimInvoiceForList === 'function'
+      ? (inv => dataStore.slimInvoiceForList(inv, { light: isLight }))
+      : (inv => inv);
+    const invoices = rawInvoices.map(slimFn);
+    res.json({ success: true, invoices, total: invoices.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // Ø¬Ù„Ø¨ ØªÙØ§ØµÙŠÙ„ ÙØ§ØªÙˆØ±Ø© ÙˆØ§Ø­Ø¯Ø©
-app.get('/api/invoices/:id', (req, res) => {
+app.get('/api/invoices/:id', async (req, res) => {
   try {
-    const invoice = dataStore.getInvoiceById(req.params.id);
+    const invoice = typeof dataStore.getInvoiceByIdAsync === 'function'
+      ? await dataStore.getInvoiceByIdAsync(req.params.id)
+      : dataStore.getInvoiceById(req.params.id);
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
     }
@@ -1920,8 +2006,30 @@ app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (
 // Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø³Ù†Ø¯Ø§Øª
 app.get('/api/receipts', async (req, res) => {
   try {
-    const receipts = typeof dataStore.getReceiptsAsync === 'function' ? await dataStore.getReceiptsAsync() : dataStore.getReceipts();
-    res.json({ success: true, receipts });
+    const { page, limit, type, search, from, to, sortOrder, full, direct } = req.query;
+    if ((page !== undefined || limit !== undefined) && typeof dataStore.queryReceiptsPaginated === 'function') {
+      const result = await dataStore.queryReceiptsPaginated({
+        page: page || 1,
+        limit: limit || 50,
+        type: type || 'all',
+        search: search || '',
+        from: from || '',
+        to: to || '',
+        sortOrder: sortOrder || 'desc',
+        full: full === '1',
+        direct: direct === '1'
+      });
+      return res.json({ success: true, receipts: result.items, pagination: result.pagination });
+    }
+
+    const rawReceipts = typeof dataStore.getReceiptsAsync === 'function'
+      ? await dataStore.getReceiptsAsync()
+      : dataStore.getReceipts();
+    const slimFn = typeof dataStore.slimReceiptForList === 'function'
+      ? (r => dataStore.slimReceiptForList(r, { full: full === '1' }))
+      : (r => r);
+    const receipts = rawReceipts.map(slimFn);
+    res.json({ success: true, receipts, total: receipts.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -2004,8 +2112,31 @@ app.post('/api/receipts', async (req, res) => {
 // Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙˆØ§Ù„Ø£Ø±ØµØ¯Ø© (Ù…Ø¹ Ø¥Ù…ÙƒØ§Ù†ÙŠØ© ØªØ¶Ù…ÙŠÙ† Ø§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ† ÙƒØ­Ø³Ø§Ø¨Ø§Øª)
 app.get('/api/customers', async (req, res) => {
   try {
+    const includeHistory = req.query.includeHistory === '1' || req.query.full === '1';
+    const slimFn = typeof dataStore.slimCustomerForList === 'function'
+      ? (c => dataStore.slimCustomerForList(c, { includeHistory }))
+      : (c => c);
+
+    const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPaging && req.query.includeSuppliers !== 'true' && req.query.allAccounts !== 'true' && typeof dataStore.queryCustomersPaginated === 'function') {
+      const result = await dataStore.queryCustomersPaginated({
+        page: req.query.page || 1,
+        limit: req.query.limit || 50,
+        search: req.query.search || '',
+        includeHistory,
+        direct: req.query.direct === '1'
+      });
+      const customers = result.items.map(c => ({
+        ...c,
+        accountType: 'customer',
+        isSupplier: false,
+        systemNumber: c.systemNumber || c.shamelCode || ''
+      }));
+      return res.json({ success: true, customers, pagination: result.pagination });
+    }
+
     const rawList = typeof dataStore.getCustomersAsync === 'function' ? await dataStore.getCustomersAsync() : dataStore.getCustomers();
-    const customers = rawList.map(c => ({
+    const customers = rawList.map(c => slimFn({
       ...c,
       accountType: 'customer',
       isSupplier: false,
@@ -2016,23 +2147,27 @@ app.get('/api/customers', async (req, res) => {
       const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync() : dataStore.getSuppliers();
       const suppliers = rawSuppList.map(s => {
         const rawBal = parseFloat(s.balance) || 0;
-        return {
+        return slimFn({
           id: s.id,
           systemNumber: s.shamelCode || s.systemNumber || '',
           shamelCode: s.shamelCode,
           name: s.name,
           phone: s.phone || s.mobile || '',
           balance: s.shamelBalance !== undefined ? s.shamelBalance : rawBal,
-          notes: s.notes || (rawBal !== 0 ? `Ù…Ø³ØªØ­Ù‚ Ø¯Ø§Ø¦Ù† Ù„Ù„Ù…ÙˆØ±Ø¯: ${rawBal.toLocaleString('en-US')} Ø´ÙŠÙƒÙ„` : ''),
+          notes: s.notes || (rawBal !== 0 ? `مستحق دائن للمورد: ${rawBal.toLocaleString('en-US')} شيكل` : ''),
           accountType: 'supplier',
           isSupplier: true,
           isStopped: Boolean(s.isStopped),
+          lastBalanceDiffDate: s.lastBalanceDiffDate || null,
+          lastBalanceChangeDate: s.lastBalanceChangeDate || null,
+          previousBalance: s.previousBalance,
+          balanceDifference: s.balanceDifference,
           createdAt: s.createdAt,
           updatedAt: s.updatedAt,
           syncedAt: s.syncedAt,
           syncedBy: s.syncedBy,
           source: s.source
-        };
+        });
       });
       return res.json({
         success: true,
@@ -2042,21 +2177,41 @@ app.get('/api/customers', async (req, res) => {
       });
     }
 
-    res.json({ success: true, customers });
+    res.json({ success: true, customers, total: customers.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ† ÙˆØ§Ù„Ø£Ø±ØµØ¯Ø©
 app.get('/api/suppliers', async (req, res) => {
   try {
+    const includeHistory = req.query.includeHistory === '1' || req.query.full === '1';
+    const slimFn = typeof dataStore.slimCustomerForList === 'function'
+      ? (s => dataStore.slimCustomerForList(s, { includeHistory }))
+      : (s => s);
+
+    const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
+    if (hasPaging && typeof dataStore.querySuppliersPaginated === 'function') {
+      const result = await dataStore.querySuppliersPaginated({
+        page: req.query.page || 1,
+        limit: req.query.limit || 50,
+        search: req.query.search || '',
+        includeHistory,
+        direct: req.query.direct === '1'
+      });
+      const suppliers = result.items.map(s => {
+        const displayBal = s.shamelBalance !== undefined ? s.shamelBalance : (parseFloat(s.balance) || 0);
+        return Object.assign({}, s, { balance: displayBal });
+      });
+      return res.json({ success: true, suppliers, pagination: result.pagination });
+    }
+
     const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync() : dataStore.getSuppliers();
     const suppliers = rawSuppList.map(function(s) {
       var displayBal = s.shamelBalance !== undefined ? s.shamelBalance : (parseFloat(s.balance) || 0);
-      return Object.assign({}, s, { balance: displayBal });
+      return slimFn(Object.assign({}, s, { balance: displayBal }));
     });
-    res.json({ success: true, suppliers });
+    res.json({ success: true, suppliers, total: suppliers.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -2545,9 +2700,9 @@ app.post('/api/reset-sales', async (req, res) => {
     }
 
     // 4. مسح كل الكاش من الذاكرة
-    ['_invoicesCache','_receiptsCache','_customersCache','_suppliersCache','_warrantiesCache','_productsCache'].forEach(k => {
-      try { dataStore[k] = null; } catch(_) {}
-    });
+    if (typeof dataStore.clearAllCaches === 'function') {
+      dataStore.clearAllCaches();
+    }
 
     console.log('\u26a0\ufe0f FULL RESET at ' + new Date().toISOString(), deleted);
     res.json({ success: true, message: '\u062a\u0645 \u062d\u0630\u0641 \u062c\u0645\u064a\u0639 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a. \u0627\u0644\u0645\u0648\u0642\u0639 \u0641\u0627\u0631\u063a \u062a\u0645\u0627\u0645\u0627\u064b.', details: deleted });
@@ -3161,7 +3316,10 @@ app.listen(PORT, '0.0.0.0', async () => {
   startAutoBackupSchedule();
 
   // â”€â”€â”€ ÙØ­Øµ Ø¬Ø§Ù‡Ø²ÙŠØ© Supabase Ù‚Ø¨Ù„ Ø§Ø³ØªÙ‚Ø¨Ø§Ù„ Ø£ÙŠ Ø·Ù„Ø¨Ø§Øª ÙƒØªØ§Ø¨Ø© â”€â”€â”€
-  const readiness = await systemMode.verifyReadiness();
+  const [readiness] = await Promise.all([
+    systemMode.verifyReadiness(),
+    dataStore.initFromSupabase()
+  ]);
   if (readiness.ok) {
     console.log(`âœ… ÙˆØ¶Ø¹ Ø§Ù„Ù†Ø¸Ø§Ù…: Ù‚Ø±Ø§Ø¡Ø© ÙˆÙƒØªØ§Ø¨Ø© (Read-Write Mode) â€” Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø¹Ù…Ù„ÙŠØ§Øª Ù…ÙØ¹Ù‘Ù„Ø©`);
     // ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± Ø§Ù„Ù†Ø¬Ø§Ø­ â€” ÙŠØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø±Ø§Øª Ø§Ù„ÙØ´Ù„ ÙÙ‚Ø·
@@ -3175,42 +3333,24 @@ app.listen(PORT, '0.0.0.0', async () => {
   systemMode.startPeriodicHealthCheck(30000, async () => {
     // Fix: عند إعادة الاتصال، ندفع البيانات المحلية الحديثة إلى Supabase
     // بدلاً من سحب بيانات قديمة منها تؤدي لفساد البيانات
-    console.log('🔄 عادت قاعدة Supabase — جاري رفع البيانات المحلية الأحدث إليها...');
+    console.log('🔄 عادت قاعدة Supabase — جاري رفع البيانات المحلية الأحدث إلى الجداول المنفصلة...');
     try {
-      // دفع الزبائن المحليين إلى Supabase (البيانات المحلية هي الأحدث أثناء فترة الانقطاع)
       const localCustomers = dataStore.getCustomers();
-      if (localCustomers && localCustomers.length > 0) {
-        await supabase.from('settings').upsert({ id: 'customers', data: localCustomers }).catch(() => {});
-      }
-      // دفع الموردين المحليين
       const localSuppliers = dataStore.getSuppliers();
-      if (localSuppliers && localSuppliers.length > 0) {
-        await supabase.from('settings').upsert({ id: 'suppliers', data: localSuppliers }).catch(() => {});
-      }
-      // دفع الفواتير المحلية (ضمان تزامن أي فواتير صدرت أثناء الانقطاع)
-      const localInvoices = dataStore.getInvoices();
-      if (localInvoices && localInvoices.length > 0) {
-        for (const inv of localInvoices.slice(-50)) {
-          supabase.from('invoices').upsert(inv, { onConflict: 'id' }).catch(() => {});
-        }
-        await supabase.from('settings').upsert({ id: 'invoices', data: localInvoices }).catch(() => {});
-      }
-      // دفع سندات القبض والصرف
-      const localReceipts = dataStore.getReceipts();
-      if (localReceipts && localReceipts.length > 0) {
-        for (const r of localReceipts.slice(-50)) {
-          supabase.from('receipts').upsert(r, { onConflict: 'id' }).catch(() => {});
-        }
-        await supabase.from('settings').upsert({ id: 'receipts', data: localReceipts }).catch(() => {});
-      }
-      console.log('✅ تم رفع البيانات المحلية الحديثة إلى Supabase بنجاح بعد إعادة الاتصال');
+      const localInvoices = dataStore.getInvoices().slice(0, 100);
+      const localReceipts = dataStore.getReceipts().slice(0, 100);
+
+      await Promise.all([
+        localCustomers.length > 0 ? dataStore.upsertRowsSafe('customers', localCustomers, dataStore.mapCustomerRow, 100) : Promise.resolve(),
+        localSuppliers.length > 0 ? dataStore.upsertRowsSafe('suppliers', localSuppliers, dataStore.mapSupplierRow, 100) : Promise.resolve(),
+        localInvoices.length > 0 ? dataStore.upsertRowsSafe('invoices', localInvoices, dataStore.mapInvoiceRow, 100) : Promise.resolve(),
+        localReceipts.length > 0 ? dataStore.upsertRowsSafe('receipts', localReceipts, dataStore.mapReceiptRow, 100) : Promise.resolve()
+      ]);
+      console.log('✅ تم رفع البيانات المحلية الحديثة إلى جداول Supabase بنجاح بعد إعادة الاتصال');
     } catch (pushErr) {
       console.warn('⚠️ تعذر رفع البيانات المحلية بعد إعادة الاتصال:', pushErr.message);
     }
   });
-
-  // Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ù…Ù† Supabase
-  await dataStore.initFromSupabase();
 
   // ØªØ­Ø¯ÙŠØ« Ø¯ÙˆØ±ÙŠ ÙƒÙ„ 3 Ø¯Ù‚Ø§Ø¦Ù‚ Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø¨ÙŠÙ† Ø§Ù„Ø³ÙŠØ±ÙØ±Ø§Øª
   const CLOUD_REFRESH_INTERVAL = 3 * 60 * 1000; // 3 Ø¯Ù‚Ø§Ø¦Ù‚

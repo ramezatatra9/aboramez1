@@ -3,10 +3,9 @@ const path = require('path');
 const { supabase } = require('./supabaseClient');
 const { categorizeProduct, getDefaultImageForCategory, detectBrand } = require('./categoryHelper');
 
-// ملاحظة معمارية: جميع البيانات تأتي حصرياً من قاعدة بيانات Supabase السحابية
-// تم إلغاء كافة ملفات JSON المحلية أو أي بيانات ثابتة داخل الكود
-let debounceInvoicesSnapshotTimer = null;
-let debounceReceiptsSnapshotTimer = null;
+// ملاحظة معمارية: جميع البيانات تأتي حصرياً من جداول قاعدة بيانات Supabase المنفصلة
+// (products, invoices, receipts, customers, suppliers, warranties)
+// بدون الاعتماد على صفوف settings الضخمة أو أي ملفات محلية
 const BACKUPS_DIR = process.env.VERCEL ? path.join('/tmp', 'backups') : path.join(__dirname, 'backups');
 try {
   if (!fs.existsSync(BACKUPS_DIR)) {
@@ -14,6 +13,317 @@ try {
   }
 } catch (e) {
   console.warn('Could not create BACKUPS_DIR:', e.message);
+}
+
+// ====================================================================
+// تعريف الأعمدة الدقيقة للجداول المنفصلة + آلية التوافق مع المخطط الأساسي
+// ====================================================================
+const PRODUCT_COLS = 'id,code,name,category,subcategory,costPrice,sellPrice,stock,unit,image,images,description,barcode,isSuspended,brand,brandAr,lastStockUpdate,lastStockEditor,createdAt,updatedAt,lastSyncAt';
+const CUSTOMER_BASE_COLS = 'id,systemNumber,shamelCode,name,phone,mobile,email,address,balance,shamelBalance,isStopped,notes,source,syncedAt,syncedBy,createdAt,updatedAt,lastSyncAt';
+const CUSTOMER_EXT_COLS = CUSTOMER_BASE_COLS + ',lastBalanceDiffDate,lastBalanceChangeDate,previousBalance,balanceDifference,balanceHistory';
+const SUPPLIER_BASE_COLS = 'id,shamelCode,name,phone,mobile,email,address,balance,shamelBalance,isStopped,notes,source,syncedAt,syncedBy,createdAt,updatedAt,lastSyncAt';
+const SUPPLIER_EXT_COLS = SUPPLIER_BASE_COLS + ',lastBalanceDiffDate,lastBalanceChangeDate,previousBalance,balanceDifference,balanceHistory';
+const INVOICE_BASE_COLS = 'id,invoiceNumber,invoiceType,isQuotation,createdAt,convertedAt,convertedBy,employeeName,customerName,customerPhone,customerAddress,customerId,customerSystemNumber,notes,items,summary,paymentMethod,installmentDetails,warrantyId,warrantyNumber,warrantyMonths,telegramStatus';
+const INVOICE_EXT_COLS = INVOICE_BASE_COLS + ',shamelId,shamelNo,typeCode,invoiceTypeArabic,partyName,partyCode,partyType,supplierId,supplierShamelCode,supplierName,totalAmount,cashAmount,checkAmount,discountAmount,vatAmount,previousCustomerBalance,currentCustomerBalance,source,syncedAt,syncedBy,updatedAt';
+const INVOICE_LIST_BASE_COLS = 'id,invoiceNumber,invoiceType,isQuotation,createdAt,convertedAt,convertedBy,employeeName,customerName,customerPhone,customerAddress,customerId,customerSystemNumber,notes,summary,paymentMethod,installmentDetails,warrantyId,warrantyNumber,warrantyMonths,telegramStatus';
+const INVOICE_LIST_EXT_COLS = INVOICE_LIST_BASE_COLS + ',shamelId,shamelNo,typeCode,invoiceTypeArabic,partyName,partyCode,partyType,supplierId,supplierShamelCode,supplierName,totalAmount,cashAmount,checkAmount,discountAmount,vatAmount,source,syncedAt,syncedBy,updatedAt';
+const RECEIPT_BASE_COLS = 'id,receiptNumber,createdAt,employeeName,customerName,customerPhone,amount,description,notes,paymentMethod';
+const RECEIPT_EXT_COLS = RECEIPT_BASE_COLS + ',voucherType,typeCode,voucherTypeArabic,voucherNumber,shamelId,shamelNo,partyCode,partyName,partyType,customerId,customerSystemNumber,supplierId,supplierShamelCode,supplierName,isSupplier,accountType,previousBalance,remainingBalance,cashAmount,checkAmount,source,syncedAt,syncedBy,updatedAt';
+const WARRANTY_COLS = 'id,warrantyNumber,invoiceId,invoiceNumber,createdAt,purchaseDate,durationMonths,expiryDate,customerName,customerPhone,customerAddress,items,status,customerId,customerSystemNumber,durationText,terms,companyName,companyPhone,companyAddress,notes,updatedAt';
+
+const _useBaseSchema = {
+  customers: false,
+  suppliers: false,
+  invoices: false,
+  receipts: false
+};
+const _schemaWarned = {};
+
+function isMissingColumnError(err) {
+  if (!err) return false;
+  const msg = String(err.message || err.details || '');
+  return err.code === '42703' || err.code === 'PGRST204' || msg.includes('Could not find') || (msg.includes('column') && msg.includes('does not exist'));
+}
+
+function warnMissingSchemaOnce(table) {
+  if (!_schemaWarned[table]) {
+    _schemaWarned[table] = true;
+    console.warn(`⚠️ بعض الأعمدة الموسّعة غير موجودة بعد في جدول ${table} — يُرجى تشغيل migrations/002_performance_indexes_and_columns.sql في Supabase`);
+  }
+}
+
+function safeBg(thenable, label) {
+  return Promise.resolve(thenable).catch(err => {
+    if (label) console.warn(`⚠️ ${label}:`, err && err.message ? err.message : err);
+  });
+}
+
+function withTimeout(promise, ms = 8000) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout after ' + ms + 'ms')), ms))
+  ]);
+}
+
+function mapProductRow(p) {
+  return {
+    id: String(p.id),
+    code: String(p.code || '').trim(),
+    name: String(p.name || '').trim(),
+    category: String(p.mainCategory || p.category || 'أجهزة كهربائية كبيرة'),
+    subcategory: String(p.category || 'عام'),
+    costPrice: Number(p.costPrice) || 0,
+    sellPrice: Number(p.sellPrice) || 0,
+    stock: parseInt(p.stock) || 0,
+    unit: String(p.unit || 'قطعة'),
+    image: String(p.image || ''),
+    description: String(p.description || ''),
+    barcode: String(p.barcode || ''),
+    isSuspended: Boolean(p.isSuspended),
+    brand: String(p.brand || 'أخرى'),
+    brandAr: String(p.brandAr || 'أخرى / عام'),
+    images: Array.isArray(p.images) ? p.images : (p.images ? [p.images] : []),
+    lastStockUpdate: p.lastStockUpdate || null,
+    lastStockEditor: p.lastStockEditor || null,
+    updatedAt: p.updatedAt || new Date().toISOString(),
+    lastSyncAt: p.lastSyncAt || null,
+    createdAt: p.createdAt || new Date().toISOString()
+  };
+}
+
+function normalizeProductFromRow(p) {
+  return {
+    id: p.id,
+    code: p.code || '',
+    name: p.name || '',
+    mainCategory: p.category || 'أجهزة كهربائية كبيرة',
+    category: p.subcategory || p.category || 'عام',
+    costPrice: Number(p.costPrice) || 0,
+    sellPrice: Number(p.sellPrice) || 0,
+    stock: parseInt(p.stock) || 0,
+    unit: p.unit || 'قطعة',
+    image: p.image || '',
+    description: p.description || '',
+    barcode: p.barcode || '',
+    isSuspended: Boolean(p.isSuspended),
+    brand: p.brand || 'أخرى',
+    brandAr: p.brandAr || 'أخرى / عام',
+    images: Array.isArray(p.images) ? p.images : [],
+    lastStockUpdate: p.lastStockUpdate || null,
+    lastStockEditor: p.lastStockEditor || null,
+    createdAt: p.createdAt || new Date().toISOString(),
+    updatedAt: p.updatedAt || null,
+    lastSyncAt: p.lastSyncAt || null
+  };
+}
+
+function mapCustomerRow(customer, useBase = false) {
+  const base = {
+    id: String(customer.id),
+    systemNumber: String(customer.systemNumber || customer.shamelCode || '').trim() || null,
+    shamelCode: String(customer.shamelCode || customer.systemNumber || '').trim() || null,
+    name: String(customer.name || '').trim(),
+    phone: String(customer.phone || '').trim(),
+    mobile: String(customer.mobile || customer.phone || '').trim(),
+    email: String(customer.email || '').trim(),
+    address: String(customer.address || '').trim(),
+    balance: parseFloat(customer.balance) || 0,
+    shamelBalance: parseFloat(customer.shamelBalance !== undefined ? customer.shamelBalance : customer.balance) || 0,
+    isStopped: Boolean(customer.isStopped),
+    notes: String(customer.notes || '').trim(),
+    source: String(customer.source || '').trim(),
+    syncedAt: customer.syncedAt || null,
+    syncedBy: String(customer.syncedBy || '').trim() || null,
+    createdAt: customer.createdAt || new Date().toISOString(),
+    updatedAt: customer.updatedAt || new Date().toISOString(),
+    lastSyncAt: customer.lastSyncAt || null
+  };
+  if (useBase) return base;
+  return {
+    ...base,
+    lastBalanceDiffDate: customer.lastBalanceDiffDate || customer.lastBalanceChangeDate || null,
+    lastBalanceChangeDate: customer.lastBalanceChangeDate || customer.lastBalanceDiffDate || null,
+    previousBalance: customer.previousBalance !== undefined ? (parseFloat(customer.previousBalance) || 0) : 0,
+    balanceDifference: customer.balanceDifference !== undefined ? (parseFloat(customer.balanceDifference) || 0) : 0,
+    balanceHistory: Array.isArray(customer.balanceHistory) ? customer.balanceHistory : []
+  };
+}
+
+function mapSupplierRow(supplier, useBase = false) {
+  const base = {
+    id: String(supplier.id),
+    shamelCode: String(supplier.shamelCode || '').trim() || null,
+    name: String(supplier.name || '').trim(),
+    phone: String(supplier.phone || '').trim(),
+    mobile: String(supplier.mobile || supplier.phone || '').trim(),
+    email: String(supplier.email || '').trim(),
+    address: String(supplier.address || '').trim(),
+    balance: parseFloat(supplier.balance) || 0,
+    shamelBalance: parseFloat(supplier.shamelBalance !== undefined ? supplier.shamelBalance : supplier.balance) || 0,
+    isStopped: Boolean(supplier.isStopped),
+    notes: String(supplier.notes || '').trim(),
+    source: String(supplier.source || '').trim(),
+    syncedAt: supplier.syncedAt || null,
+    syncedBy: String(supplier.syncedBy || '').trim() || null,
+    createdAt: supplier.createdAt || new Date().toISOString(),
+    updatedAt: supplier.updatedAt || new Date().toISOString(),
+    lastSyncAt: supplier.lastSyncAt || null
+  };
+  if (useBase) return base;
+  return {
+    ...base,
+    lastBalanceDiffDate: supplier.lastBalanceDiffDate || supplier.lastBalanceChangeDate || null,
+    lastBalanceChangeDate: supplier.lastBalanceChangeDate || supplier.lastBalanceDiffDate || null,
+    previousBalance: supplier.previousBalance !== undefined ? (parseFloat(supplier.previousBalance) || 0) : 0,
+    balanceDifference: supplier.balanceDifference !== undefined ? (parseFloat(supplier.balanceDifference) || 0) : 0,
+    balanceHistory: Array.isArray(supplier.balanceHistory) ? supplier.balanceHistory : []
+  };
+}
+
+function mapInvoiceRow(invoice, useBase = false) {
+  const cleanInvNum = parseInt(String(invoice.invoiceNumber || invoice.shamelNo || invoice.shamelId || '').replace(/\D/g, '')) || 0;
+  const base = {
+    id: String(invoice.id),
+    invoiceNumber: cleanInvNum,
+    invoiceType: invoice.invoiceType || 'sales',
+    isQuotation: Boolean(invoice.isQuotation),
+    createdAt: invoice.createdAt || new Date().toISOString(),
+    convertedAt: invoice.convertedAt || null,
+    convertedBy: invoice.convertedBy || null,
+    employeeName: invoice.employeeName || '',
+    customerName: invoice.customerName || '',
+    customerPhone: invoice.customerPhone || '',
+    customerAddress: invoice.customerAddress || null,
+    customerId: invoice.customerId || null,
+    customerSystemNumber: invoice.customerSystemNumber || null,
+    notes: invoice.notes || '',
+    items: Array.isArray(invoice.items) ? invoice.items : [],
+    summary: invoice.summary || null,
+    paymentMethod: invoice.paymentMethod || 'cash',
+    installmentDetails: invoice.installmentDetails || null,
+    warrantyId: invoice.warrantyId || null,
+    warrantyNumber: invoice.warrantyNumber || null,
+    warrantyMonths: invoice.warrantyMonths || 12,
+    telegramStatus: invoice.telegramStatus || null
+  };
+  if (useBase) return base;
+  return {
+    ...base,
+    shamelId: invoice.shamelId ? (Number(invoice.shamelId) || null) : null,
+    shamelNo: invoice.shamelNo ? String(invoice.shamelNo) : null,
+    typeCode: invoice.typeCode ? String(invoice.typeCode) : null,
+    invoiceTypeArabic: invoice.invoiceTypeArabic ? String(invoice.invoiceTypeArabic) : null,
+    partyName: invoice.partyName ? String(invoice.partyName) : null,
+    partyCode: invoice.partyCode ? String(invoice.partyCode) : null,
+    partyType: invoice.partyType ? String(invoice.partyType) : null,
+    supplierId: invoice.supplierId ? String(invoice.supplierId) : null,
+    supplierShamelCode: invoice.supplierShamelCode ? String(invoice.supplierShamelCode) : null,
+    supplierName: invoice.supplierName ? String(invoice.supplierName) : null,
+    totalAmount: Number(invoice.totalAmount ?? invoice.summary?.totalAmount) || 0,
+    cashAmount: Number(invoice.cashAmount) || 0,
+    checkAmount: Number(invoice.checkAmount) || 0,
+    discountAmount: Number(invoice.discountAmount) || 0,
+    vatAmount: Number(invoice.vatAmount) || 0,
+    previousCustomerBalance: invoice.previousCustomerBalance !== undefined ? invoice.previousCustomerBalance : null,
+    currentCustomerBalance: invoice.currentCustomerBalance !== undefined ? invoice.currentCustomerBalance : null,
+    source: invoice.source ? String(invoice.source) : '',
+    syncedAt: invoice.syncedAt || null,
+    syncedBy: invoice.syncedBy ? String(invoice.syncedBy) : null,
+    updatedAt: invoice.updatedAt || null
+  };
+}
+
+function normalizeInvoiceFromRow(inv) {
+  if (!inv) return inv;
+  const totalAmount = Number(inv.totalAmount ?? inv.summary?.totalAmount) || 0;
+  return {
+    ...inv,
+    invoiceNumber: inv.shamelNo || inv.invoiceNumber,
+    totalAmount
+  };
+}
+
+function mapReceiptRow(receipt, useBase = false) {
+  const cleanRcpNum = parseInt(String(receipt.receiptNumber || receipt.voucherNumber || receipt.shamelNo || '').replace(/\D/g, '')) || 0;
+  const base = {
+    id: String(receipt.id),
+    receiptNumber: cleanRcpNum,
+    createdAt: receipt.createdAt || new Date().toISOString(),
+    employeeName: receipt.employeeName || '',
+    customerName: receipt.customerName || '',
+    customerPhone: receipt.customerPhone || '',
+    amount: Number(receipt.amount) || 0,
+    description: receipt.description || '',
+    notes: receipt.notes || '',
+    paymentMethod: receipt.paymentMethod || 'cash'
+  };
+  if (useBase) return base;
+  return {
+    ...base,
+    voucherType: receipt.voucherType || 'receipt',
+    typeCode: receipt.typeCode || (receipt.voucherType === 'payment' ? 'P' : 'R'),
+    voucherTypeArabic: receipt.voucherTypeArabic || null,
+    voucherNumber: receipt.voucherNumber ? String(receipt.voucherNumber) : null,
+    shamelId: receipt.shamelId ? (Number(receipt.shamelId) || null) : null,
+    shamelNo: receipt.shamelNo ? String(receipt.shamelNo) : null,
+    partyCode: receipt.partyCode ? String(receipt.partyCode) : null,
+    partyName: receipt.partyName ? String(receipt.partyName) : null,
+    partyType: receipt.partyType ? String(receipt.partyType) : null,
+    customerId: receipt.customerId ? String(receipt.customerId) : null,
+    customerSystemNumber: receipt.customerSystemNumber ? String(receipt.customerSystemNumber) : null,
+    supplierId: receipt.supplierId ? String(receipt.supplierId) : null,
+    supplierShamelCode: receipt.supplierShamelCode ? String(receipt.supplierShamelCode) : null,
+    supplierName: receipt.supplierName ? String(receipt.supplierName) : null,
+    isSupplier: Boolean(receipt.isSupplier),
+    accountType: receipt.accountType || (receipt.isSupplier ? 'supplier' : 'customer'),
+    previousBalance: Number(receipt.previousBalance) || 0,
+    remainingBalance: Number(receipt.remainingBalance) || 0,
+    cashAmount: Number(receipt.cashAmount) || 0,
+    checkAmount: Number(receipt.checkAmount) || 0,
+    source: receipt.source ? String(receipt.source) : '',
+    syncedAt: receipt.syncedAt || null,
+    syncedBy: receipt.syncedBy ? String(receipt.syncedBy) : null,
+    updatedAt: receipt.updatedAt || null
+  };
+}
+
+function normalizeReceiptFromRow(r) {
+  if (!r) return r;
+  return {
+    ...r,
+    receiptNumber: r.shamelNo || r.voucherNumber || r.receiptNumber
+  };
+}
+
+async function upsertRowsSafe(table, items, mapperFn, chunkSize = 100) {
+  if (!supabase || !Array.isArray(items) || items.length === 0) {
+    return { success: true, count: 0 };
+  }
+  let totalUpserted = 0;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const slice = items.slice(i, i + chunkSize);
+    const useBase = Boolean(_useBaseSchema[table]);
+    const payload = slice.map(item => mapperFn(item, useBase));
+    let { error } = await withTimeout(
+      supabase.from(table).upsert(payload, { onConflict: 'id' }),
+      10000
+    );
+    if (error && !useBase && isMissingColumnError(error)) {
+      _useBaseSchema[table] = true;
+      warnMissingSchemaOnce(table);
+      const basePayload = slice.map(item => mapperFn(item, true));
+      const retry = await withTimeout(
+        supabase.from(table).upsert(basePayload, { onConflict: 'id' }),
+        10000
+      );
+      error = retry.error;
+    }
+    if (error) {
+      return { success: false, error: error.message, count: totalUpserted };
+    }
+    totalUpserted += slice.length;
+  }
+  return { success: true, count: totalUpserted };
 }
 
 // مزامنة صنف مع قاعدة بيانات Supabase الدائمة مع الحفاظ الصارم على كافة الحقول
@@ -59,30 +369,10 @@ async function syncProductToSupabase(product) {
 async function syncCustomerToSupabase(customer) {
   if (!supabase) return { success: false, error: 'Supabase غير متصل' };
   try {
-    const payload = {
-      id: String(customer.id),
-      systemNumber: String(customer.systemNumber || customer.shamelCode || '').trim() || null,
-      shamelCode: String(customer.shamelCode || customer.systemNumber || '').trim() || null,
-      name: String(customer.name || '').trim(),
-      phone: String(customer.phone || '').trim(),
-      mobile: String(customer.mobile || customer.phone || '').trim(),
-      email: String(customer.email || '').trim(),
-      address: String(customer.address || '').trim(),
-      balance: parseFloat(customer.balance) || 0,
-      shamelBalance: parseFloat(customer.shamelBalance !== undefined ? customer.shamelBalance : customer.balance) || 0,
-      isStopped: Boolean(customer.isStopped),
-      notes: String(customer.notes || '').trim(),
-      source: String(customer.source || '').trim(),
-      syncedAt: customer.syncedAt || null,
-      syncedBy: String(customer.syncedBy || '').trim() || null,
-      createdAt: customer.createdAt || new Date().toISOString(),
-      updatedAt: customer.updatedAt || new Date().toISOString(),
-      lastSyncAt: customer.lastSyncAt || null
-    };
-    const { error } = await supabase.from('customers').upsert(payload, { onConflict: 'id' });
-    if (error) {
-      console.error('Supabase customer sync error:', error.message);
-      return { success: false, error: error.message };
+    const res = await upsertRowsSafe('customers', [customer], mapCustomerRow, 1);
+    if (!res.success) {
+      console.error('Supabase customer sync error:', res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err) {
@@ -115,29 +405,10 @@ async function syncSupplierToSupabase(supplier) {
     return { success: true, excluded: true };
   }
   try {
-    const payload = {
-      id: String(supplier.id),
-      shamelCode: String(supplier.shamelCode || '').trim() || null,
-      name: String(supplier.name || '').trim(),
-      phone: String(supplier.phone || '').trim(),
-      mobile: String(supplier.mobile || supplier.phone || '').trim(),
-      email: String(supplier.email || '').trim(),
-      address: String(supplier.address || '').trim(),
-      balance: parseFloat(supplier.balance) || 0,
-      shamelBalance: parseFloat(supplier.shamelBalance !== undefined ? supplier.shamelBalance : supplier.balance) || 0,
-      isStopped: Boolean(supplier.isStopped),
-      notes: String(supplier.notes || '').trim(),
-      source: String(supplier.source || '').trim(),
-      syncedAt: supplier.syncedAt || null,
-      syncedBy: String(supplier.syncedBy || '').trim() || null,
-      createdAt: supplier.createdAt || new Date().toISOString(),
-      updatedAt: supplier.updatedAt || new Date().toISOString(),
-      lastSyncAt: supplier.lastSyncAt || null
-    };
-    const { error } = await supabase.from('suppliers').upsert(payload, { onConflict: 'id' });
-    if (error) {
-      console.error('Supabase supplier sync error:', error.message);
-      return { success: false, error: error.message };
+    const res = await upsertRowsSafe('suppliers', [supplier], mapSupplierRow, 1);
+    if (!res.success) {
+      console.error('Supabase supplier sync error:', res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err) {
@@ -173,34 +444,10 @@ async function deleteProductFromSupabase(id) {
 async function syncInvoiceToSupabase(invoice) {
   if (!supabase) return { success: false, error: 'Supabase غير متصل' };
   try {
-    const cleanInvNum = parseInt(String(invoice.invoiceNumber || '').replace(/\D/g, '')) || 0;
-    const { error } = await supabase.from('invoices').upsert({
-      id: String(invoice.id),
-      invoiceNumber: cleanInvNum,
-      invoiceType: invoice.invoiceType || 'sales',
-      isQuotation: Boolean(invoice.isQuotation),
-      createdAt: invoice.createdAt,
-      convertedAt: invoice.convertedAt || null,
-      convertedBy: invoice.convertedBy || null,
-      employeeName: invoice.employeeName,
-      customerName: invoice.customerName,
-      customerPhone: invoice.customerPhone,
-      customerAddress: invoice.customerAddress || null,
-      customerId: invoice.customerId || null,
-      customerSystemNumber: invoice.customerSystemNumber || null,
-      notes: invoice.notes,
-      items: invoice.items,
-      summary: invoice.summary,
-      paymentMethod: invoice.paymentMethod,
-      installmentDetails: invoice.installmentDetails,
-      warrantyId: invoice.warrantyId || null,
-      warrantyNumber: invoice.warrantyNumber || null,
-      warrantyMonths: invoice.warrantyMonths || 12,
-      telegramStatus: invoice.telegramStatus
-    }, { onConflict: 'id' });
-    if (error) {
-      console.error('Supabase invoice sync error:', error.message);
-      return { success: false, error: error.message };
+    const res = await upsertRowsSafe('invoices', [invoice], mapInvoiceRow, 1);
+    if (!res.success) {
+      console.error('Supabase invoice sync error:', res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err) {
@@ -228,22 +475,10 @@ async function deleteInvoiceFromSupabase(id) {
 async function syncReceiptToSupabase(receipt) {
   if (!supabase) return { success: false, error: 'Supabase غير متصل' };
   try {
-    const cleanRcpNum = parseInt(String(receipt.receiptNumber || '').replace(/\D/g, '')) || 0;
-    const { error } = await supabase.from('receipts').upsert({
-      id: String(receipt.id),
-      receiptNumber: cleanRcpNum,
-      createdAt: receipt.createdAt,
-      employeeName: receipt.employeeName,
-      customerName: receipt.customerName,
-      customerPhone: receipt.customerPhone,
-      amount: receipt.amount,
-      description: receipt.description,
-      notes: receipt.notes,
-      paymentMethod: receipt.paymentMethod
-    }, { onConflict: 'id' });
-    if (error) {
-      console.error('Supabase receipt sync error:', error.message);
-      return { success: false, error: error.message };
+    const res = await upsertRowsSafe('receipts', [receipt], mapReceiptRow, 1);
+    if (!res.success) {
+      console.error('Supabase receipt sync error:', res.error);
+      return { success: false, error: res.error };
     }
     return { success: true };
   } catch (err) {
@@ -479,7 +714,6 @@ let _warrantiesCache = null;
 let _warrantiesCacheTime = 0;
 let _ordersCache = null;
 let _ordersCacheTime = 0;
-const CUSTOMERS_CACHE_TTL_MS = 15 * 1000; // 15 ثانية لتحديث فوري للأرصدة
 let _storeConfigCache = null;
 let _storeConfigCacheTime = 0;
 let _settingsCache = null;
@@ -493,7 +727,328 @@ const _syncMetaCache = {
 };
 let _initialized = false;
 let _initPromise = null;
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 دقائق
+let _initInFlight = null;
+let _refreshCloudPromise = null;
+
+// مدد صلاحية الكاش للـ Stale-While-Revalidate (تُرجع الذاكرة فوراً وتُحدّث في الخلفية)
+const CACHE_TTL_MS = 5 * 60 * 1000;          // 5 دقائق للمنتجات والكفالات
+const LIST_CACHE_TTL_MS = 60 * 1000;         // 60 ثانية للفواتير والسندات والإعدادات
+const CUSTOMERS_CACHE_TTL_MS = 30 * 1000;    // 30 ثانية للزبائن والموردين والطلبات
+
+const _inflightFetch = {};
+const _cacheVersion = {
+  products: 0,
+  invoices: 0,
+  receipts: 0,
+  customers: 0,
+  suppliers: 0,
+  warranties: 0,
+  orders: 0,
+  storeConfig: 0,
+  settings: 0
+};
+
+function bumpCacheVersion(key) {
+  _cacheVersion[key] = (_cacheVersion[key] || 0) + 1;
+  _inflightFetch[key] = null;
+  return _cacheVersion[key];
+}
+
+// نمط Stale-While-Revalidate مع دمج الطلبات المتزامنة (Single-Flight) وحماية ترتيب الكتابة
+async function swrFetch({ key, getCache, getTime, ttlMs, force = false, fetcher }) {
+  const cached = getCache();
+  const hasCached = cached !== null && cached !== undefined;
+  const age = Date.now() - getTime();
+
+  if (!force && hasCached) {
+    if (age >= ttlMs && supabase && !_inflightFetch[key]) {
+      const startVer = _cacheVersion[key] || 0;
+      _inflightFetch[key] = Promise.resolve()
+        .then(() => fetcher(startVer))
+        .catch(err => {
+          console.warn(`⚠️ SWR background refresh (${key}) warn:`, err && err.message ? err.message : err);
+        })
+        .finally(() => {
+          _inflightFetch[key] = null;
+        });
+    }
+    return cached;
+  }
+
+  if (!supabase) {
+    return getCache();
+  }
+
+  if (!_inflightFetch[key]) {
+    const startVer = _cacheVersion[key] || 0;
+    _inflightFetch[key] = Promise.resolve()
+      .then(() => fetcher(startVer))
+      .catch(err => {
+        console.warn(`⚠️ Fetch (${key}) warn:`, err && err.message ? err.message : err);
+      })
+      .finally(() => {
+        _inflightFetch[key] = null;
+      });
+  }
+  await _inflightFetch[key];
+  return getCache();
+}
+
+const EXCLUDED_SUPPLIER_CODES = ['S00000003'];
+
+function filterCleanSuppliers(list) {
+  return (Array.isArray(list) ? list : []).filter(s => {
+    if (!s) return false;
+    const code = String(s.shamelCode || '').toUpperCase();
+    const name = String(s.name || '');
+    return !EXCLUDED_SUPPLIER_CODES.includes(code) && !name.includes('بضاعة قديمة');
+  });
+}
+
+// جلب صفحات جدول مستقل بأعمدة محددة وترتيب مستقر
+async function fetchPaginatedTable(table, { baseCols, extCols, orderBy = 'createdAt', ascending = false, pageSize = 1000, timeoutMs = 8000 } = {}) {
+  if (!supabase) return null;
+  const useExt = extCols && !_useBaseSchema[table];
+  let cols = useExt ? extCols : baseCols;
+  let allRows = [];
+  let page = 0;
+  let hasMore = true;
+
+  while (hasMore) {
+    let q = supabase.from(table).select(cols);
+    if (orderBy) {
+      q = q.order(orderBy, { ascending, nullsFirst: false });
+    }
+    q = q.range(page * pageSize, (page + 1) * pageSize - 1);
+
+    const { data, error } = await withTimeout(q, timeoutMs);
+    if (error) {
+      if (useExt && cols === extCols && isMissingColumnError(error)) {
+        _useBaseSchema[table] = true;
+        warnMissingSchemaOnce(table);
+        cols = baseCols;
+        page = 0;
+        allRows = [];
+        continue;
+      }
+      throw new Error(error.message || `Supabase select error on ${table}`);
+    }
+    if (Array.isArray(data) && data.length > 0) {
+      allRows = allRows.concat(data);
+      page++;
+      hasMore = data.length === pageSize;
+    } else {
+      hasMore = false;
+    }
+  }
+  return allRows;
+}
+
+async function fetchProductsFromSupabase(startVer) {
+  const rows = await fetchPaginatedTable('products', {
+    baseCols: PRODUCT_COLS,
+    orderBy: 'createdAt',
+    ascending: false,
+    pageSize: 1000,
+    timeoutMs: 8000
+  });
+  if (!Array.isArray(rows)) return null;
+  if (startVer !== undefined && startVer !== _cacheVersion.products) return null;
+  const normalized = rows.map(normalizeProductFromRow).filter(isValidProduct);
+  _productsCache = normalized;
+  _productsCacheTime = Date.now();
+  return normalized;
+}
+
+async function fetchInvoicesFromSupabase(startVer) {
+  const rows = await fetchPaginatedTable('invoices', {
+    baseCols: INVOICE_BASE_COLS,
+    extCols: INVOICE_EXT_COLS,
+    orderBy: 'createdAt',
+    ascending: false,
+    pageSize: 500,
+    timeoutMs: 8000
+  });
+  if (!Array.isArray(rows)) return null;
+  if (startVer !== undefined && startVer !== _cacheVersion.invoices) return null;
+  const normalized = rows.map(normalizeInvoiceFromRow);
+  _invoicesCache = normalized;
+  _invoicesCacheTime = Date.now();
+  return normalized;
+}
+
+async function fetchReceiptsFromSupabase(startVer) {
+  const rows = await fetchPaginatedTable('receipts', {
+    baseCols: RECEIPT_BASE_COLS,
+    extCols: RECEIPT_EXT_COLS,
+    orderBy: 'createdAt',
+    ascending: false,
+    pageSize: 1000,
+    timeoutMs: 8000
+  });
+  if (!Array.isArray(rows)) return null;
+  if (startVer !== undefined && startVer !== _cacheVersion.receipts) return null;
+  const normalized = rows.map(normalizeReceiptFromRow);
+  _receiptsCache = normalized;
+  _receiptsCacheTime = Date.now();
+  return normalized;
+}
+
+async function fetchCustomersFromSupabase(startVer) {
+  const rows = await fetchPaginatedTable('customers', {
+    baseCols: CUSTOMER_BASE_COLS,
+    extCols: CUSTOMER_EXT_COLS,
+    orderBy: 'name',
+    ascending: true,
+    pageSize: 1000,
+    timeoutMs: 8000
+  });
+  if (!Array.isArray(rows)) return null;
+  if (startVer !== undefined && startVer !== _cacheVersion.customers) return null;
+  _customersCache = rows;
+  _customersCacheTime = Date.now();
+  return rows;
+}
+
+async function fetchSuppliersFromSupabase(startVer) {
+  const rows = await fetchPaginatedTable('suppliers', {
+    baseCols: SUPPLIER_BASE_COLS,
+    extCols: SUPPLIER_EXT_COLS,
+    orderBy: 'name',
+    ascending: true,
+    pageSize: 1000,
+    timeoutMs: 8000
+  });
+  if (!Array.isArray(rows)) return null;
+  if (startVer !== undefined && startVer !== _cacheVersion.suppliers) return null;
+  const clean = filterCleanSuppliers(rows);
+  _suppliersCache = clean;
+  _suppliersCacheTime = Date.now();
+  return clean;
+}
+
+async function fetchWarrantiesFromSupabase(startVer) {
+  const rows = await fetchPaginatedTable('warranties', {
+    baseCols: WARRANTY_COLS,
+    orderBy: 'warrantyNumber',
+    ascending: false,
+    pageSize: 1000,
+    timeoutMs: 8000
+  });
+  if (!Array.isArray(rows)) return null;
+  if (startVer !== undefined && startVer !== _cacheVersion.warranties) return null;
+  _warrantiesCache = rows;
+  _warrantiesCacheTime = Date.now();
+  return rows;
+}
+
+const SETTINGS_GROUP_IDS = [
+  'general',
+  'store_config',
+  'orders',
+  'sync_meta',
+  'sync_customers_meta',
+  'sync_suppliers_meta',
+  'sync_invoices_meta',
+  'sync_vouchers_meta'
+];
+
+async function fetchSettingsGroupFromSupabase() {
+  if (!supabase) return {};
+  const verSettings = _cacheVersion.settings;
+  const verStoreCfg = _cacheVersion.storeConfig;
+  const verOrders = _cacheVersion.orders;
+
+  const { data: rows, error } = await withTimeout(
+    supabase.from('settings').select('id,data').in('id', SETTINGS_GROUP_IDS),
+    6000
+  );
+  if (error) throw new Error(error.message);
+
+  const map = new Map((rows || []).map(r => [r.id, r.data]));
+  const updatedKeys = [];
+
+  if (map.has('general') && map.get('general') && typeof map.get('general') === 'object') {
+    if (verSettings === _cacheVersion.settings) {
+      _settingsCache = { ...map.get('general') };
+      _settingsCacheTime = Date.now();
+      updatedKeys.push('settings');
+    }
+  } else if (_settingsCache === null) {
+    _settingsCache = {};
+    _settingsCacheTime = Date.now();
+  }
+
+  if (map.has('store_config') && map.get('store_config') && typeof map.get('store_config') === 'object') {
+    if (verStoreCfg === _cacheVersion.storeConfig) {
+      _storeConfigCache = map.get('store_config');
+      _storeConfigCacheTime = Date.now();
+      updatedKeys.push('store_config');
+    }
+  } else if (_storeConfigCache === null) {
+    _storeConfigCache = {};
+    _storeConfigCacheTime = Date.now();
+  }
+
+  if (map.has('orders') && Array.isArray(map.get('orders'))) {
+    if (verOrders === _cacheVersion.orders) {
+      _ordersCache = mergeOrdersList(_ordersCache || [], map.get('orders'));
+      _ordersCacheTime = Date.now();
+      updatedKeys.push('orders:' + _ordersCache.length);
+    }
+  } else if (_ordersCache === null) {
+    _ordersCache = [];
+    _ordersCacheTime = Date.now();
+  }
+
+  if (map.get('sync_meta')) _syncMetaCache.products = map.get('sync_meta');
+  if (map.get('sync_customers_meta')) _syncMetaCache.customers = map.get('sync_customers_meta');
+  if (map.get('sync_suppliers_meta')) _syncMetaCache.suppliers = map.get('sync_suppliers_meta');
+  if (map.get('sync_invoices_meta')) _syncMetaCache.invoices = map.get('sync_invoices_meta');
+  if (map.get('sync_vouchers_meta')) _syncMetaCache.vouchers = map.get('sync_vouchers_meta');
+
+  return { updatedKeys };
+}
+
+// دوال تقليص الحقول الثقيلة للقوائم العامة (List Slimming)
+function slimProductForList(p, { full = false } = {}) {
+  if (!p || full) return p;
+  const desc = typeof p.description === 'string' ? p.description : '';
+  const truncated = desc.length > 200;
+  return {
+    ...p,
+    description: truncated ? desc.slice(0, 200) + '...' : desc,
+    ...(truncated ? { _descTruncated: true } : {})
+  };
+}
+
+function slimCustomerForList(c, { includeHistory = false } = {}) {
+  if (!c) return c;
+  if (includeHistory) return c;
+  const { balanceHistory, ...rest } = c;
+  return rest;
+}
+
+function slimInvoiceForList(inv, { light = false } = {}) {
+  if (!inv || !light) return inv;
+  const { items, ...rest } = inv;
+  return {
+    ...rest,
+    itemsCount: Array.isArray(items) ? items.length : (inv.summary?.itemsCount || 0)
+  };
+}
+
+function slimReceiptForList(r, { full = false } = {}) {
+  if (!r || full) return r;
+  const desc = typeof r.description === 'string' ? r.description : '';
+  const notes = typeof r.notes === 'string' ? r.notes : '';
+  if (desc.length <= 240 && notes.length <= 240) return r;
+  return {
+    ...r,
+    description: desc.length > 240 ? desc.slice(0, 240) + '...' : desc,
+    notes: notes.length > 240 ? notes.slice(0, 240) + '...' : notes
+  };
+}
 
 function isValidProduct(p) {
   if (!p || !p.name) return false;
@@ -508,6 +1063,10 @@ const dataStore = {
 
   async ensureInitialized() {
     if (_initialized) return true;
+    if (_initInFlight) {
+      await _initInFlight.catch(() => {});
+      return _initialized;
+    }
     if (!_initPromise) {
       _initPromise = this.initFromSupabase().catch(err => {
         console.warn('⚠️ ensureInitialized error:', err.message);
@@ -517,109 +1076,138 @@ const dataStore = {
     return _initialized;
   },
 
-  // المنتجات - يقرأ حصرياً من قاعدة بيانات Supabase والذاكرة المؤقتة (بدون أي ملفات محلية أو منتجات وهمية)
+  clearAllCaches() {
+    bumpCacheVersion('products');
+    bumpCacheVersion('invoices');
+    bumpCacheVersion('receipts');
+    bumpCacheVersion('customers');
+    bumpCacheVersion('suppliers');
+    bumpCacheVersion('warranties');
+    _productsCache = [];
+    _productsCacheTime = Date.now();
+    _invoicesCache = [];
+    _invoicesCacheTime = Date.now();
+    _receiptsCache = [];
+    _receiptsCacheTime = Date.now();
+    _customersCache = [];
+    _customersCacheTime = Date.now();
+    _suppliersCache = [];
+    _suppliersCacheTime = Date.now();
+    _warrantiesCache = [];
+    _warrantiesCacheTime = Date.now();
+  },
+
+  // المنتجات - SWR فوري من الذاكرة مع تحديث غير معطل بالخلفية من جدول products فقط
   async getProductsAsync(force = false) {
-    if (!force && _productsCache && _productsCache.length > 0 && (Date.now() - _productsCacheTime) < CACHE_TTL_MS) {
-      return _productsCache;
-    }
+    const res = await swrFetch({
+      key: 'products',
+      getCache: () => _productsCache,
+      getTime: () => _productsCacheTime,
+      ttlMs: CACHE_TTL_MS,
+      force,
+      fetcher: fetchProductsFromSupabase
+    });
+    return Array.isArray(res) ? res.filter(isValidProduct) : this.getProducts();
+  },
+
+  async getProductByIdAsync(id) {
+    const targetId = String(id || '').trim();
+    if (!targetId) return null;
+    const cached = this.getProductById(targetId);
+    if (cached && !cached._descTruncated) return cached;
     if (supabase) {
       try {
-        // تسريع فائق: فحص snapshot المنتجات المزامنة أولاً من جدول settings
-        let snapMap = new Map();
-        try {
-          const withTimeoutFast = (p, ms = 3500) => Promise.race([
-            p,
-            new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))
-          ]);
-          const { data: snapRow, error: snapErr } = await withTimeoutFast(
-            supabase.from('settings').select('data').eq('id', 'products_snapshot').maybeSingle(),
-            3500
-          );
-          if (!snapErr && snapRow && Array.isArray(snapRow.data) && snapRow.data.length > 0) {
-            const cleanProds = snapRow.data.filter(isValidProduct);
-            if (!force && cleanProds.length > 0) {
-              _productsCache = cleanProds;
-              _productsCacheTime = Date.now();
-              return cleanProds;
-            }
-            cleanProds.forEach(p => {
-              if (p.id) snapMap.set(String(p.id), p);
-              if (p.code) snapMap.set(String(p.code).toUpperCase(), p);
-            });
-          }
-        } catch (_) {}
-
-        let allSbProducts = [];
-        let page = 0;
-        const pageSize = 1000;
-        let hasMore = true;
-        while (hasMore) {
-          const { data, error } = await supabase
-            .from('products')
-            .select('*')
-            .range(page * pageSize, (page + 1) * pageSize - 1);
-          if (error) {
-            console.warn('⚠️ Supabase getProductsAsync page error:', error.message);
-            break;
-          }
-          if (data && data.length > 0) {
-            allSbProducts = allSbProducts.concat(data);
-            page++;
-            hasMore = data.length === pageSize;
-          } else {
-            hasMore = false;
-          }
-        }
-
-        if (allSbProducts.length > 0) {
-          if (snapMap.size === 0 && Array.isArray(_productsCache)) {
-            _productsCache.forEach(p => {
-              if (p.id) snapMap.set(String(p.id), p);
-              if (p.code) snapMap.set(String(p.code).toUpperCase(), p);
-            });
-          }
-
-          const merged = allSbProducts.map(p => {
-            const loc = snapMap.get(String(p.id)) || snapMap.get(String(p.code || '').toUpperCase());
-            const finalImage = (p.image && !p.image.includes('placeholder')) ? p.image : (loc && loc.image && !loc.image.includes('placeholder') ? loc.image : (p.image || ''));
-            const finalBrand = (loc && loc.brand && loc.brand !== 'أخرى') ? loc.brand : (p.brand || 'أخرى');
-            const finalBrandAr = (loc && loc.brandAr && loc.brandAr !== 'أخرى / عام') ? loc.brandAr : (p.brandAr || 'أخرى / عام');
-
-            return {
-              id: p.id,
-              code: p.code || '',
-              name: p.name || '',
-              mainCategory: (loc && loc.mainCategory) ? loc.mainCategory : (p.category || 'أجهزة كهربائية كبيرة'),
-              category: (loc && loc.category) ? loc.category : (p.subcategory || p.category || 'عام'),
-              costPrice: Number(p.costPrice) || 0,
-              sellPrice: Number(p.sellPrice) || 0,
-              stock: parseInt(p.stock) || 0,
-              unit: p.unit || 'قطعة',
-              image: finalImage,
-              description: (loc && loc.description) ? loc.description : (p.description || ''),
-              barcode: (loc && loc.barcode) ? loc.barcode : (p.barcode || ''),
-              isSuspended: loc ? Boolean(loc.isSuspended) : Boolean(p.isSuspended),
-              brand: finalBrand,
-              brandAr: finalBrandAr,
-              images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (loc && Array.isArray(loc.images) ? loc.images : []),
-              lastStockUpdate: p.lastStockUpdate || (loc ? loc.lastStockUpdate : null),
-              lastStockEditor: p.lastStockEditor || (loc ? loc.lastStockEditor : null),
-              createdAt: p.createdAt || (loc ? loc.createdAt : new Date().toISOString()),
-              updatedAt: p.updatedAt || (loc ? loc.updatedAt : null),
-              lastSyncAt: p.lastSyncAt || (loc ? loc.lastSyncAt : null)
-            };
-          });
-
-          const activeMerged = merged.filter(isValidProduct);
-          _productsCache = activeMerged;
-          _productsCacheTime = Date.now();
-          return activeMerged;
+        const { data, error } = await withTimeout(
+          supabase.from('products').select(PRODUCT_COLS).eq('id', targetId).maybeSingle(),
+          5000
+        );
+        if (!error && data) {
+          return normalizeProductFromRow(data);
         }
       } catch (err) {
-        console.warn('⚠️ getProductsAsync Supabase error:', err.message);
+        console.warn('⚠️ getProductByIdAsync error:', err.message);
       }
     }
-    return this.getProducts();
+    return cached || null;
+  },
+
+  async queryProductsPaginated({ page = 1, limit = 50, search = '', category = '', brand = '', inStock = false, full = false, direct = false } = {}) {
+    const safePage = Math.max(1, parseInt(page) || 1);
+    const safeLimit = Math.min(500, Math.max(1, parseInt(limit) || 50));
+    const qStr = String(search || '').trim();
+    const catStr = String(category || '').trim();
+    const brandStr = String(brand || '').trim();
+
+    if (direct && supabase) {
+      try {
+        const from = (safePage - 1) * safeLimit;
+        const to = from + safeLimit - 1;
+        let query = supabase
+          .from('products')
+          .select(PRODUCT_COLS, { count: 'exact' })
+          .eq('isSuspended', false);
+        if (catStr) query = query.or(`category.eq.${catStr},subcategory.eq.${catStr}`);
+        if (brandStr) query = query.or(`brand.eq.${brandStr},brandAr.eq.${brandStr}`);
+        if (inStock) query = query.gt('stock', 0);
+        if (qStr) {
+          const esc = qStr.replace(/[%_]/g, '');
+          query = query.or(`name.ilike.%${esc}%,code.ilike.%${esc}%,barcode.ilike.%${esc}%`);
+        }
+        query = query.order('createdAt', { ascending: false }).range(from, to);
+        const { data, error, count } = await withTimeout(query, 6000);
+        if (!error && Array.isArray(data)) {
+          const items = data.map(normalizeProductFromRow).filter(isValidProduct).map(p => slimProductForList(p, { full }));
+          const total = typeof count === 'number' ? count : items.length;
+          return {
+            items,
+            pagination: {
+              page: safePage,
+              limit: safeLimit,
+              total,
+              totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+              hasMore: (from + items.length) < total
+            }
+          };
+        }
+      } catch (err) {
+        console.warn('⚠️ queryProductsPaginated direct fallback:', err.message);
+      }
+    }
+
+    let list = await this.getProductsAsync();
+    if (catStr) {
+      const lc = catStr.toLowerCase();
+      list = list.filter(p => String(p.category || '').toLowerCase() === lc || String(p.mainCategory || '').toLowerCase() === lc);
+    }
+    if (brandStr) {
+      const lb = brandStr.toLowerCase();
+      list = list.filter(p => String(p.brand || '').toLowerCase() === lb || String(p.brandAr || '').toLowerCase() === lb);
+    }
+    if (inStock) {
+      list = list.filter(p => (parseInt(p.stock) || 0) > 0);
+    }
+    if (qStr) {
+      const lq = qStr.toLowerCase();
+      list = list.filter(p =>
+        String(p.name || '').toLowerCase().includes(lq) ||
+        String(p.code || '').toLowerCase().includes(lq) ||
+        String(p.barcode || '').toLowerCase().includes(lq) ||
+        String(p.brand || '').toLowerCase().includes(lq)
+      );
+    }
+    const total = list.length;
+    const start = (safePage - 1) * safeLimit;
+    const items = list.slice(start, start + safeLimit).map(p => slimProductForList(p, { full }));
+    return {
+      items,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        hasMore: (start + items.length) < total
+      }
+    };
   },
 
   getProducts() {
@@ -677,9 +1265,14 @@ const dataStore = {
           finalBrand = detected.brand;
           finalBrandAr = detected.brandAr;
         }
+        const incomingDesc = (productData._descTruncated || productData.description === undefined)
+          ? (products[index].description || '')
+          : productData.description;
+        const { _descTruncated, ...cleanProductData } = productData;
         product = {
           ...products[index],
-          ...productData,
+          ...cleanProductData,
+          description: incomingDesc,
           brand: finalBrand,
           brandAr: finalBrandAr,
           costPrice: parseFloat(productData.costPrice) || 0,
@@ -722,12 +1315,12 @@ const dataStore = {
       products.unshift(product);
     }
 
+    bumpCacheVersion('products');
     if (supabase) {
       const res = await syncProductToSupabase(product);
       if (!res.success) {
         throw new Error('تعذر حفظ المنتج في قاعدة البيانات الدائمة (Supabase): ' + res.error);
       }
-      supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
     }
     _productsCache = products;
     _productsCacheTime = Date.now();
@@ -739,6 +1332,7 @@ const dataStore = {
     const products = typeof this.getProductsAsync === 'function' ? await this.getProductsAsync() : this.getProducts();
     const toDelete = products.find(p => p.id === id);
     if (!toDelete) return false;
+    bumpCacheVersion('products');
     if (supabase) {
       const res = await deleteProductFromSupabase(id);
       if (!res.success) {
@@ -748,9 +1342,6 @@ const dataStore = {
     const filtered = products.filter(p => p.id !== id);
     _productsCache = filtered;
     _productsCacheTime = Date.now();
-    if (supabase) {
-      supabase.from('settings').upsert({ id: 'products_snapshot', data: filtered }).catch(() => {});
-    }
     notifyStoreServers();
     return true;
   },
@@ -761,6 +1352,7 @@ const dataStore = {
     const suspended = products.filter(p => p.isSuspended || (p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
     const ids = suspended.map(p => String(p.id));
     let deletedFromCloud = 0;
+    bumpCacheVersion('products');
     if (supabase && ids.length > 0) {
       for (let i = 0; i < ids.length; i += 50) {
         const chunk = ids.slice(i, i + 50);
@@ -771,9 +1363,6 @@ const dataStore = {
     const cleanList = products.filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
     _productsCache = cleanList;
     _productsCacheTime = Date.now();
-    if (supabase) {
-      supabase.from('settings').upsert({ id: 'products_snapshot', data: cleanList }).catch(() => {});
-    }
     notifyStoreServers();
     return { success: true, purgedCount: ids.length, deletedFromCloud, activeCount: cleanList.length };
   },
@@ -799,13 +1388,11 @@ const dataStore = {
     });
 
     if (modifiedProducts.length > 0) {
+      bumpCacheVersion('products');
       _productsCache = products;
       _productsCacheTime = Date.now();
       if (supabase) {
-        for (const p of modifiedProducts) {
-          await syncProductToSupabase(p);
-        }
-        supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
+        await upsertRowsSafe('products', modifiedProducts, mapProductRow, 100);
       }
     }
     return modifiedProducts;
@@ -836,41 +1423,168 @@ const dataStore = {
     });
 
     if (modifiedProducts.length > 0) {
+      bumpCacheVersion('products');
       _productsCache = products;
       _productsCacheTime = Date.now();
-      modifiedProducts.forEach(p => syncProductToSupabase(p));
       if (supabase) {
-        supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
+        safeBg(upsertRowsSafe('products', modifiedProducts, mapProductRow, 100), 'addStockForPurchaseInvoice');
       }
     }
     return modifiedProducts;
   },
 
-  // الفواتير
+  // الفواتير — SWR فوري + استعلام مباشر بأعمدة محددة وPagination من جدول invoices
   async getInvoicesAsync(force = false) {
-    if (!force && _invoicesCache && _invoicesCache.length > 0 && (Date.now() - _invoicesCacheTime) < 30000) {
-      return _invoicesCache;
-    }
+    const res = await swrFetch({
+      key: 'invoices',
+      getCache: () => _invoicesCache,
+      getTime: () => _invoicesCacheTime,
+      ttlMs: LIST_CACHE_TTL_MS,
+      force,
+      fetcher: fetchInvoicesFromSupabase
+    });
+    return Array.isArray(res) ? res : this.getInvoices();
+  },
+
+  async getInvoiceByIdAsync(id) {
+    const cached = this.getInvoiceById(id);
+    if (cached) return cached;
     if (supabase) {
       try {
-        const withTimeout = (p, ms = 5000) => Promise.race([
-          p,
-          new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))
-        ]);
-        const { data: invRow, error } = await withTimeout(
-          supabase.from('settings').select('data').eq('id', 'invoices').maybeSingle(),
-          5000
-        );
-        if (!error && invRow && Array.isArray(invRow.data)) {
-          _invoicesCache = invRow.data;
-          _invoicesCacheTime = Date.now();
-          return _invoicesCache;
+        const useExt = !_useBaseSchema.invoices;
+        const cols = useExt ? INVOICE_EXT_COLS : INVOICE_BASE_COLS;
+        let query = supabase.from('invoices').select(cols).eq('id', String(id)).maybeSingle();
+        let { data, error } = await withTimeout(query, 5000);
+        if (error && useExt && isMissingColumnError(error)) {
+          _useBaseSchema.invoices = true;
+          warnMissingSchemaOnce('invoices');
+          ({ data, error } = await withTimeout(
+            supabase.from('invoices').select(INVOICE_BASE_COLS).eq('id', String(id)).maybeSingle(),
+            5000
+          ));
         }
-      } catch (e) {
-        console.warn('⚠️ Supabase getInvoicesAsync timeout/error:', e.message);
+        if (!error && data) return normalizeInvoiceFromRow(data);
+      } catch (err) {
+        console.warn('⚠️ getInvoiceByIdAsync error:', err.message);
       }
     }
-    return this.getInvoices();
+    return null;
+  },
+
+  async queryInvoicesPaginated({ page = 1, limit = 50, type = 'all', search = '', from = '', to = '', sortOrder = 'desc', light = false, direct = false } = {}) {
+    const safePage = Math.max(1, parseInt(page) || 1);
+    const safeLimit = Math.min(500, Math.max(1, parseInt(limit) || 50));
+    const qStr = String(search || '').trim();
+    const fStr = String(type || 'all').trim().toLowerCase();
+    const fromStr = String(from || '').trim();
+    const toStr = String(to || '').trim();
+    const ascending = String(sortOrder || 'desc').toLowerCase() === 'asc';
+
+    if (direct && supabase) {
+      try {
+        const fromIdx = (safePage - 1) * safeLimit;
+        const toIdx = fromIdx + safeLimit - 1;
+        const useExt = !_useBaseSchema.invoices;
+        const cols = light
+          ? (useExt ? INVOICE_LIST_EXT_COLS : INVOICE_LIST_BASE_COLS)
+          : (useExt ? INVOICE_EXT_COLS : INVOICE_BASE_COLS);
+
+        let query = supabase.from('invoices').select(cols, { count: 'exact' });
+        if (fStr === 'quotation') query = query.eq('isQuotation', true);
+        else if (fStr === 'purchase') query = query.eq('invoiceType', 'purchase');
+        else if (fStr === 'sales') query = query.eq('invoiceType', 'sales').eq('isQuotation', false);
+        else if (fStr === 'returns') query = query.in('invoiceType', ['sales_return', 'purchase_return']);
+        else if (fStr === 'installments') query = query.in('paymentMethod', ['installments', 'credit']);
+
+        if (fromStr) query = query.gte('createdAt', fromStr + 'T00:00:00.000Z');
+        if (toStr) query = query.lte('createdAt', toStr + 'T23:59:59.999Z');
+        if (qStr) {
+          const esc = qStr.replace(/[%_]/g, '');
+          query = query.or(`customerName.ilike.%${esc}%,employeeName.ilike.%${esc}%,customerPhone.ilike.%${esc}%,id.ilike.%${esc}%`);
+        }
+
+        query = query.order('createdAt', { ascending }).range(fromIdx, toIdx);
+        let { data, error, count } = await withTimeout(query, 6000);
+        if (error && useExt && isMissingColumnError(error)) {
+          _useBaseSchema.invoices = true;
+          warnMissingSchemaOnce('invoices');
+          const fallbackCols = light ? INVOICE_LIST_BASE_COLS : INVOICE_BASE_COLS;
+          let retryQ = supabase.from('invoices').select(fallbackCols, { count: 'exact' })
+            .order('createdAt', { ascending }).range(fromIdx, toIdx);
+          ({ data, error, count } = await withTimeout(retryQ, 6000));
+        }
+        if (!error && Array.isArray(data)) {
+          const items = data.map(normalizeInvoiceFromRow).map(inv => slimInvoiceForList(inv, { light }));
+          const total = typeof count === 'number' ? count : items.length;
+          return {
+            items,
+            pagination: {
+              page: safePage,
+              limit: safeLimit,
+              total,
+              totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+              hasMore: (fromIdx + items.length) < total
+            }
+          };
+        }
+      } catch (err) {
+        console.warn('⚠️ queryInvoicesPaginated direct fallback:', err.message);
+      }
+    }
+
+    let list = [...(await this.getInvoicesAsync())];
+    if (fStr && fStr !== 'all') {
+      const isSales = i => !i.isQuotation && i.invoiceType !== 'quotation' && i.invoiceType !== 'purchase' && i.typeCode !== 'H' && i.invoiceType !== 'sales_return' && i.typeCode !== 'S' && i.invoiceType !== 'purchase_return' && i.typeCode !== 'M';
+      if (fStr === 'sales') list = list.filter(isSales);
+      else if (fStr === 'sales_cash') list = list.filter(i => isSales(i) && String(i.paymentMethod || 'cash').toLowerCase() === 'cash' && !(Number(i.checkAmount) > 0));
+      else if (fStr === 'purchase') list = list.filter(i => i.invoiceType === 'purchase' || i.typeCode === 'H');
+      else if (fStr === 'returns') list = list.filter(i => i.invoiceType === 'sales_return' || i.invoiceType === 'purchase_return' || i.typeCode === 'S' || i.typeCode === 'M');
+      else if (fStr === 'quotation') list = list.filter(i => i.isQuotation || i.invoiceType === 'quotation');
+      else if (fStr === 'installments') list = list.filter(i => isSales(i) && (i.paymentMethod === 'installments' || i.paymentMethod === 'credit'));
+      else if (fStr === 'check') list = list.filter(i => !i.isQuotation && i.invoiceType !== 'quotation' && (i.paymentMethod === 'check' || i.paymentMethod === 'mixed' || Number(i.checkAmount) > 0));
+      else if (fStr === 'shamel') list = list.filter(i => i.source === 'shamel_sync' || i.shamelId || i.shamelNo);
+      else if (fStr === 'local') list = list.filter(i => i.source !== 'shamel_sync' && !i.shamelId);
+    }
+    if (fromStr || toStr) {
+      list = list.filter(inv => {
+        const d = String(inv.createdAt || '').substring(0, 10);
+        if (fromStr && d && d < fromStr) return false;
+        if (toStr && d && d > toStr) return false;
+        return true;
+      });
+    }
+    if (qStr) {
+      const s = qStr.toLowerCase();
+      list = list.filter(i =>
+        String(i.invoiceNumber || '').toLowerCase().includes(s) ||
+        String(i.customerName || '').toLowerCase().includes(s) ||
+        String(i.partyName || '').toLowerCase().includes(s) ||
+        String(i.partyCode || '').toLowerCase().includes(s) ||
+        String(i.supplierName || '').toLowerCase().includes(s) ||
+        String(i.customerSystemNumber || '').toLowerCase().includes(s) ||
+        String(i.employeeName || '').toLowerCase().includes(s) ||
+        String(i.customerPhone || '').includes(s)
+      );
+    }
+    list.sort((a, b) => {
+      const tA = new Date(a.createdAt || 0).getTime();
+      const tB = new Date(b.createdAt || 0).getTime();
+      return ascending ? (tA - tB) : (tB - tA);
+    });
+
+    const total = list.length;
+    const start = (safePage - 1) * safeLimit;
+    const items = list.slice(start, start + safeLimit).map(inv => slimInvoiceForList(inv, { light }));
+    return {
+      items,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        hasMore: (start + items.length) < total
+      }
+    };
   },
 
   getInvoices() {
@@ -928,6 +1642,7 @@ const dataStore = {
     };
 
     // إذا كان Supabase متصلاً، نتحقق من نجاح الحفظ السحابي أولاً لمنع حفظ وهمي
+    bumpCacheVersion('invoices');
     if (supabase) {
       const sbRes = await syncInvoiceToSupabase(invoice);
       if (!sbRes || !sbRes.success) {
@@ -938,7 +1653,6 @@ const dataStore = {
     invoices.unshift(invoice);
     _invoicesCache = invoices;
     _invoicesCacheTime = Date.now();
-    if (supabase) { supabase.from('settings').upsert({ id: 'invoices', data: invoices }).catch(() => {}); }
 
     // إذا كانت فاتورة مبيعات فعلية (وليست للعرض فقط وليست مشتريات)
     if (!isQuotation && invoice.invoiceType === 'sales') {
@@ -993,10 +1707,10 @@ const dataStore = {
         console.error('Error auto-generating warranty for invoice:', warErr.message);
       }
 
+      bumpCacheVersion('invoices');
       _invoicesCache = invoices;
       _invoicesCacheTime = Date.now();
-      syncInvoiceToSupabase(invoice);
-      if (supabase) { supabase.from('settings').upsert({ id: 'invoices', data: invoices }).catch(() => {}); }
+      safeBg(syncInvoiceToSupabase(invoice), 'createInvoice post-warranty sync');
     }
 
     return invoice;
@@ -1073,11 +1787,11 @@ const dataStore = {
     inv.warrantyId = warranty.id;
     inv.warrantyNumber = warranty.warrantyNumber;
 
+    bumpCacheVersion('invoices');
     _invoicesCache = invoices;
     _invoicesCacheTime = Date.now();
     if (supabase) {
-      syncInvoiceToSupabase(inv);
-      supabase.from('settings').upsert({ id: 'invoices', data: invoices }).catch(() => {});
+      safeBg(syncInvoiceToSupabase(inv), 'convertQuotationToSalesInvoice');
     }
 
     return { invoice: inv, warranty };
@@ -1092,10 +1806,10 @@ const dataStore = {
         sentAt: sent ? new Date().toISOString() : null,
         error: error || null
       };
+      bumpCacheVersion('invoices');
       _invoicesCache = invoices;
       _invoicesCacheTime = Date.now();
-      syncInvoiceToSupabase(invoices[index]);
-      if (supabase) { supabase.from('settings').upsert({ id: 'invoices', data: invoices }).catch(() => {}); }
+      safeBg(syncInvoiceToSupabase(invoices[index]), 'updateInvoiceTelegramStatus');
       return invoices[index];
     }
     return null;
@@ -1133,42 +1847,130 @@ const dataStore = {
     });
 
     if (modifiedProducts.length > 0) {
+      bumpCacheVersion('products');
       _productsCache = products;
       _productsCacheTime = Date.now();
-      modifiedProducts.forEach(p => syncProductToSupabase(p));
       if (supabase) {
-        supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
+        safeBg(upsertRowsSafe('products', modifiedProducts, mapProductRow, 100), 'updateInventoryBulk');
       }
     }
 
     return { changedCount, modifiedDetails };
   },
 
-  // سندات القبض
+  // سندات القبض — SWR فوري + استعلام مباشر بأعمدة محددة وPagination من جدول receipts
   async getReceiptsAsync(force = false) {
-    if (!force && _receiptsCache && _receiptsCache.length > 0 && (Date.now() - _receiptsCacheTime) < 30000) {
-      return _receiptsCache;
-    }
-    if (supabase) {
+    const res = await swrFetch({
+      key: 'receipts',
+      getCache: () => _receiptsCache,
+      getTime: () => _receiptsCacheTime,
+      ttlMs: LIST_CACHE_TTL_MS,
+      force,
+      fetcher: fetchReceiptsFromSupabase
+    });
+    return Array.isArray(res) ? res : this.getReceipts();
+  },
+
+  async queryReceiptsPaginated({ page = 1, limit = 50, type = 'all', search = '', from = '', to = '', sortOrder = 'desc', full = false, direct = false } = {}) {
+    const safePage = Math.max(1, parseInt(page) || 1);
+    const safeLimit = Math.min(500, Math.max(1, parseInt(limit) || 50));
+    const qStr = String(search || '').trim();
+    const tStr = String(type || 'all').trim().toLowerCase();
+    const fromStr = String(from || '').trim();
+    const toStr = String(to || '').trim();
+    const ascending = String(sortOrder || 'desc').toLowerCase() === 'asc';
+
+    if (direct && supabase) {
       try {
-        const withTimeout = (p, ms = 5000) => Promise.race([
-          p,
-          new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))
-        ]);
-        const { data: rcpRow, error } = await withTimeout(
-          supabase.from('settings').select('data').eq('id', 'receipts').maybeSingle(),
-          5000
-        );
-        if (!error && rcpRow && Array.isArray(rcpRow.data)) {
-          _receiptsCache = rcpRow.data;
-          _receiptsCacheTime = Date.now();
-          return _receiptsCache;
+        const fromIdx = (safePage - 1) * safeLimit;
+        const toIdx = fromIdx + safeLimit - 1;
+        const useExt = !_useBaseSchema.receipts;
+        const cols = useExt ? RECEIPT_EXT_COLS : RECEIPT_BASE_COLS;
+        let query = supabase.from('receipts').select(cols, { count: 'exact' });
+        if (useExt) {
+          if (tStr === 'payment' || tStr === 'p') query = query.eq('voucherType', 'payment');
+          else if (tStr === 'receipt' || tStr === 'r') query = query.neq('voucherType', 'payment');
         }
-      } catch (e) {
-        console.warn('⚠️ Supabase getReceiptsAsync timeout/error:', e.message);
+        if (fromStr) query = query.gte('createdAt', fromStr + 'T00:00:00.000Z');
+        if (toStr) query = query.lte('createdAt', toStr + 'T23:59:59.999Z');
+        if (qStr) {
+          const esc = qStr.replace(/[%_]/g, '');
+          query = query.or(`customerName.ilike.%${esc}%,employeeName.ilike.%${esc}%,customerPhone.ilike.%${esc}%,description.ilike.%${esc}%`);
+        }
+        query = query.order('createdAt', { ascending }).range(fromIdx, toIdx);
+        let { data, error, count } = await withTimeout(query, 6000);
+        if (error && useExt && isMissingColumnError(error)) {
+          _useBaseSchema.receipts = true;
+          warnMissingSchemaOnce('receipts');
+          let retryQ = supabase.from('receipts').select(RECEIPT_BASE_COLS, { count: 'exact' })
+            .order('createdAt', { ascending }).range(fromIdx, toIdx);
+          ({ data, error, count } = await withTimeout(retryQ, 6000));
+        }
+        if (!error && Array.isArray(data)) {
+          const items = data.map(normalizeReceiptFromRow).map(r => slimReceiptForList(r, { full }));
+          const total = typeof count === 'number' ? count : items.length;
+          return {
+            items,
+            pagination: {
+              page: safePage,
+              limit: safeLimit,
+              total,
+              totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+              hasMore: (fromIdx + items.length) < total
+            }
+          };
+        }
+      } catch (err) {
+        console.warn('⚠️ queryReceiptsPaginated direct fallback:', err.message);
       }
     }
-    return this.getReceipts();
+
+    let list = [...(await this.getReceiptsAsync())];
+    if (tStr === 'receipt' || tStr === 'r') {
+      list = list.filter(r => r.voucherType !== 'payment' && r.typeCode !== 'P');
+    } else if (tStr === 'payment' || tStr === 'p') {
+      list = list.filter(r => r.voucherType === 'payment' || r.typeCode === 'P');
+    }
+    if (fromStr || toStr) {
+      list = list.filter(r => {
+        const d = String(r.createdAt || '').substring(0, 10);
+        if (fromStr && d && d < fromStr) return false;
+        if (toStr && d && d > toStr) return false;
+        return true;
+      });
+    }
+    if (qStr) {
+      const s = qStr.toLowerCase();
+      list = list.filter(r =>
+        (r.receiptNumber && String(r.receiptNumber).toLowerCase().includes(s)) ||
+        (r.voucherNumber && String(r.voucherNumber).toLowerCase().includes(s)) ||
+        (r.customerName && r.customerName.toLowerCase().includes(s)) ||
+        (r.partyName && r.partyName.toLowerCase().includes(s)) ||
+        (r.partyCode && r.partyCode.toLowerCase().includes(s)) ||
+        (r.employeeName && r.employeeName.toLowerCase().includes(s)) ||
+        (r.customerPhone && r.customerPhone.includes(s)) ||
+        (r.description && r.description.toLowerCase().includes(s))
+      );
+    }
+    list.sort((a, b) => {
+      const tA = new Date(a.createdAt || 0).getTime();
+      const tB = new Date(b.createdAt || 0).getTime();
+      return ascending ? (tA - tB) : (tB - tA);
+    });
+
+    const total = list.length;
+    const start = (safePage - 1) * safeLimit;
+    const items = list.slice(start, start + safeLimit).map(r => slimReceiptForList(r, { full }));
+    return {
+      items,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        hasMore: (start + items.length) < total
+      }
+    };
   },
 
   getReceipts() {
@@ -1283,10 +2085,10 @@ const dataStore = {
       receipt.customerSystemNumber = newCust.systemNumber;
     }
 
+    bumpCacheVersion('receipts');
     receipts.unshift(receipt);
     _receiptsCache = receipts;
     _receiptsCacheTime = Date.now();
-    if (supabase) { supabase.from('settings').upsert({ id: 'receipts', data: receipts }).catch(() => {}); }
     return receipt;
   },
 
@@ -1296,6 +2098,7 @@ const dataStore = {
     if (!toDelete) return false;
 
     // إذا كان Supabase متصلاً، نتأكد أولاً من نجاح الحذف السحابي
+    bumpCacheVersion('receipts');
     if (supabase) {
       const res = await deleteReceiptFromSupabase(id);
       if (!res.success) {
@@ -1306,7 +2109,6 @@ const dataStore = {
     const filtered = receipts.filter(r => r.id !== id);
     _receiptsCache = filtered;
     _receiptsCacheTime = Date.now();
-    if (supabase) { supabase.from('settings').upsert({ id: 'receipts', data: filtered }).catch(() => {}); }
 
     // إعادة عكس رصيد الزبون أو المورد بحذر
     if (toDelete && toDelete.customerId && toDelete.amount && toDelete.customerName !== 'زبون نقدي') {
@@ -1326,28 +2128,15 @@ const dataStore = {
   // الكفالات والضمان (Warranties & Serial Tracking)
   // -----------------------------------------------------------
   async getWarrantiesAsync(force = false) {
-    if (!force && _warrantiesCache && (Date.now() - _warrantiesCacheTime) < CACHE_TTL_MS) {
-      return _warrantiesCache;
-    }
-    if (supabase) {
-      try {
-        const { data: warRows, error: warErr } = await supabase.from('warranties').select('*').order('warrantyNumber', { ascending: false });
-        if (!warErr && Array.isArray(warRows) && warRows.length > 0) {
-          _warrantiesCache = warRows;
-          _warrantiesCacheTime = Date.now();
-          return _warrantiesCache;
-        }
-        const { data: warSnap } = await supabase.from('settings').select('data').eq('id', 'warranties').maybeSingle();
-        if (warSnap && Array.isArray(warSnap.data)) {
-          _warrantiesCache = warSnap.data;
-          _warrantiesCacheTime = Date.now();
-          return _warrantiesCache;
-        }
-      } catch (e) {
-        console.warn('⚠️ Supabase getWarrantiesAsync error:', e.message);
-      }
-    }
-    return this.getWarranties();
+    const res = await swrFetch({
+      key: 'warranties',
+      getCache: () => _warrantiesCache,
+      getTime: () => _warrantiesCacheTime,
+      ttlMs: CACHE_TTL_MS,
+      force,
+      fetcher: fetchWarrantiesFromSupabase
+    });
+    return Array.isArray(res) ? res : this.getWarranties();
   },
 
   getWarranties() {
@@ -1424,11 +2213,11 @@ const dataStore = {
       notes: ''
     };
 
+    bumpCacheVersion('warranties');
     warranties.unshift(warranty);
     _warrantiesCache = warranties;
     _warrantiesCacheTime = Date.now();
-    syncWarrantyToSupabase(warranty);
-    if (supabase) { supabase.from('settings').upsert({ id: 'warranties', data: warranties }).catch(() => {}); }
+    safeBg(syncWarrantyToSupabase(warranty), 'createWarrantyFromInvoice');
     return warranty;
   },
 
@@ -1493,11 +2282,11 @@ const dataStore = {
       manual: true
     };
 
+    bumpCacheVersion('warranties');
     warranties.unshift(warranty);
     _warrantiesCache = warranties;
     _warrantiesCacheTime = Date.now();
-    syncWarrantyToSupabase(warranty);
-    if (supabase) { supabase.from('settings').upsert({ id: 'warranties', data: warranties }).catch(() => {}); }
+    safeBg(syncWarrantyToSupabase(warranty), 'createManualWarranty');
     return warranty;
   },
 
@@ -1540,10 +2329,10 @@ const dataStore = {
     }
 
     warranties[idx].updatedAt = new Date().toISOString();
+    bumpCacheVersion('warranties');
     _warrantiesCache = warranties;
     _warrantiesCacheTime = Date.now();
-    syncWarrantyToSupabase(warranties[idx]);
-    if (supabase) { supabase.from('settings').upsert({ id: 'warranties', data: warranties }).catch(() => {}); }
+    safeBg(syncWarrantyToSupabase(warranties[idx]), 'updateWarranty');
     return warranties[idx];
   },
 
@@ -1551,6 +2340,7 @@ const dataStore = {
     const warranties = this.getWarranties();
     const toDelete = warranties.find(w => w.id === id);
     if (!toDelete) return false;
+    bumpCacheVersion('warranties');
     if (supabase) {
       const res = await deleteWarrantyFromSupabase(id);
       if (!res.success) {
@@ -1560,7 +2350,6 @@ const dataStore = {
     const filtered = warranties.filter(w => w.id !== id);
     _warrantiesCache = filtered;
     _warrantiesCacheTime = Date.now();
-    if (supabase) { supabase.from('settings').upsert({ id: 'warranties', data: filtered }).catch(() => {}); }
     return true;
   },
 
@@ -1575,67 +2364,111 @@ const dataStore = {
       }
     });
     if (expiredChanged.length > 0) {
+      bumpCacheVersion('warranties');
       _warrantiesCache = warranties;
       _warrantiesCacheTime = Date.now();
-      expiredChanged.forEach(w => syncWarrantyToSupabase(w));
-      if (supabase) { supabase.from('settings').upsert({ id: 'warranties', data: warranties }).catch(() => {}); }
+      expiredChanged.forEach(w => safeBg(syncWarrantyToSupabase(w), 'checkWarrantyStatuses'));
     }
   },
 
   // -------------------------------------------------------------
   // دليل وأرصدة ديون الزبائن (Customers & Outstanding Balances)
+  // SWR فوري من الذاكرة مع قراءة حصرية من جدولي customers و suppliers
   // -------------------------------------------------------------
 
   async getCustomersAsync(force = false) {
-    if (!force && _customersCache && _customersCache.length > 0 && (Date.now() - _customersCacheTime) < CUSTOMERS_CACHE_TTL_MS) {
-      return _customersCache;
-    }
-    if (supabase) {
-      try {
-        const withTimeout = (p, ms = 5000) => Promise.race([
-          p,
-          new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))
-        ]);
-        const { data: cRow, error } = await withTimeout(
-          supabase.from('settings').select('data').eq('id', 'customers').maybeSingle(),
-          5000
-        );
-        if (!error && cRow && Array.isArray(cRow.data)) {
-          _customersCache = cRow.data;
-          _customersCacheTime = Date.now();
-          return _customersCache;
-        }
-      } catch (err) {
-        console.warn('⚠️ تعذر جلب الزبائن من Supabase مباشرة:', err.message);
-      }
-    }
-    return this.getCustomers();
+    const res = await swrFetch({
+      key: 'customers',
+      getCache: () => _customersCache,
+      getTime: () => _customersCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: fetchCustomersFromSupabase
+    });
+    return Array.isArray(res) ? res : this.getCustomers();
   },
 
   async getSuppliersAsync(force = false) {
-    if (!force && _suppliersCache && _suppliersCache.length > 0 && (Date.now() - _suppliersCacheTime) < CUSTOMERS_CACHE_TTL_MS) {
-      return _suppliersCache;
-    }
-    if (supabase) {
+    const res = await swrFetch({
+      key: 'suppliers',
+      getCache: () => _suppliersCache,
+      getTime: () => _suppliersCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: fetchSuppliersFromSupabase
+    });
+    return Array.isArray(res) ? res : this.getSuppliers();
+  },
+
+  async queryCustomersPaginated({ page = 1, limit = 50, search = '', includeHistory = false, direct = false } = {}) {
+    const safePage = Math.max(1, parseInt(page) || 1);
+    const safeLimit = Math.min(500, Math.max(1, parseInt(limit) || 50));
+    const qStr = String(search || '').trim();
+
+    if (direct && supabase) {
       try {
-        const withTimeout = (p, ms = 5000) => Promise.race([
-          p,
-          new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))
-        ]);
-        const { data: sRow, error } = await withTimeout(
-          supabase.from('settings').select('data').eq('id', 'suppliers').maybeSingle(),
-          5000
-        );
-        if (!error && sRow && Array.isArray(sRow.data)) {
-          _suppliersCache = sRow.data;
-          _suppliersCacheTime = Date.now();
-          return _suppliersCache;
+        const fromIdx = (safePage - 1) * safeLimit;
+        const toIdx = fromIdx + safeLimit - 1;
+        const useExt = !_useBaseSchema.customers;
+        const cols = useExt ? CUSTOMER_EXT_COLS : CUSTOMER_BASE_COLS;
+        let query = supabase.from('customers').select(cols, { count: 'exact' });
+        if (qStr) {
+          const esc = qStr.replace(/[%_]/g, '');
+          query = query.or(`name.ilike.%${esc}%,phone.ilike.%${esc}%,systemNumber.ilike.%${esc}%,shamelCode.ilike.%${esc}%`);
+        }
+        query = query.order('name', { ascending: true }).range(fromIdx, toIdx);
+        let { data, error, count } = await withTimeout(query, 6000);
+        if (error && useExt && isMissingColumnError(error)) {
+          _useBaseSchema.customers = true;
+          warnMissingSchemaOnce('customers');
+          ({ data, error, count } = await withTimeout(
+            supabase.from('customers').select(CUSTOMER_BASE_COLS, { count: 'exact' }).order('name', { ascending: true }).range(fromIdx, toIdx),
+            6000
+          ));
+        }
+        if (!error && Array.isArray(data)) {
+          const items = data.map(c => slimCustomerForList(c, { includeHistory }));
+          const total = typeof count === 'number' ? count : items.length;
+          return {
+            items,
+            pagination: {
+              page: safePage,
+              limit: safeLimit,
+              total,
+              totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+              hasMore: (fromIdx + items.length) < total
+            }
+          };
         }
       } catch (err) {
-        console.warn('⚠️ تعذر جلب الموردين من Supabase مباشرة:', err.message);
+        console.warn('⚠️ queryCustomersPaginated direct fallback:', err.message);
       }
     }
-    return this.getSuppliers();
+
+    await this.getCustomersAsync();
+    let list = this.getCustomers();
+    if (qStr) {
+      const s = qStr.toLowerCase();
+      list = list.filter(c =>
+        String(c.name || '').toLowerCase().includes(s) ||
+        String(c.phone || '').includes(s) ||
+        String(c.systemNumber || '').toLowerCase().includes(s) ||
+        String(c.shamelCode || '').toLowerCase().includes(s)
+      );
+    }
+    const total = list.length;
+    const start = (safePage - 1) * safeLimit;
+    const items = list.slice(start, start + safeLimit).map(c => slimCustomerForList(c, { includeHistory }));
+    return {
+      items,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+        hasMore: (start + items.length) < total
+      }
+    };
   },
 
   getCustomers() {
@@ -1683,12 +2516,12 @@ const dataStore = {
       customers.push(customer);
     }
 
+    bumpCacheVersion('customers');
     if (supabase) {
       const res = await syncCustomerToSupabase(customer);
       if (!res.success) {
         throw new Error('تعذر حفظ بيانات العميل في قاعدة البيانات الدائمة (Supabase): ' + res.error);
       }
-      supabase.from('settings').upsert({ id: 'customers', data: customers }).catch(() => {});
     }
     _customersCache = customers;
     _customersCacheTime = Date.now();
@@ -1704,6 +2537,7 @@ const dataStore = {
       return matchId || matchSys;
     });
     if (!toDelete) return false;
+    bumpCacheVersion('customers');
     if (supabase) {
       const res = await deleteCustomerFromSupabase(toDelete.id);
       if (!res.success) {
@@ -1713,9 +2547,6 @@ const dataStore = {
     const filtered = customers.filter(c => c.id !== toDelete.id);
     _customersCache = filtered;
     _customersCacheTime = Date.now();
-    if (supabase) {
-      supabase.from('settings').upsert({ id: 'customers', data: filtered }).catch(() => {});
-    }
     return true;
   },
 
@@ -1760,6 +2591,7 @@ const dataStore = {
         updatedAt: now
       };
 
+      bumpCacheVersion('customers');
       customers[idx] = updatedCustomer;
       _customersCache = customers;
       _customersCacheTime = Date.now();
@@ -1767,7 +2599,6 @@ const dataStore = {
       if (supabase) {
         try {
           await syncCustomerToSupabase(updatedCustomer);
-          await supabase.from('settings').upsert({ id: 'customers', data: customers });
         } catch (sbErr) {
           console.warn('adjustCustomerBalance supabase warn:', sbErr.message);
         }
@@ -1796,13 +2627,13 @@ const dataStore = {
         shamelBalance: parseFloat(updated.toFixed(2)),
         updatedAt: new Date().toISOString()
       };
+      bumpCacheVersion('suppliers');
       suppliers[idx] = updatedSupplier;
       _suppliersCache = suppliers;
       _suppliersCacheTime = Date.now();
       if (supabase) {
         try {
           await syncSupplierToSupabase(updatedSupplier);
-          await supabase.from('settings').upsert({ id: 'suppliers', data: suppliers });
         } catch (sbErr) {
           console.warn('adjustSupplierBalance supabase warn:', sbErr.message);
         }
@@ -1864,11 +2695,11 @@ const dataStore = {
       }
     });
 
+    bumpCacheVersion('customers');
     _customersCache = customers;
     _customersCacheTime = Date.now();
     if (supabase && touched.length > 0) {
-      touched.forEach(c => syncCustomerToSupabase(c));
-      supabase.from('settings').upsert({ id: 'customers', data: customers }).catch(() => {});
+      safeBg(upsertRowsSafe('customers', touched, mapCustomerRow, 100), 'importCustomersBulk');
     }
     return { imported, updated, total: customers.length };
   },
@@ -2177,24 +3008,28 @@ const dataStore = {
   },
 
 
-  // الإعدادات — تأتي حصرياً من قاعدة بيانات Supabase بدون أي إعدادات أو كلمات مرور ثابتة في الكود
+  // الإعدادات — SWR فوري بدون أي إعدادات أو كلمات مرور ثابتة في الكود
   async getSettingsAsync(forceCloud = false) {
-    if (!forceCloud && _settingsCache && Object.keys(_settingsCache).length > 0 && (Date.now() - _settingsCacheTime) < 30000) {
-      return _settingsCache;
-    }
-    if (supabase) {
-      try {
-        const { data, error } = await supabase.from('settings').select('data').eq('id', 'general').maybeSingle();
+    const res = await swrFetch({
+      key: 'settings',
+      getCache: () => _settingsCache,
+      getTime: () => _settingsCacheTime,
+      ttlMs: LIST_CACHE_TTL_MS,
+      force: forceCloud,
+      fetcher: async (startVer) => {
+        const { data, error } = await withTimeout(
+          supabase.from('settings').select('data').eq('id', 'general').maybeSingle(),
+          5000
+        );
         if (!error && data && data.data && typeof data.data === 'object') {
-          _settingsCache = { ...data.data };
-          _settingsCacheTime = Date.now();
-          return _settingsCache;
+          if (startVer === _cacheVersion.settings) {
+            _settingsCache = { ...data.data };
+            _settingsCacheTime = Date.now();
+          }
         }
-      } catch (err) {
-        console.warn('⚠️ getSettingsAsync error:', err.message);
       }
-    }
-    return this.getSettings();
+    });
+    return res && typeof res === 'object' ? res : this.getSettings();
   },
 
   getSettings() {
@@ -2207,6 +3042,7 @@ const dataStore = {
       ...current,
       ...newSettings
     };
+    bumpCacheVersion('settings');
     _settingsCache = updated;
     _settingsCacheTime = Date.now();
     if (supabase) {
@@ -2320,40 +3156,45 @@ const dataStore = {
     // 1. أخذ نسخة أمان احترازية فورية قبل تطبيق الاستعادة
     this.createBackup('pre_restore_safety');
 
-    // 2. تطبيق استعادة البيانات في الذاكرة المؤقتة وقاعدة بيانات Supabase مباشرة
+    // 2. تطبيق استعادة البيانات في الذاكرة المؤقتة وقاعدة بيانات Supabase (الجداول المنفصلة فقط)
     if (Array.isArray(products)) {
+      bumpCacheVersion('products');
       _productsCache = products;
       _productsCacheTime = Date.now();
-      if (supabase) {
-        await supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
+      if (supabase && products.length > 0) {
+        await upsertRowsSafe('products', products, mapProductRow, 100);
       }
     }
     if (Array.isArray(invoices)) {
+      bumpCacheVersion('invoices');
       _invoicesCache = invoices;
       _invoicesCacheTime = Date.now();
-      if (supabase) {
-        await supabase.from('settings').upsert({ id: 'invoices', data: invoices }).catch(() => {});
+      if (supabase && invoices.length > 0) {
+        await upsertRowsSafe('invoices', invoices, mapInvoiceRow, 100);
       }
     }
     if (Array.isArray(customers)) {
+      bumpCacheVersion('customers');
       _customersCache = customers;
       _customersCacheTime = Date.now();
-      if (supabase) {
-        await supabase.from('settings').upsert({ id: 'customers', data: customers }).catch(() => {});
+      if (supabase && customers.length > 0) {
+        await upsertRowsSafe('customers', customers, mapCustomerRow, 100);
       }
     }
     if (Array.isArray(receipts)) {
+      bumpCacheVersion('receipts');
       _receiptsCache = receipts;
       _receiptsCacheTime = Date.now();
-      if (supabase) {
-        await supabase.from('settings').upsert({ id: 'receipts', data: receipts }).catch(() => {});
+      if (supabase && receipts.length > 0) {
+        await upsertRowsSafe('receipts', receipts, mapReceiptRow, 100);
       }
     }
     if (settings && typeof settings === 'object') {
+      bumpCacheVersion('settings');
       _settingsCache = settings;
       _settingsCacheTime = Date.now();
       if (supabase) {
-        await syncSettingsToSupabase(settings).catch(() => {});
+        await safeBg(syncSettingsToSupabase(settings), 'restoreBackup settings');
       }
     }
 
@@ -2370,15 +3211,17 @@ const dataStore = {
   },
 
   async resetSales() {
+    bumpCacheVersion('invoices');
+    bumpCacheVersion('receipts');
     _invoicesCache = [];
     _invoicesCacheTime = Date.now();
     _receiptsCache = [];
     _receiptsCacheTime = Date.now();
     if (supabase) {
-      await supabase.from('invoices').delete().neq('id', '___non_existent___').catch(() => {});
-      await supabase.from('receipts').delete().neq('id', '___non_existent___').catch(() => {});
-      await supabase.from('settings').upsert({ id: 'invoices', data: [] }).catch(() => {});
-      await supabase.from('settings').upsert({ id: 'receipts', data: [] }).catch(() => {});
+      await Promise.all([
+        safeBg(supabase.from('invoices').delete().neq('id', '___non_existent___'), 'resetSales invoices'),
+        safeBg(supabase.from('receipts').delete().neq('id', '___non_existent___'), 'resetSales receipts')
+      ]);
     }
     return { success: true };
   },
@@ -2450,8 +3293,8 @@ const dataStore = {
             const idx = products.findIndex(p => p.id === existing.id);
             if (idx !== -1) products.splice(idx, 1);
             productMap.delete(codeKey);
-            if (supabase) {
-              deleteProductFromSupabase(existing.id).catch(() => {});
+            if (supabase && !dryRun) {
+              safeBg(deleteProductFromSupabase(existing.id), 'syncBatchProducts purge suspended');
             }
             summary.suspended++;
             summary.details.push({ code: cleanCode, name: existing.name, action: 'purged_suspended' });
@@ -2576,13 +3419,14 @@ const dataStore = {
     let persisted = false;
     let verifiedSample = [];
 
-    // إذا لم يكن الوضع تجريبياً، نقوم بالحفظ النهائي وتثبيته في قاعدة البيانات الدائمة
+    // إذا لم يكن الوضع تجريبياً، نقوم بالحفظ النهائي وتثبيته في جدول products الدائم
     if (!dryRun) {
       if (updatedOrNewProducts.length > 0) {
         // 1. إنشاء نسخة احتياطية سريعة قبل التحديث
         this.createBackup('pre_sync_batch');
 
-        // 2. تحديث الذاكرة المؤقتة مباشرة
+        // 2. تحديث الذاكرة المؤقتة مباشرة مع رفع رقم النسخة
+        bumpCacheVersion('products');
         _productsCache = products;
         _productsCacheTime = Date.now();
       }
@@ -2603,54 +3447,18 @@ const dataStore = {
       persisted = true;
       notifyStoreServers();
 
-      // 3. مزامنة سحابية مع Supabase
+      // 3. مزامنة سحابية مباشرة مع جدول products (بالصفوف المتغيرة فقط)
       if (supabase && updatedOrNewProducts.length > 0) {
         const doBatchSync = async () => {
           try {
-            const withTimeout = (p, ms = 8000) => Promise.race([
-              p,
-              new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))
-            ]);
-
-            const supabaseBatch = updatedOrNewProducts.map(p => ({
-              id: String(p.id),
-              code: String(p.code || '').trim(),
-              name: String(p.name || '').trim(),
-              category: String(p.mainCategory || p.category || 'أجهزة كهربائية كبيرة'),
-              subcategory: String(p.category || 'عام'),
-              costPrice: Number(p.costPrice) || 0,
-              sellPrice: Number(p.sellPrice) || 0,
-              stock: parseInt(p.stock) || 0,
-              unit: String(p.unit || 'قطعة'),
-              image: String(p.image || ''),
-              description: String(p.description || ''),
-              barcode: String(p.barcode || ''),
-              isSuspended: Boolean(p.isSuspended),
-              brand: String(p.brand || 'أخرى'),
-              brandAr: String(p.brandAr || 'أخرى / عام'),
-              images: (Array.isArray(p.images) && p.images.length > 0) ? p.images : [],
-              lastStockUpdate: p.lastStockUpdate || null,
-              lastStockEditor: p.lastStockEditor || null,
-              updatedAt: p.updatedAt || null,
-              lastSyncAt: p.lastSyncAt || null,
-              createdAt: p.createdAt || now
-            }));
-
-            await withTimeout(supabase.from('products').upsert(supabaseBatch), 8000).catch(e => {
-              console.warn('⚠️ Supabase products upsert warning:', e.message);
-            });
-
-            await withTimeout(supabase.from('settings').upsert({
-              id: 'products_snapshot',
-              data: products
-            }), 8000).catch(e => {
-              console.warn('⚠️ Supabase snapshot warning:', e.message);
-            });
-
-            await withTimeout(supabase.from('settings').upsert({
-              id: 'sync_meta',
-              data: syncMetaObj
-            }), 5000).catch(() => {});
+            const res = await upsertRowsSafe('products', updatedOrNewProducts, mapProductRow, 100);
+            if (!res.success) {
+              console.warn('⚠️ Supabase products upsert warning:', res.error);
+            }
+            await safeBg(
+              withTimeout(supabase.from('settings').upsert({ id: 'sync_meta', data: syncMetaObj }), 5000),
+              'sync_meta upsert'
+            );
           } catch (err) {
             console.warn('⚠️ Background Supabase sync error:', err.message);
           }
@@ -2738,6 +3546,7 @@ const dataStore = {
     }
 
     if (!dryRun) {
+      bumpCacheVersion('products');
       _productsCache = rebuilt;
       _productsCacheTime = Date.now();
 
@@ -2753,46 +3562,8 @@ const dataStore = {
 
       if (supabase) {
         try {
-          // رفع الأصناف المعاد بناؤها إلى جدول products بدفعات
-          const CHUNK_SIZE = 100;
-          for (let i = 0; i < rebuilt.length; i += CHUNK_SIZE) {
-            const chunk = rebuilt.slice(i, i + CHUNK_SIZE).map(p => ({
-              id: String(p.id),
-              code: String(p.code || '').trim(),
-              name: String(p.name || '').trim(),
-              category: String(p.mainCategory || p.category || 'أجهزة كهربائية كبيرة'),
-              subcategory: String(p.category || 'عام'),
-              costPrice: Number(p.costPrice) || 0,
-              sellPrice: Number(p.sellPrice) || 0,
-              stock: parseInt(p.stock) || 0,
-              unit: String(p.unit || 'قطعة'),
-              image: String(p.image || ''),
-              description: String(p.description || ''),
-              barcode: String(p.barcode || ''),
-              isSuspended: Boolean(p.isSuspended),
-              brand: String(p.brand || 'أخرى'),
-              brandAr: String(p.brandAr || 'أخرى / عام'),
-              images: (Array.isArray(p.images) && p.images.length > 0) ? p.images : [],
-              lastStockUpdate: p.lastStockUpdate || null,
-              lastStockEditor: p.lastStockEditor || null,
-              updatedAt: p.updatedAt || null,
-              lastSyncAt: p.lastSyncAt || null,
-              createdAt: p.createdAt || now
-            }));
-            await supabase.from('products').upsert(chunk);
-          }
-
-          // حفظ snapshot كامل في settings
-          await supabase.from('settings').upsert({
-            id: 'products_snapshot',
-            data: rebuilt
-          });
-
-          // حفظ sync_meta في settings
-          await supabase.from('settings').upsert({
-            id: 'sync_meta',
-            data: syncMetaObj
-          });
+          await upsertRowsSafe('products', rebuilt, mapProductRow, 100);
+          await safeBg(supabase.from('settings').upsert({ id: 'sync_meta', data: syncMetaObj }), 'resetAllProducts sync_meta');
         } catch (sbEx) {
           console.error('Supabase resetAllProducts error:', sbEx.message);
         }
@@ -2847,6 +3618,7 @@ const dataStore = {
 
     const summary = { totalReceived: items.length, created: 0, updated: 0, unchanged: 0, failed: 0, errors: [] };
     const updatedCustomers = [...customers];
+    const changedOrNewCustomers = [];
 
     for (const item of items) {
       try {
@@ -2944,6 +3716,7 @@ const dataStore = {
               syncedBy: editorName,
               updatedAt: now
             };
+            changedOrNewCustomers.push(updatedCustomers[existingIdx]);
           }
           summary.updated++;
         } else {
@@ -2981,6 +3754,7 @@ const dataStore = {
             };
             updatedCustomers.push(newCustomer);
             custLookup.set(key, updatedCustomers.length - 1);
+            changedOrNewCustomers.push(newCustomer);
           }
           summary.created++;
         }
@@ -3009,18 +3783,24 @@ const dataStore = {
       persisted = true;
       notifyStoreServers();
 
-      // مزامنة سحابية مباشرة ومضمونة مع Supabase
+      // مزامنة سحابية مباشرة ومضمونة مع جدول customers فقط (صف بصف دون صفوف settings الضخمة)
+      bumpCacheVersion('customers');
       _customersCache = updatedCustomers;
       _customersCacheTime = Date.now();
       if (supabase) {
         try {
-          const withTimeout = (p, ms = 10000) => Promise.race([
-            p,
-            new Promise((_, r) => setTimeout(() => r(new Error('timeout after ' + ms + 'ms')), ms))
-          ]);
-          await withTimeout(supabase.from('settings').upsert({ id: 'customers', data: updatedCustomers }), 10000);
-          await withTimeout(supabase.from('settings').upsert({ id: 'sync_customers_meta', data: custMeta }), 5000);
-          console.log('✅ تم حفظ مزامنة الزبائن بنجاح في Supabase settings.customers');
+          if (changedOrNewCustomers.length > 0) {
+            const res = await upsertRowsSafe('customers', changedOrNewCustomers, mapCustomerRow, 100);
+            if (!res.success) {
+              console.warn('⚠️ تنبيه حفظ الزبائن في جدول customers:', res.error);
+            } else {
+              console.log(`✅ تم حفظ مزامنة ${res.count} زبون في جدول customers بنجاح`);
+            }
+          }
+          await safeBg(
+            withTimeout(supabase.from('settings').upsert({ id: 'sync_customers_meta', data: custMeta }), 5000),
+            'sync_customers_meta'
+          );
         } catch (e) {
           console.warn('⚠️ تنبيه حفظ مزامنة الزبائن في Supabase:', e.message);
         }
@@ -3099,6 +3879,7 @@ const dataStore = {
 
     const summary = { totalReceived: items.length, created: 0, updated: 0, unchanged: 0, failed: 0, errors: [] };
     const updatedSuppliers = [...suppliers];
+    const changedOrNewSuppliers = [];
 
     for (const item of items) {
       try {
@@ -3198,6 +3979,7 @@ const dataStore = {
               syncedAt: now,
               syncedBy: editorName
             };
+            changedOrNewSuppliers.push(updatedSuppliers[existingIdx]);
           }
           summary.updated++;
         } else {
@@ -3234,6 +4016,7 @@ const dataStore = {
             };
             updatedSuppliers.push(newSupplier);
             shamelCodeMap.set(key, updatedSuppliers.length - 1);
+            changedOrNewSuppliers.push(newSupplier);
           }
           summary.created++;
         }
@@ -3263,18 +4046,24 @@ const dataStore = {
       persisted = true;
       notifyStoreServers();
 
-      // مزامنة سحابية مباشرة ومضمونة مع Supabase
+      // مزامنة سحابية مباشرة مع جدول suppliers فقط
+      bumpCacheVersion('suppliers');
       _suppliersCache = updatedSuppliers;
       _suppliersCacheTime = Date.now();
       if (supabase) {
         try {
-          const withTimeout = (p, ms = 10000) => Promise.race([
-            p,
-            new Promise((_, r) => setTimeout(() => r(new Error('timeout after ' + ms + 'ms')), ms))
-          ]);
-          await withTimeout(supabase.from('settings').upsert({ id: 'suppliers', data: updatedSuppliers }), 10000);
-          await withTimeout(supabase.from('settings').upsert({ id: 'sync_suppliers_meta', data: suppMeta }), 5000);
-          console.log('✅ تم حفظ مزامنة الموردين بنجاح في Supabase settings.suppliers');
+          if (changedOrNewSuppliers.length > 0) {
+            const res = await upsertRowsSafe('suppliers', changedOrNewSuppliers, mapSupplierRow, 100);
+            if (!res.success) {
+              console.warn('⚠️ تنبيه حفظ الموردين في جدول suppliers:', res.error);
+            } else {
+              console.log(`✅ تم حفظ مزامنة ${res.count} مورد في جدول suppliers بنجاح`);
+            }
+          }
+          await safeBg(
+            withTimeout(supabase.from('settings').upsert({ id: 'sync_suppliers_meta', data: suppMeta }), 5000),
+            'sync_suppliers_meta'
+          );
         } catch (e) {
           console.warn('⚠️ تنبيه حفظ مزامنة الموردين في Supabase:', e.message);
         }
@@ -3501,6 +4290,7 @@ const dataStore = {
     }
 
     if (!dryRun) {
+      bumpCacheVersion('invoices');
       _invoicesCache = updatedInvoices;
       _invoicesCacheTime = Date.now();
 
@@ -3518,46 +4308,30 @@ const dataStore = {
       _syncMetaCache.invoices = invMeta;
 
       if (supabase) {
-        // تشغيل حفظ Supabase في الخلفية لعدم إبطاء استجابة الدفعة
-        Promise.resolve().then(async () => {
+        // تشغيل حفظ جدول invoices في الخلفية لعدم إبطاء استجابة الدفعة (بدون لقطة settings.invoices الضخمة)
+        const currentBatchIds = new Set(items.map(it => 'shamel-inv-' + (it.shamelId || it.invoiceNumber || it.id)));
+        const batchInvoices = updatedInvoices.filter(inv => currentBatchIds.has(inv.id));
+        const persistInvoices = async () => {
           try {
-            await supabase.from('settings').upsert({ id: 'sync_invoices_meta', data: invMeta });
-            if (debounceInvoicesSnapshotTimer) clearTimeout(debounceInvoicesSnapshotTimer);
-            debounceInvoicesSnapshotTimer = setTimeout(async () => {
-              try {
-                const latestInvoices = Array.isArray(_invoicesCache) ? _invoicesCache : [];
-                await supabase.from('settings').upsert({ id: 'invoices', data: latestInvoices });
-              } catch (snErr) {
-                console.warn('⚠️ تنبيه أثناء حفظ لقطة الفواتير الكاملة في Supabase:', snErr.message);
-              }
-            }, 8000);
-
-            // حفظ فواتير الدفعة الحالية في جدول invoices مع تنظيف رقم الفاتورة كـ integer
-            const currentBatchIds = new Set(items.map(it => 'shamel-inv-' + (it.shamelId || it.invoiceNumber || it.id)));
-            const sbInvoices = updatedInvoices.filter(inv => currentBatchIds.has(inv.id)).map(inv => ({
-              id: String(inv.id),
-              invoiceNumber: parseInt(String(inv.invoiceNumber || inv.shamelNo || inv.shamelId || '').replace(/\D/g, '')) || 0,
-              invoiceType: inv.invoiceType || 'sales',
-              createdAt: inv.createdAt,
-              employeeName: inv.employeeName,
-              customerName: inv.customerName,
-              customerId: inv.customerId,
-              customerSystemNumber: inv.customerSystemNumber,
-              notes: inv.notes,
-              paymentMethod: inv.paymentMethod,
-              summary: inv.summary,
-              items: inv.items
-            }));
-            if (sbInvoices.length > 0) {
-              const { error: sbErr } = await supabase.from('invoices').upsert(sbInvoices, { onConflict: 'id' });
-              if (sbErr) {
-                console.warn('⚠️ تنبيه أثناء حفظ الفواتير في جدول invoices بـ Supabase:', sbErr.message);
+            if (batchInvoices.length > 0) {
+              const res = await upsertRowsSafe('invoices', batchInvoices, mapInvoiceRow, 100);
+              if (!res.success) {
+                console.warn('⚠️ تنبيه أثناء حفظ الفواتير في جدول invoices بـ Supabase:', res.error);
               }
             }
+            await safeBg(
+              withTimeout(supabase.from('settings').upsert({ id: 'sync_invoices_meta', data: invMeta }), 5000),
+              'sync_invoices_meta'
+            );
           } catch (sbEx) {
             console.warn('⚠️ استثناء أثناء حفظ الفواتير في Supabase:', sbEx.message);
           }
-        });
+        };
+        if (process.env.VERCEL) {
+          await persistInvoices();
+        } else {
+          Promise.resolve().then(persistInvoices);
+        }
       }
     }
 
@@ -3716,6 +4490,7 @@ const dataStore = {
     }
 
     if (!dryRun) {
+      bumpCacheVersion('receipts');
       _receiptsCache = updatedReceipts;
       _receiptsCacheTime = Date.now();
 
@@ -3733,43 +4508,30 @@ const dataStore = {
       _syncMetaCache.vouchers = vchMeta;
 
       if (supabase) {
-        // تشغيل حفظ Supabase في الخلفية لعدم إبطاء استجابة الدفعة
-        Promise.resolve().then(async () => {
+        // تشغيل حفظ جدول receipts في الخلفية لعدم إبطاء استجابة الدفعة (بدون لقطة settings.receipts الضخمة)
+        const currentBatchIds = new Set(items.map(it => 'shamel-vch-' + (it.shamelId || it.voucherNumber || it.id)));
+        const batchVouchers = updatedReceipts.filter(v => currentBatchIds.has(v.id));
+        const persistVouchers = async () => {
           try {
-            await supabase.from('settings').upsert({ id: 'sync_vouchers_meta', data: vchMeta });
-            if (debounceReceiptsSnapshotTimer) clearTimeout(debounceReceiptsSnapshotTimer);
-            debounceReceiptsSnapshotTimer = setTimeout(async () => {
-              try {
-                const latestReceipts = Array.isArray(_receiptsCache) ? _receiptsCache : [];
-                await supabase.from('settings').upsert({ id: 'receipts', data: latestReceipts });
-              } catch (snErr) {
-                console.warn('⚠️ تنبيه أثناء حفظ لقطة السندات الكاملة في Supabase:', snErr.message);
-              }
-            }, 8000);
-
-            const currentBatchIds = new Set(items.map(it => 'shamel-vch-' + (it.shamelId || it.voucherNumber || it.id)));
-            const sbVouchers = updatedReceipts.filter(v => currentBatchIds.has(v.id)).map(v => ({
-              id: String(v.id),
-              receiptNumber: parseInt(String(v.receiptNumber || v.voucherNumber || v.shamelNo || '').replace(/\D/g, '')) || 0,
-              createdAt: v.createdAt,
-              employeeName: v.employeeName,
-              customerName: v.customerName,
-              customerPhone: v.customerPhone,
-              amount: v.amount,
-              description: v.description,
-              notes: v.notes,
-              paymentMethod: v.paymentMethod
-            }));
-            if (sbVouchers.length > 0) {
-              const { error: sbErr } = await supabase.from('receipts').upsert(sbVouchers, { onConflict: 'id' });
-              if (sbErr) {
-                console.warn('⚠️ تنبيه أثناء حفظ السندات في جدول receipts بـ Supabase:', sbErr.message);
+            if (batchVouchers.length > 0) {
+              const res = await upsertRowsSafe('receipts', batchVouchers, mapReceiptRow, 100);
+              if (!res.success) {
+                console.warn('⚠️ تنبيه أثناء حفظ السندات في جدول receipts بـ Supabase:', res.error);
               }
             }
+            await safeBg(
+              withTimeout(supabase.from('settings').upsert({ id: 'sync_vouchers_meta', data: vchMeta }), 5000),
+              'sync_vouchers_meta'
+            );
           } catch (sbEx) {
             console.warn('⚠️ استثناء أثناء حفظ السندات في Supabase:', sbEx.message);
           }
-        });
+        };
+        if (process.env.VERCEL) {
+          await persistVouchers();
+        } else {
+          Promise.resolve().then(persistVouchers);
+        }
       }
     }
 
@@ -3792,305 +4554,138 @@ const dataStore = {
       console.log('⚠️ Supabase غير متصل - لا توجد بيانات متاحة للتحميل');
       return;
     }
-
-    console.log('🔄 جاري تحميل البيانات حصرياً من قاعدة بيانات Supabase الدائمة...');
-
-    // 1. الإعدادات العامة
-    try {
-      const { data: stRow } = await supabase.from('settings').select('data').eq('id', 'general').maybeSingle();
-      if (stRow && stRow.data && typeof stRow.data === 'object') {
-        _settingsCache = { ...stRow.data };
-        _settingsCacheTime = Date.now();
-      }
-    } catch (e) {
-      console.warn('⚠️ تعذر استعادة الإعدادات العامة من Supabase:', e.message);
+    if (_initInFlight) {
+      return _initInFlight;
     }
 
-    // 2. الفواتير — استعادة كاملة عبر snapshot وجدول invoices المقسم على صفحات
-    try {
-      let restoredInvoices = [];
-      const { data: invSnap } = await supabase.from('settings').select('data').eq('id', 'invoices').maybeSingle();
-      if (invSnap && Array.isArray(invSnap.data) && invSnap.data.length > 0) {
-        restoredInvoices = invSnap.data;
-        console.log(`✅ تم استعادة ${restoredInvoices.length} فاتورة من snapshot في Supabase settings`);
-      }
+    _initInFlight = (async () => {
+      const startedAt = Date.now();
+      console.log('🔄 جاري تحميل البيانات بالتوازي من جداول Supabase المنفصلة...');
 
-      let invPage = 0;
-      const invPageSize = 500;
-      let hasMoreInvoices = true;
-      let allSbInvoices = [];
+      // تشغيل جميع عمليات التحميل بالتوازي عبر Promise.allSettled مع إلغاء الجلب المكرر
+      const runFetch = (key, fn) => {
+        if (_inflightFetch[key]) return _inflightFetch[key];
+        const startVer = _cacheVersion[key] || 0;
+        const p = Promise.resolve()
+          .then(() => fn(startVer))
+          .finally(() => {
+            _inflightFetch[key] = null;
+          });
+        _inflightFetch[key] = p;
+        return p;
+      };
 
-      while (hasMoreInvoices) {
-        const { data, error } = await supabase
-          .from('invoices')
-          .select('*')
-          .range(invPage * invPageSize, (invPage + 1) * invPageSize - 1);
-
-        if (error) break;
-
-        if (data && data.length > 0) {
-          allSbInvoices = allSbInvoices.concat(data);
-          invPage++;
-          hasMoreInvoices = data.length === invPageSize;
-        } else {
-          hasMoreInvoices = false;
-        }
-      }
-
-      if (allSbInvoices.length > 0) {
-        const invMap = new Map();
-        restoredInvoices.forEach(inv => invMap.set(String(inv.id), inv));
-        allSbInvoices.forEach(inv => invMap.set(String(inv.id), { ...invMap.get(String(inv.id)), ...inv }));
-        _invoicesCache = Array.from(invMap.values());
-        _invoicesCacheTime = Date.now();
-        console.log(`✅ تم تحميل ودمج ${_invoicesCache.length} فاتورة من Supabase`);
-      } else {
-        _invoicesCache = restoredInvoices;
-        _invoicesCacheTime = Date.now();
-      }
-    } catch (e) {
-      console.warn('⚠️ تعذر استعادة الفواتير من Supabase:', e.message);
-    }
-
-    // 3. سندات القبض والصرف
-    try {
-      let restoredReceipts = [];
-      const { data: rcpSnap } = await supabase.from('settings').select('data').eq('id', 'receipts').maybeSingle();
-      if (rcpSnap && Array.isArray(rcpSnap.data) && rcpSnap.data.length > 0) {
-        restoredReceipts = rcpSnap.data;
-        console.log(`✅ تم استعادة ${restoredReceipts.length} سند من snapshot في Supabase settings`);
-      }
-
-      let rcpPage = 0;
-      const rcpPageSize = 500;
-      let hasMoreReceipts = true;
-      let allSbReceipts = [];
-
-      while (hasMoreReceipts) {
-        const { data, error } = await supabase
-          .from('receipts')
-          .select('*')
-          .range(rcpPage * rcpPageSize, (rcpPage + 1) * rcpPageSize - 1);
-
-        if (error) break;
-
-        if (data && data.length > 0) {
-          allSbReceipts = allSbReceipts.concat(data);
-          rcpPage++;
-          hasMoreReceipts = data.length === rcpPageSize;
-        } else {
-          hasMoreReceipts = false;
-        }
-      }
-
-      if (allSbReceipts.length > 0) {
-        const rcpMap = new Map();
-        restoredReceipts.forEach(r => rcpMap.set(String(r.id), r));
-        allSbReceipts.forEach(r => rcpMap.set(String(r.id), { ...rcpMap.get(String(r.id)), ...r }));
-        _receiptsCache = Array.from(rcpMap.values());
-        _receiptsCacheTime = Date.now();
-        console.log(`✅ تم تحميل ودمج ${_receiptsCache.length} سند من Supabase`);
-      } else {
-        _receiptsCache = restoredReceipts;
-        _receiptsCacheTime = Date.now();
-      }
-    } catch (e) {
-      console.warn('⚠️ تعذر استعادة سندات القبض من Supabase:', e.message);
-    }
-
-    // 4. الكفالات والضمانات
-    try {
-      const { data: warRows, error: warErr } = await supabase.from('warranties').select('*').order('warrantyNumber', { ascending: false });
-      if (!warErr && Array.isArray(warRows) && warRows.length > 0) {
-        _warrantiesCache = warRows;
-        _warrantiesCacheTime = Date.now();
-        console.log(`✅ تم تحميل ${warRows.length} كفالة وضمان من جدول warranties في Supabase`);
-      } else {
-        const { data: warSnap } = await supabase.from('settings').select('data').eq('id', 'warranties').maybeSingle();
-        if (warSnap && Array.isArray(warSnap.data)) {
-          _warrantiesCache = warSnap.data;
-          _warrantiesCacheTime = Date.now();
-          console.log(`✅ تم تحميل ${warSnap.data.length} كفالة من snapshot الكفالات في Supabase`);
-        }
-      }
-    } catch (e) {
-      console.warn('⚠️ تعذر استعادة الكفالات من Supabase:', e.message);
-    }
-
-    // 5. تحميل المنتجات من Supabase (snapshot + جدول products)
-    try {
-      let snapProducts = [];
-      const { data: snapRow } = await supabase.from('settings').select('data').eq('id', 'products_snapshot').maybeSingle();
-      if (snapRow && Array.isArray(snapRow.data) && snapRow.data.length > 0) {
-        snapProducts = snapRow.data;
-        _productsCache = snapProducts;
-        _productsCacheTime = Date.now();
-        console.log(`✅ تم تحميل ${snapProducts.length} صنف بكامل تفاصيلها من snapshot في Supabase`);
-      }
-
-      let page = 0;
-      const pageSize = 500;
-      let hasMore = true;
-      let allSbProducts = [];
-
-      while (hasMore) {
-        const { data, error } = await supabase
-          .from('products')
-          .select('*')
-          .range(page * pageSize, (page + 1) * pageSize - 1);
-
-        if (error) {
-          console.error('❌ خطأ في جلب جدول products من Supabase:', error.message);
-          break;
-        }
-
-        if (data && data.length > 0) {
-          allSbProducts = allSbProducts.concat(data);
-          page++;
-          hasMore = data.length === pageSize;
-        } else {
-          hasMore = false;
-        }
-      }
-
-      if (allSbProducts.length > 0) {
-        const snapMap = new Map();
-        snapProducts.forEach(p => {
-          if (p.code) snapMap.set(String(p.code).toUpperCase(), p);
-          if (p.id) snapMap.set(String(p.id), p);
-        });
-
-        const merged = allSbProducts.map(p => {
-          const loc = snapMap.get(String(p.code || '').toUpperCase()) || snapMap.get(String(p.id));
-          const finalImage = (p.image && !p.image.includes('placeholder')) ? p.image : (loc && loc.image && !loc.image.includes('placeholder') ? loc.image : (p.image || ''));
-          const finalBrand = (loc && loc.brand && loc.brand !== 'أخرى') ? loc.brand : (p.brand || 'أخرى');
-          const finalBrandAr = (loc && loc.brandAr && loc.brandAr !== 'أخرى / عام') ? loc.brandAr : (p.brandAr || 'أخرى / عام');
-          const finalDesc = (loc && loc.description) ? loc.description : (p.description || '');
-          const finalMainCat = (loc && loc.mainCategory) ? loc.mainCategory : (p.category || 'أجهزة كهربائية كبيرة');
-          const finalSubCat = (loc && loc.category) ? loc.category : (p.subcategory || p.category || 'عام');
-
-          return {
-            id: p.id,
-            code: p.code || '',
-            name: p.name || '',
-            mainCategory: finalMainCat,
-            category: finalSubCat,
-            costPrice: Number(p.costPrice) || 0,
-            sellPrice: Number(p.sellPrice) || 0,
-            stock: parseInt(p.stock) || 0,
-            unit: p.unit || 'قطعة',
-            image: finalImage,
-            description: finalDesc,
-            barcode: (loc && loc.barcode) ? loc.barcode : (p.barcode || ''),
-            isSuspended: loc ? Boolean(loc.isSuspended) : Boolean(p.isSuspended),
-            brand: finalBrand,
-            brandAr: finalBrandAr,
-            images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (loc && Array.isArray(loc.images) ? loc.images : []),
-            lastStockUpdate: p.lastStockUpdate || (loc ? loc.lastStockUpdate : null),
-            lastStockEditor: p.lastStockEditor || (loc ? loc.lastStockEditor : null),
-            createdAt: p.createdAt || (loc ? loc.createdAt : new Date().toISOString()),
-            updatedAt: p.updatedAt || (loc ? loc.updatedAt : null),
-            lastSyncAt: p.lastSyncAt || (loc ? loc.lastSyncAt : null)
-          };
-        });
-
-        const freshProducts = merged.filter(isValidProduct);
-        _productsCache = freshProducts;
-        _productsCacheTime = Date.now();
-        console.log(`✅ تم دمج وتحديث ${freshProducts.length} صنف حي وجديد من Supabase`);
-      } else if (snapProducts.length === 0) {
-        _productsCache = [];
-        _productsCacheTime = Date.now();
-        console.log('ℹ️ جدول المنتجات السحابي فارغ');
-      }
-    } catch (pErr) {
-      console.error('❌ خطأ في استعادة المنتجات:', pErr.message);
-    }
-
-    // 6. تحميل الزبائن مباشرة من Supabase
-    try {
-      let custData = [];
-      const { data: cRow } = await supabase.from('settings').select('data').eq('id', 'customers').maybeSingle();
-      if (cRow && Array.isArray(cRow.data) && cRow.data.length > 0) {
-        custData = cRow.data;
-        console.log(`✅ تم تحميل ${custData.length} زبون بأرصدتهم من settings`);
-      } else {
-        const { data: cTable, error: cErr } = await supabase.from('customers').select('*').order('name');
-        if (!cErr && Array.isArray(cTable) && cTable.length > 0) {
-          custData = cTable;
-          console.log(`✅ تم تحميل ${custData.length} زبون من جدول customers الأساسي`);
-        }
-      }
-      _customersCache = custData;
-      _customersCacheTime = Date.now();
-    } catch (cErr) {
-      console.warn('⚠️ تعذر استعادة الزبائن من Supabase:', cErr.message);
-    }
-
-    // 7. تحميل الموردين مباشرة من Supabase
-    try {
-      const EXCLUDED_SUPPLIER_CODES = ['S00000003'];
-      let suppData = [];
-
-      const { data: sRow } = await supabase.from('settings').select('data').eq('id', 'suppliers').maybeSingle();
-      if (sRow && Array.isArray(sRow.data) && sRow.data.length > 0) {
-        suppData = sRow.data;
-        console.log('✅ تم تحميل ' + suppData.length + ' مورد بأرصدتهم من settings');
-      } else {
-        const { data: sTable, error: sErr } = await supabase.from('suppliers').select('*').order('name');
-        if (!sErr && Array.isArray(sTable) && sTable.length > 0) {
-          suppData = sTable;
-          console.log('✅ تم تحميل ' + suppData.length + ' مورد من جدول suppliers الأساسي في Supabase');
-        }
-      }
-
-      const cleanSuppliers = suppData.filter(function(s) {
-        const code = String(s.shamelCode || '').toUpperCase();
-        const name = String(s.name || '');
-        return !EXCLUDED_SUPPLIER_CODES.includes(code) && !name.includes('بضاعة قديمة');
-      });
-      _suppliersCache = cleanSuppliers;
-      _suppliersCacheTime = Date.now();
-    } catch (sErr) {
-      console.warn('⚠️ تعذر استعادة الموردين من Supabase:', sErr.message);
-    }
-
-    // 8. تحميل بيانات المزامنة الوصفية والطلبات الإلكترونية
-    try {
-      const [mRow, mcRow, msRow, miRow, mvRow, ordRow] = await Promise.all([
-        supabase.from('settings').select('data').eq('id', 'sync_meta').maybeSingle(),
-        supabase.from('settings').select('data').eq('id', 'sync_customers_meta').maybeSingle(),
-        supabase.from('settings').select('data').eq('id', 'sync_suppliers_meta').maybeSingle(),
-        supabase.from('settings').select('data').eq('id', 'sync_invoices_meta').maybeSingle(),
-        supabase.from('settings').select('data').eq('id', 'sync_vouchers_meta').maybeSingle(),
-        supabase.from('settings').select('data').eq('id', 'orders').maybeSingle()
+      const [stRes, prodRes, custRes, suppRes, invRes, rcpRes, warRes] = await Promise.allSettled([
+        fetchSettingsGroupFromSupabase(),
+        runFetch('products', fetchProductsFromSupabase),
+        runFetch('customers', fetchCustomersFromSupabase),
+        runFetch('suppliers', fetchSuppliersFromSupabase),
+        runFetch('invoices', fetchInvoicesFromSupabase),
+        runFetch('receipts', fetchReceiptsFromSupabase),
+        runFetch('warranties', fetchWarrantiesFromSupabase)
       ]);
-      if (mRow?.data?.data) _syncMetaCache.products = mRow.data.data;
-      if (mcRow?.data?.data) _syncMetaCache.customers = mcRow.data.data;
-      if (msRow?.data?.data) _syncMetaCache.suppliers = msRow.data.data;
-      if (miRow?.data?.data) _syncMetaCache.invoices = miRow.data.data;
-      if (mvRow?.data?.data) _syncMetaCache.vouchers = mvRow.data.data;
-      if (ordRow?.data && Array.isArray(ordRow.data.data)) {
-        _ordersCache = ordRow.data.data;
-        _ordersCacheTime = Date.now();
+
+      if (stRes.status === 'rejected') console.warn('⚠️ تعذر استعادة الإعدادات:', stRes.reason?.message);
+      if (prodRes.status === 'rejected') console.warn('⚠️ تعذر استعادة المنتجات:', prodRes.reason?.message);
+      if (custRes.status === 'rejected') console.warn('⚠️ تعذر استعادة الزبائن:', custRes.reason?.message);
+      if (suppRes.status === 'rejected') console.warn('⚠️ تعذر استعادة الموردين:', suppRes.reason?.message);
+      if (invRes.status === 'rejected') console.warn('⚠️ تعذر استعادة الفواتير:', invRes.reason?.message);
+      if (rcpRes.status === 'rejected') console.warn('⚠️ تعذر استعادة السندات:', rcpRes.reason?.message);
+      if (warRes.status === 'rejected') console.warn('⚠️ تعذر استعادة الكفالات:', warRes.reason?.message);
+
+      // ضمان تهيئة مصفوفات فارغة عند تعذر القراءة حتى لا تبقى null
+      if (_productsCache === null) _productsCache = [];
+      if (_customersCache === null) _customersCache = [];
+      if (_suppliersCache === null) _suppliersCache = [];
+      if (_invoicesCache === null) _invoicesCache = [];
+      if (_receiptsCache === null) _receiptsCache = [];
+      if (_warrantiesCache === null) _warrantiesCache = [];
+
+      console.log(
+        `✅ اكتمل التهيئة المتوازية من Supabase خلال ${Date.now() - startedAt}ms | ` +
+        `أصناف=${_productsCache.length}, زبائن=${_customersCache.length}, موردين=${_suppliersCache.length}, ` +
+        `فواتير=${_invoicesCache.length}, سندات=${_receiptsCache.length}, كفالات=${_warrantiesCache.length}`
+      );
+
+      _initialized = true;
+    })().finally(() => {
+      _initInFlight = null;
+    });
+
+    _initPromise = _initInFlight;
+    return _initInFlight;
+  },
+
+  /**
+   * الاستعلام المباشر عن الموردين مع Pagination (يدعم فحص جدول suppliers المباشر)
+   */
+  async querySuppliersPaginated({ page = 1, limit = 50, search = '', includeHistory = false, direct = false } = {}) {
+    const safePage = Math.max(1, parseInt(page) || 1);
+    const safeLimit = Math.min(500, Math.max(1, parseInt(limit) || 50));
+    const qStr = String(search || '').trim();
+
+    if (direct && supabase) {
+      try {
+        const fromIdx = (safePage - 1) * safeLimit;
+        const toIdx = fromIdx + safeLimit - 1;
+        const useExt = !_useBaseSchema.suppliers;
+        const cols = useExt ? SUPPLIER_EXT_COLS : SUPPLIER_BASE_COLS;
+        let query = supabase.from('suppliers').select(cols, { count: 'exact' });
+        if (qStr) {
+          const esc = qStr.replace(/[%_]/g, '');
+          query = query.or(`name.ilike.%${esc}%,phone.ilike.%${esc}%,shamelCode.ilike.%${esc}%`);
+        }
+        query = query.order('name', { ascending: true }).range(fromIdx, toIdx);
+        let { data, error, count } = await withTimeout(query, 6000);
+        if (error && useExt && isMissingColumnError(error)) {
+          _useBaseSchema.suppliers = true;
+          warnMissingSchemaOnce('suppliers');
+          ({ data, error, count } = await withTimeout(
+            supabase.from('suppliers').select(SUPPLIER_BASE_COLS, { count: 'exact' }).order('name', { ascending: true }).range(fromIdx, toIdx),
+            6000
+          ));
+        }
+        if (!error && Array.isArray(data)) {
+          const items = filterCleanSuppliers(data).map(s => slimCustomerForList(s, { includeHistory }));
+          const total = typeof count === 'number' ? count : items.length;
+          return {
+            items,
+            pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.max(1, Math.ceil(total / safeLimit)), hasMore: (fromIdx + items.length) < total }
+          };
+        }
+      } catch (err) {
+        console.warn('⚠️ querySuppliersPaginated direct fallback:', err.message);
       }
-    } catch (mErr) {
-      console.warn('⚠️ تعذر استعادة بيانات المزامنة والطلبات:', mErr.message);
     }
 
-    // 9. تحميل إعدادات المتجر (store_config) من Supabase
-    try {
-      const { data: scRow } = await supabase.from('settings').select('data').eq('id', 'store_config').maybeSingle();
-      if (scRow && scRow.data && typeof scRow.data === 'object') {
-        _storeConfigCache = scRow.data;
-        _storeConfigCacheTime = Date.now();
-        console.log('✅ تم تحميل إعدادات المتجر (store_config) من Supabase');
-      }
-    } catch (scErr) {
-      console.warn('⚠️ تعذر استعادة إعدادات المتجر من Supabase:', scErr.message);
+    await this.getSuppliersAsync();
+    let list = this.getSuppliers();
+    if (qStr) {
+      const s = qStr.toLowerCase();
+      list = list.filter(sp => String(sp.name || '').toLowerCase().includes(s) || String(sp.shamelCode || '').toLowerCase().includes(s));
     }
+    const total = list.length;
+    const start = (safePage - 1) * safeLimit;
+    const items = list.slice(start, start + safeLimit).map(s => slimCustomerForList(s, { includeHistory }));
+    return {
+      items,
+      pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.max(1, Math.ceil(total / safeLimit)), hasMore: (start + items.length) < total }
+    };
+  },
 
-    _initialized = true;
+  async getWarrantyByIdAsync(id) {
+    const cached = this.getWarrantyById(id);
+    if (cached) return cached;
+    if (supabase) {
+      try {
+        const { data, error } = await withTimeout(
+          supabase.from('warranties').select(WARRANTY_COLS).eq('id', String(id)).maybeSingle(),
+          5000
+        );
+        if (!error && data) return data;
+      } catch (_) {}
+    }
+    return null;
   },
 
   /**
@@ -4120,40 +4715,13 @@ const dataStore = {
     });
 
     if (modifiedCount > 0) {
+      bumpCacheVersion('products');
       _productsCache = products;
       _productsCacheTime = Date.now();
 
       if (supabase) {
         try {
-          await supabase.from('settings').upsert({
-            id: 'products_snapshot',
-            data: products
-          });
-
-          const chunkSize = 50;
-          for (let i = 0; i < modifiedProducts.length; i += chunkSize) {
-            const chunk = modifiedProducts.slice(i, i + chunkSize);
-            const upsertRows = chunk.map(p => ({
-              id: String(p.id),
-              code: String(p.code || '').trim(),
-              name: String(p.name || '').trim(),
-              category: String(p.mainCategory || p.category || 'أجهزة كهربائية كبيرة'),
-              subcategory: String(p.category || 'عام'),
-              costPrice: Number(p.costPrice) || 0,
-              sellPrice: Number(p.sellPrice) || 0,
-              stock: parseInt(p.stock) || 0,
-              unit: String(p.unit || 'قطعة'),
-              image: String(p.image || ''),
-              description: String(p.description || ''),
-              barcode: String(p.barcode || ''),
-              isSuspended: Boolean(p.isSuspended),
-              brand: String(p.brand || 'أخرى'),
-              brandAr: String(p.brandAr || 'أخرى / عام'),
-              images: Array.isArray(p.images) ? p.images : (p.images ? [p.images] : []),
-              updatedAt: p.updatedAt || now
-            }));
-            await supabase.from('products').upsert(upsertRows, { onConflict: 'id' });
-          }
+          await upsertRowsSafe('products', modifiedProducts, mapProductRow, 50);
           console.log(`✅ تم حفظ تحديث ماركات ${modifiedCount} صنف في قاعدة بيانات Supabase الدائمة بنجاح.`);
         } catch (err) {
           console.warn('⚠️ خطأ أثناء تحديث الماركات في Supabase:', err.message);
@@ -4169,22 +4737,26 @@ const dataStore = {
   // إدارة إعدادات وتخصيص المتجر الإلكتروني العام (Store Config)
   // ================================================================
   async getStoreConfigAsync(forceCloud = false) {
-    if (!forceCloud && _storeConfigCache && (Date.now() - _storeConfigCacheTime) < 30000) {
-      return _storeConfigCache;
-    }
-    if (supabase) {
-      try {
-        const { data, error } = await supabase.from('settings').select('data').eq('id', 'store_config').maybeSingle();
+    const res = await swrFetch({
+      key: 'storeConfig',
+      getCache: () => _storeConfigCache,
+      getTime: () => _storeConfigCacheTime,
+      ttlMs: LIST_CACHE_TTL_MS,
+      force: forceCloud,
+      fetcher: async (startVer) => {
+        const { data, error } = await withTimeout(
+          supabase.from('settings').select('data').eq('id', 'store_config').maybeSingle(),
+          5000
+        );
         if (!error && data && data.data && typeof data.data === 'object') {
-          _storeConfigCache = data.data;
-          _storeConfigCacheTime = Date.now();
-          return _storeConfigCache;
+          if (startVer === _cacheVersion.storeConfig) {
+            _storeConfigCache = data.data;
+            _storeConfigCacheTime = Date.now();
+          }
         }
-      } catch (err) {
-        console.warn('⚠️ getStoreConfigAsync error:', err.message);
       }
-    }
-    return this.getStoreConfig();
+    });
+    return (res && typeof res === 'object') ? res : this.getStoreConfig();
   },
 
   getStoreConfig() {
@@ -4215,6 +4787,7 @@ const dataStore = {
         ...(newConfig.popupOffer || {})
       }
     };
+    bumpCacheVersion('storeConfig');
     _storeConfigCache = updated;
     _storeConfigCacheTime = Date.now();
     if (supabase) {
@@ -4253,6 +4826,7 @@ const dataStore = {
       });
     }
 
+    bumpCacheVersion('storeConfig');
     _storeConfigCache = config;
     _storeConfigCacheTime = Date.now();
     if (supabase) {
@@ -4267,12 +4841,12 @@ const dataStore = {
       if (prod) {
         prod.category = catName;
         prod.updatedAt = new Date().toISOString();
+        bumpCacheVersion('products');
         _productsCache = products;
         _productsCacheTime = Date.now();
         if (supabase) {
           try {
             await syncProductToSupabase(prod);
-            supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
           } catch (err) {}
         }
       }
@@ -4290,6 +4864,7 @@ const dataStore = {
     } else {
       delete config.customProductNames[String(productId)];
     }
+    bumpCacheVersion('storeConfig');
     _storeConfigCache = config;
     _storeConfigCacheTime = Date.now();
     if (supabase) {
@@ -4311,6 +4886,7 @@ const dataStore = {
     } else if (!forceShow && idx !== -1) {
       config.manuallyShownOutOfStock.splice(idx, 1);
     }
+    bumpCacheVersion('storeConfig');
     _storeConfigCache = config;
     _storeConfigCacheTime = Date.now();
     if (supabase) {
@@ -4326,23 +4902,25 @@ const dataStore = {
   // إدارة الطلبات الإلكترونية القادمة من المتجر (Web Store Orders)
   // ================================================================
   async getOrdersAsync(force = false) {
-    if (!force && Array.isArray(_ordersCache) && (Date.now() - _ordersCacheTime) < 30000) {
-      return this.getOrders();
-    }
-    if (supabase) {
-      try {
-        const { data: ordRow, error } = await Promise.race([
+    await swrFetch({
+      key: 'orders',
+      getCache: () => _ordersCache,
+      getTime: () => _ordersCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: async (startVer) => {
+        const { data: ordRow, error } = await withTimeout(
           supabase.from('settings').select('data').eq('id', 'orders').maybeSingle(),
-          new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3500))
-        ]);
+          3500
+        );
         if (!error && ordRow && Array.isArray(ordRow.data)) {
-          _ordersCache = ordRow.data;
-          _ordersCacheTime = Date.now();
+          if (startVer === _cacheVersion.orders) {
+            _ordersCache = mergeOrdersList(_ordersCache || [], ordRow.data);
+            _ordersCacheTime = Date.now();
+          }
         }
-      } catch (e) {
-        console.warn('⚠️ getOrdersAsync error:', e.message);
       }
-    }
+    });
     return this.getOrders();
   },
 
@@ -4483,17 +5061,13 @@ const dataStore = {
         prod.updatedAt = nowIso;
         updatedProductsList.push(prod);
 
-        syncProductToSupabase(prod).catch(err => {
-          console.warn('⚠️ Supabase sync after order approval:', err.message);
-        });
+        safeBg(syncProductToSupabase(prod), 'approveOrder product');
       }
     }
 
+    bumpCacheVersion('products');
     _productsCache = products;
     _productsCacheTime = Date.now();
-    if (supabase) {
-      supabase.from('settings').upsert({ id: 'products_snapshot', data: products }).catch(() => {});
-    }
 
     // Update order status
     order.status = 'approved';
@@ -4501,9 +5075,10 @@ const dataStore = {
     order.updatedAt = nowIso;
     order.approvedBy = approvedBy || 'الإدارة';
     orders[orderIdx] = order;
+    bumpCacheVersion('orders');
     _ordersCache = orders;
     _ordersCacheTime = Date.now();
-    syncOrdersToSupabase(orders).catch(err => console.warn('Supabase sync on approve:', err.message));
+    safeBg(syncOrdersToSupabase(orders), 'approveOrder');
     notifyStoreServers();
 
     console.log(`✅ تم اعتماد الطلب #${order.id} بنجاح وخصم المخزون لـ ${updatedProductsList.length} صنف.`);
@@ -4531,191 +5106,85 @@ const dataStore = {
     return { success: true, order };
   },
 
-  // تحديث دوري ذكي من قاعدة بيانات Supabase المشتركة حصرياً
+  // تحديث دوري متوازٍ وذكي من جداول Supabase المنفصلة (مع دمج الطلبات المتزامنة)
   async refreshFromCloud() {
-    const results = { updated: [] };
+    if (_refreshCloudPromise) {
+      return _refreshCloudPromise;
+    }
 
-    const withTimeout = (promise, ms = 6000) => Promise.race([
-      promise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout after ' + ms + 'ms')), ms))
-    ]);
+    _refreshCloudPromise = (async () => {
+      const startedAt = Date.now();
+      const results = { updated: [] };
 
-    if (supabase) {
-      try {
-        // أ) تحديث إعدادات المتجر من Supabase
-        try {
-          const scRes = await withTimeout(supabase.from('settings').select('data').eq('id', 'store_config').maybeSingle(), 5000);
-          if (scRes && scRes.data && scRes.data.data && typeof scRes.data.data === 'object') {
-            _storeConfigCache = scRes.data.data;
-            _storeConfigCacheTime = Date.now();
-            results.updated.push('store_config_from_supabase');
-          }
-        } catch (e) {
-          console.warn('⚠️ Supabase store_config check timed out / failed:', e.message);
-        }
-
-        // ب) تحديث المنتجات من Supabase (snapshot + جدول products)
-        try {
-          let snapProducts = Array.isArray(_productsCache) ? _productsCache : [];
-          try {
-            const snapRes = await withTimeout(supabase.from('settings').select('data').eq('id', 'products_snapshot').maybeSingle(), 4000);
-            if (snapRes?.data && Array.isArray(snapRes.data.data) && snapRes.data.data.length > 0) {
-              snapProducts = snapRes.data.data;
-            }
-          } catch (_) {}
-
-          let allSbProducts = [];
-          let page = 0;
-          const pageSize = 500;
-          let hasMore = true;
-          while (hasMore) {
-            const { data, error } = await withTimeout(
-              supabase.from('products').select('*').range(page * pageSize, (page + 1) * pageSize - 1),
-              8000
-            );
-            if (error) break;
-            if (data && data.length > 0) {
-              allSbProducts = allSbProducts.concat(data);
-              page++;
-              hasMore = data.length === pageSize;
-            } else {
-              hasMore = false;
-            }
-          }
-
-          if (allSbProducts.length > 0) {
-            const snapMap = new Map();
-            snapProducts.forEach(p => {
-              if (p.code) snapMap.set(String(p.code).toUpperCase(), p);
-              if (p.id) snapMap.set(String(p.id), p);
+      if (supabase) {
+        const runSync = (key, fn) => {
+          if (_inflightFetch[key]) return _inflightFetch[key];
+          const startVer = _cacheVersion[key] || 0;
+          const p = Promise.resolve()
+            .then(() => fn(startVer))
+            .finally(() => {
+              _inflightFetch[key] = null;
             });
-            const merged = allSbProducts.map(p => {
-              const loc = snapMap.get(String(p.code || '').toUpperCase()) || snapMap.get(String(p.id));
-              return {
-                id: p.id,
-                code: p.code || '',
-                name: p.name || '',
-                mainCategory: (loc && loc.mainCategory) ? loc.mainCategory : (p.category || 'أجهزة كهربائية كبيرة'),
-                category: (loc && loc.category) ? loc.category : (p.subcategory || p.category || 'عام'),
-                costPrice: Number(p.costPrice) || 0,
-                sellPrice: Number(p.sellPrice) || 0,
-                stock: parseInt(p.stock) || 0,
-                unit: p.unit || 'قطعة',
-                image: (p.image && !p.image.includes('placeholder')) ? p.image : (loc && loc.image && !loc.image.includes('placeholder') ? loc.image : (p.image || '')),
-                description: (loc && loc.description) ? loc.description : (p.description || ''),
-                barcode: (loc && loc.barcode) ? loc.barcode : (p.barcode || ''),
-                isSuspended: loc ? Boolean(loc.isSuspended) : Boolean(p.isSuspended),
-                brand: (loc && loc.brand && loc.brand !== 'أخرى') ? loc.brand : (p.brand || 'أخرى'),
-                brandAr: (loc && loc.brandAr && loc.brandAr !== 'أخرى / عام') ? loc.brandAr : (p.brandAr || 'أخرى / عام'),
-                images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (loc && Array.isArray(loc.images) ? loc.images : []),
-                lastStockUpdate: p.lastStockUpdate || (loc ? loc.lastStockUpdate : null),
-                lastStockEditor: p.lastStockEditor || (loc ? loc.lastStockEditor : null),
-                createdAt: p.createdAt || (loc ? loc.createdAt : new Date().toISOString()),
-                updatedAt: p.updatedAt || (loc ? loc.updatedAt : null),
-                lastSyncAt: p.lastSyncAt || (loc ? loc.lastSyncAt : null)
-              };
-            });
-            const freshMerged = merged.filter(isValidProduct);
-            _productsCache = freshMerged;
-            _productsCacheTime = Date.now();
-            results.updated.push('products:' + freshMerged.length);
-          } else if (snapProducts.length > 0) {
-            const freshSnap = snapProducts.filter(isValidProduct);
-            _productsCache = freshSnap;
-            _productsCacheTime = Date.now();
-            results.updated.push('products:' + freshSnap.length);
-          }
-        } catch (pErr) {
-          console.warn('⚠️ Supabase products refresh timed out / failed:', pErr.message);
+          _inflightFetch[key] = p;
+          return p;
+        };
+
+        const [stRes, prodRes, custRes, suppRes, invRes, rcpRes, warRes] = await Promise.allSettled([
+          fetchSettingsGroupFromSupabase(),
+          runSync('products', fetchProductsFromSupabase),
+          runSync('customers', fetchCustomersFromSupabase),
+          runSync('suppliers', fetchSuppliersFromSupabase),
+          runSync('invoices', fetchInvoicesFromSupabase),
+          runSync('receipts', fetchReceiptsFromSupabase),
+          runSync('warranties', fetchWarrantiesFromSupabase)
+        ]);
+
+        if (stRes.status === 'fulfilled' && Array.isArray(stRes.value?.updatedKeys)) {
+          results.updated.push(...stRes.value.updatedKeys);
         }
-
-        // ج) تحديث الإعدادات العامة والطلبات الإلكترونية
-        try {
-          const stRes = await withTimeout(supabase.from('settings').select('data').eq('id', 'general').maybeSingle(), 5000);
-          if (stRes && stRes.data && stRes.data.data && typeof stRes.data.data === 'object') {
-            _settingsCache = { ...stRes.data.data };
-            _settingsCacheTime = Date.now();
-            results.updated.push('settings');
-          }
-        } catch (e) {}
-
-        try {
-          const ordRes = await withTimeout(supabase.from('settings').select('data').eq('id', 'orders').maybeSingle(), 5000);
-          if (ordRes && ordRes.data && Array.isArray(ordRes.data.data)) {
-            _ordersCache = mergeOrdersList(_ordersCache || [], ordRes.data.data);
-            _ordersCacheTime = Date.now();
-            results.updated.push('orders:' + _ordersCache.length);
-          }
-        } catch (e) {
-          console.warn('⚠️ خطأ في سحب الطلبات من Supabase:', e.message);
+        if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value)) {
+          results.updated.push('products:' + prodRes.value.length);
         }
-
-        // د) تحديث الزبائن من Supabase
-        try {
-          const cRes = await withTimeout(supabase.from('settings').select('data').eq('id', 'customers').maybeSingle(), 6000);
-          if (cRes && cRes.data && Array.isArray(cRes.data.data)) {
-            _customersCache = cRes.data.data;
-            _customersCacheTime = Date.now();
-            results.updated.push('customers:' + _customersCache.length);
-          }
-        } catch (e) {
-          console.warn('⚠️ خطأ في تحديث أرصدة الزبائن من Supabase:', e.message);
+        if (custRes.status === 'fulfilled' && Array.isArray(custRes.value)) {
+          results.updated.push('customers:' + custRes.value.length);
         }
-
-        // هـ) تحديث الموردين من Supabase
-        try {
-          const sRes = await withTimeout(supabase.from('settings').select('data').eq('id', 'suppliers').maybeSingle(), 6000);
-          if (sRes && sRes.data && Array.isArray(sRes.data.data)) {
-            const EXCLUDED_SUPPLIER_CODES = ['S00000003'];
-            _suppliersCache = sRes.data.data.filter(s => {
-              const code = String(s.shamelCode || '').toUpperCase();
-              const name = String(s.name || '');
-              return !EXCLUDED_SUPPLIER_CODES.includes(code) && !name.includes('بضاعة قديمة');
-            });
-            _suppliersCacheTime = Date.now();
-            results.updated.push('suppliers:' + _suppliersCache.length);
-          }
-        } catch (e) {
-          console.warn('⚠️ خطأ في تحديث أرصدة الموردين من Supabase:', e.message);
+        if (suppRes.status === 'fulfilled' && Array.isArray(suppRes.value)) {
+          results.updated.push('suppliers:' + suppRes.value.length);
         }
-
-        // و) تحديث الفواتير والسندات والكفالات
-        try {
-          const [invRes, rcpRes, warRes] = await Promise.all([
-            withTimeout(supabase.from('settings').select('data').eq('id', 'invoices').maybeSingle(), 6000),
-            withTimeout(supabase.from('settings').select('data').eq('id', 'receipts').maybeSingle(), 6000),
-            withTimeout(supabase.from('warranties').select('*').order('warrantyNumber', { ascending: false }), 6000)
-          ]);
-          if (invRes?.data && Array.isArray(invRes.data.data)) {
-            _invoicesCache = invRes.data.data;
-            _invoicesCacheTime = Date.now();
-            results.updated.push('invoices:' + _invoicesCache.length);
-          }
-          if (rcpRes?.data && Array.isArray(rcpRes.data.data)) {
-            _receiptsCache = rcpRes.data.data;
-            _receiptsCacheTime = Date.now();
-            results.updated.push('receipts:' + _receiptsCache.length);
-          }
-          if (warRes?.data && Array.isArray(warRes.data)) {
-            _warrantiesCache = warRes.data;
-            _warrantiesCacheTime = Date.now();
-            results.updated.push('warranties:' + _warrantiesCache.length);
-          }
-        } catch (e) {
-          console.warn('⚠️ خطأ في تحديث الفواتير والسندات من Supabase:', e.message);
+        if (invRes.status === 'fulfilled' && Array.isArray(invRes.value)) {
+          results.updated.push('invoices:' + invRes.value.length);
         }
-
-      } catch (err) {
-        console.warn('⚠️ خطأ في التحديث الدوري من السحابة:', err.message);
+        if (rcpRes.status === 'fulfilled' && Array.isArray(rcpRes.value)) {
+          results.updated.push('receipts:' + rcpRes.value.length);
+        }
+        if (warRes.status === 'fulfilled' && Array.isArray(warRes.value)) {
+          results.updated.push('warranties:' + warRes.value.length);
+        }
       }
-    }
 
-    results.success = true;
-    if (results.updated.length > 0) {
-      console.log('✅ تحديث دوري ناجح: ' + results.updated.join(', '));
-    }
-    return results;
+      results.success = true;
+      results.durationMs = Date.now() - startedAt;
+      if (results.updated.length > 0) {
+        console.log(`✅ تحديث متوازٍ ناجح (${results.durationMs}ms): ` + results.updated.join(', '));
+      }
+      return results;
+    })().finally(() => {
+      _refreshCloudPromise = null;
+    });
+
+    return _refreshCloudPromise;
   },
+
+  // دوال مساعدة مكشوفة للتقليص والربط مع الخادم
+  slimProductForList,
+  slimCustomerForList,
+  slimInvoiceForList,
+  slimReceiptForList,
+  upsertRowsSafe,
+  mapCustomerRow,
+  mapSupplierRow,
+  mapInvoiceRow,
+  mapReceiptRow
 
 };
 

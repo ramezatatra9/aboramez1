@@ -3132,6 +3132,21 @@ function openEditProductModal(id) {
 
   calcProductModalProfit();
   document.getElementById('productModal').classList.add('active');
+
+  if (prod._descTruncated) {
+    fetch('/api/products/' + encodeURIComponent(prod.id))
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.success && data.product) {
+          prod.description = data.product.description || '';
+          delete prod._descTruncated;
+          if (document.getElementById('editProductId').value === prod.id) {
+            document.getElementById('prodDescription').value = prod.description;
+          }
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 function closeProductModal() {
@@ -10604,6 +10619,20 @@ function openProductDetailSheet(productId) {
       descEl.textContent = 'لا توجد ملاحظات أو مواصفات إضافية مسجلة لهذا الصنف.';
       descEl.style.fontStyle = 'italic';
       descEl.style.color = '#94a3b8';
+    }
+    if (prod._descTruncated) {
+      fetch('/api/products/' + encodeURIComponent(prod.id))
+        .then(r => r.json())
+        .then(data => {
+          if (data && data.success && data.product) {
+            prod.description = data.product.description || '';
+            delete prod._descTruncated;
+            if (_pdsCurrentProductId === String(prod.id) && descEl) {
+              descEl.textContent = prod.description.trim() || 'لا توجد ملاحظات أو مواصفات إضافية مسجلة لهذا الصنف.';
+            }
+          }
+        })
+        .catch(() => {});
     }
   }
 
