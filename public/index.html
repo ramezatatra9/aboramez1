@@ -14,9 +14,15 @@
   <meta property="og:title" content="شركة ابو رامز للأجهزة الكهربائية">
   <meta property="og:description" content="لوحة التحكم والإدارة الرسمية المعتمدة">
   
-  <!-- Safe Boot Setup & PIN Lock Fallback -->
+  <!-- Safe Boot Setup, Theme Init & PIN Lock Fallback -->
   <script>
     (function() {
+      try {
+        var savedTheme = localStorage.getItem('aboramez_admin_theme');
+        if (savedTheme === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
       // Inline fallback: if pin-barcode.js fails to load or crashes, these still work
       window.__pinFallbackReady = false;
       window.pinKeyPress = window.pinKeyPress || function(digit) {
@@ -71,7 +77,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=11.0.7">
+  <link rel="stylesheet" href="/css/style.css?v=12.0.0">
+  <link rel="stylesheet" href="/css/admin-modern.css?v=12.0.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -89,6 +96,8 @@
 <style id="publicViewModeStyles">
   /* وضع المعاينة العامة النظيفة للزبائن والروابط المشتركة */
   body.public-view-mode .app-header,
+  body.public-view-mode .app-sidebar,
+  body.public-view-mode .sidebar-backdrop,
   body.public-view-mode .mobile-bottom-nav,
   body.public-view-mode #floatingCartBar,
   body.public-view-mode #inventoryFloatingBar,
@@ -277,134 +286,176 @@
   </header>
 
 
-  <!-- Top App Header -->
-  <header class="app-header">
-    <div class="app-container" style="padding-bottom: 0;">
-      <div class="header-top">
-        <div class="brand-section">
-          <div class="brand-icon" id="adminHeaderBrandIcon">💼</div>
-          <div>
-            <h1 class="brand-title" id="headerCompanyName">شركة ابو رامز للأجهزة الكهربائية</h1>
-            <p class="brand-subtitle">نظام المبيعات والمخزون وإصدار الفواتير وسندات القبض</p>
+  <!-- Modern Admin App Shell (Right RTL Sidebar + Topbar + Main Workspace) -->
+  <div class="admin-app-shell" id="adminAppShell">
+
+    <!-- Right-Side Collapsible Sidebar -->
+    <aside class="app-sidebar" id="adminSidebar" aria-label="القائمة الجانبية">
+      <div class="sidebar-brand-bar">
+        <div class="sidebar-brand-link">
+          <div class="brand-icon">💼</div>
+          <div class="sidebar-brand-text">
+            <span class="sidebar-brand-title">شركة أبو رامز</span>
+            <span class="sidebar-brand-sub">لوحة الإدارة والعمليات</span>
           </div>
         </div>
-
-        <div class="header-actions">
-          <!-- زر إدارة المتجر والطلبات المباشر الفوري في رأس الصفحة -->
-          <button type="button" class="header-store-btn" onclick="switchTab('store-manager')" title="إدارة المتجر الإلكتروني والطلبات الواردة" style="display: inline-flex; align-items: center; gap: 0.45rem; background: linear-gradient(135deg, #2563eb, #1d4ed8); border: none; border-radius: 8px; padding: 6px 14px; font-size: 0.82rem; font-weight: 800; color: #ffffff; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,0.35); transition: all 0.2s;">
-            <span>🛍️</span>
-            <span>إدارة المتجر</span>
-            <span class="badge" id="adminHeaderOrdersBadge" style="display:none; background:#ef4444; color:#ffffff; font-size:0.7rem; font-weight:900; padding:2px 6px; border-radius:10px; margin-right:2px;">0</span>
-          </button>
-
-          <!-- زر البحث الشامل الذكي (Ctrl + K) -->
-          <button type="button" class="header-search-btn" onclick="openGlobalSearchModal()" title="البحث الشامل في النظام (Ctrl + K)" style="display: inline-flex; align-items: center; gap: 0.5rem; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 6px 14px; font-size: 0.82rem; font-weight: 700; color: #1e293b; cursor: pointer; transition: all 0.2s;">
-            <span>🔍</span>
-            <span>بحث شامل...</span>
-            <kbd style="background: #e2e8f0; border: 1px solid #cbd5e1; border-radius: 4px; padding: 1px 6px; font-size: 0.72rem; color: #64748b; font-family: monospace;">Ctrl K</kbd>
-          </button>
-
-          <!-- زر المستخدم الحالي وقفل الشاشة الفوري -->
-          <button type="button" class="header-user-badge" id="headerUserLockBtn" onclick="lockAppScreen()" title="المستخدم الحالي - انقر للقفل وتبديل المستخدم">
-            <span class="h-user-role-icon" id="headerUserEmoji">👑</span>
-            <div class="h-user-info">
-              <span class="h-user-name" id="headerUserLabel">المدير العام</span>
-              <span class="h-user-sub" id="headerUserSub">صلاحيات كاملة</span>
-            </div>
-            <span class="h-user-lock-icon">🔒</span>
-          </button>
-
-          <button class="btn-pwa-header" id="headerPwaInstallBtn" style="display: none;" onclick="window.promptPwaInstall()">
-            <span>📲</span>
-            <span>تثبيت التطبيق</span>
-          </button>
-
-          <div class="header-info-badge">
-            <span>📅</span>
-            <span id="currentDateDisplay">جاري التحميل...</span>
-          </div>
-
-          <div class="header-info-badge" id="telegramHeaderBadge">
-            <span>✈️</span>
-            <span id="telegramStatusText">تيليجرام: جاري الفحص...</span>
-          </div>
-          <div class="header-info-badge" id="dbHeaderBadge" style="cursor: pointer;" title="حالة قاعدة البيانات">
-            <span id="dbBadgeIcon">🗄️</span>
-            <span id="dbStatusText">قاعدة البيانات: جاري الفحص...</span>
-          </div>
-        </div>
+        <button type="button" class="sidebar-collapse-btn" id="sidebarToggleBtn" onclick="toggleAdminSidebar()" title="طي / توسيع القائمة الجانبية" aria-label="طي أو توسيع القائمة الجانبية">
+          <span id="sidebarToggleIcon">⇄</span>
+        </button>
       </div>
 
-      <!-- Navigation Tabs -->
-      <nav class="nav-tabs" role="tablist">
-        <button class="nav-tab-btn active" data-tab="catalog" id="tabBtnCatalog">
-          <span>📦</span>
-          <span>كتالوج المنتجات</span>
-        </button>
+      <div class="sidebar-scroll-area">
+        <nav class="nav-tabs sidebar-nav" role="tablist">
+          <div class="sidebar-group-label">المبيعات والمتجر</div>
 
-        <button class="nav-tab-btn" data-tab="store-manager" id="tabBtnStoreManager" style="background: rgba(37, 99, 235, 0.12); border: 1.5px solid rgba(59, 130, 246, 0.4); color: #3b82f6; font-weight: 800;">
-          <span>🛍️</span>
-          <span>إدارة المتجر والطلبات</span>
-          <span class="badge" id="adminPendingOrdersBadge" style="display:none; background:#ef4444; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px; margin-right:4px;">0</span>
-        </button>
+          <button class="nav-tab-btn active" data-tab="catalog" id="tabBtnCatalog" title="كتالوج المنتجات">
+            <span>📦</span>
+            <span>كتالوج المنتجات</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="create-invoice" id="tabBtnCreateInvoice">
-          <span>🧾</span>
-          <span>فاتورة جديدة</span>
-          <span class="badge badge-primary" id="cartCountBadge" style="display:none;">0</span>
-        </button>
+          <button class="nav-tab-btn nav-tab-store" data-tab="store-manager" id="tabBtnStoreManager" title="إدارة المتجر والطلبات">
+            <span>🛍️</span>
+            <span>إدارة المتجر والطلبات</span>
+            <span class="badge" id="adminPendingOrdersBadge" style="display:none; background:#ef4444; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px;">0</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="receipts" id="tabBtnReceipts">
-          <span>💰</span>
-          <span>سند قبض</span>
-        </button>
+          <button class="nav-tab-btn" data-tab="create-invoice" id="tabBtnCreateInvoice" title="فاتورة جديدة">
+            <span>🧾</span>
+            <span>فاتورة جديدة</span>
+            <span class="badge badge-primary" id="cartCountBadge" style="display:none;">0</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="customers" id="tabBtnCustomers">
-          <span>👥</span>
-          <span>ديون وأرصدة الزبائن</span>
-          <span class="badge badge-warning" id="customerDebtsBadgeNav" style="display:none;">0</span>
-        </button>
+          <button class="nav-tab-btn" data-tab="receipts" id="tabBtnReceipts" title="سند قبض">
+            <span>💰</span>
+            <span>سند قبض</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="inventory" id="tabBtnInventory">
-          <span>📋</span>
-          <span>الجرد والمخزون</span>
-          <span class="badge badge-warning" id="inventoryModifiedBadge" style="display:none;">0</span>
-        </button>
+          <div class="sidebar-group-label">المخزون والعملاء</div>
 
-        <button class="nav-tab-btn" data-tab="brands-audit" id="tabBtnBrandsAudit">
-          <span>🏷️</span>
-          <span>مراجعة وتصنيف الماركات</span>
-          <span class="badge badge-warning" id="brandsAuditBadge" style="display:none;">0</span>
-        </button>
+          <button class="nav-tab-btn" data-tab="customers" id="tabBtnCustomers" title="ديون وأرصدة الزبائن">
+            <span>👥</span>
+            <span>ديون وأرصدة الزبائن</span>
+            <span class="badge badge-warning" id="customerDebtsBadgeNav" style="display:none;">0</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="invoices-list" id="tabBtnInvoicesList">
-          <span>📑</span>
-          <span>سجل الفواتير</span>
-        </button>
+          <button class="nav-tab-btn" data-tab="inventory" id="tabBtnInventory" title="الجرد والمخزون">
+            <span>📋</span>
+            <span>الجرد والمخزون</span>
+            <span class="badge badge-warning" id="inventoryModifiedBadge" style="display:none;">0</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="warranties" id="tabBtnWarranties">
-          <span>🛡️</span>
-          <span>الكفالات</span>
-          <span class="badge badge-warning" id="activeWarrantiesBadge" style="display:none;">0</span>
-        </button>
+          <button class="nav-tab-btn" data-tab="invoices-list" id="tabBtnInvoicesList" title="سجل الفواتير">
+            <span>📑</span>
+            <span>سجل الفواتير</span>
+          </button>
 
-        <button class="nav-tab-btn" data-tab="dashboard" id="tabBtnDashboard">
-          <span>📊</span>
-          <span>الإحصائيات والأرباح</span>
-        </button>
+          <button class="nav-tab-btn" data-tab="warranties" id="tabBtnWarranties" title="الكفالات">
+            <span>🛡️</span>
+            <span>الكفالات</span>
+            <span class="badge badge-warning" id="activeWarrantiesBadge" style="display:none;">0</span>
+          </button>
 
-        
-        
-        
-        <button class="nav-tab-btn" data-tab="settings" id="tabBtnSettings">
-          <span>⚙️</span>
-          <span>الإعدادات</span>
-        </button>
-      </nav>
-    </div>
-  </header>
+          <button class="nav-tab-btn" data-tab="brands-audit" id="tabBtnBrandsAudit" title="مراجعة وتصنيف الماركات">
+            <span>🏷️</span>
+            <span>مراجعة وتصنيف الماركات</span>
+            <span class="badge badge-warning" id="brandsAuditBadge" style="display:none;">0</span>
+          </button>
 
-  <main class="app-container">
+          <div class="sidebar-group-label">التقارير والإعدادات</div>
+
+          <button class="nav-tab-btn" data-tab="dashboard" id="tabBtnDashboard" title="الإحصائيات والأرباح">
+            <span>📊</span>
+            <span>الإحصائيات والأرباح</span>
+          </button>
+
+          <button class="nav-tab-btn" data-tab="settings" id="tabBtnSettings" title="الإعدادات">
+            <span>⚙️</span>
+            <span>الإعدادات</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div style="font-size: 0.72rem; font-weight: 700; color: var(--adm-text-muted); display: flex; justify-content: space-between; align-items: center;">
+          <span>اختصار البحث الشامل</span>
+          <kbd style="background: var(--adm-bg-muted); border: 1px solid var(--adm-border-strong); border-radius: 5px; padding: 1px 6px; font-size: 0.68rem; color: var(--adm-text-secondary); font-family: monospace;">Ctrl + K</kbd>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="admin-main-area">
+
+      <!-- Top App Header (Slim Bar) -->
+      <header class="app-header">
+        <div class="app-container" style="padding-bottom: 0;">
+          <div class="header-top">
+            <div class="topbar-left-group">
+              <button type="button" class="mobile-sidebar-toggle-btn" onclick="openAdminSidebarMobile()" aria-label="فتح القائمة الجانبية" title="القائمة الجانبية">☰</button>
+              <div class="brand-section">
+                <div class="brand-icon" id="adminHeaderBrandIcon">💼</div>
+                <div>
+                  <h1 class="brand-title" id="headerCompanyName">شركة ابو رامز للأجهزة الكهربائية</h1>
+                  <p class="brand-subtitle">نظام المبيعات والمخزون وإصدار الفواتير وسندات القبض</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="header-actions">
+              <!-- زر إدارة المتجر والطلبات المباشر الفوري في رأس الصفحة -->
+              <button type="button" class="header-store-btn" onclick="switchTab('store-manager')" title="إدارة المتجر الإلكتروني والطلبات الواردة" style="display: inline-flex; align-items: center; gap: 0.45rem; background: linear-gradient(135deg, #2563eb, #1d4ed8); border: none; border-radius: 10px; padding: 6px 13px; font-size: 0.82rem; font-weight: 800; color: #ffffff; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,0.3); transition: all 0.2s;">
+                <span>🛍️</span>
+                <span>إدارة المتجر</span>
+                <span class="badge" id="adminHeaderOrdersBadge" style="display:none; background:#ef4444; color:#ffffff; font-size:0.7rem; font-weight:900; padding:2px 6px; border-radius:10px; margin-right:2px;">0</span>
+              </button>
+
+              <!-- زر البحث الشامل الذكي (Ctrl + K) -->
+              <button type="button" class="header-search-btn" onclick="openGlobalSearchModal()" title="البحث الشامل في النظام (Ctrl + K)" style="display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; transition: all 0.2s;">
+                <span>🔍</span>
+                <span>بحث شامل...</span>
+                <kbd style="border-radius: 4px; padding: 1px 6px; font-size: 0.72rem; font-family: monospace;">Ctrl K</kbd>
+              </button>
+
+              <!-- زر التبديل بين الوضع الفاتح والداكن -->
+              <button type="button" class="btn-theme-toggle" id="themeToggleBtn" onclick="toggleAdminTheme()" title="تبديل المظهر (فاتح / داكن)" aria-label="تبديل المظهر الفاتح والداكن">
+                <span id="themeToggleIcon">🌙</span>
+                <span class="theme-label-text" id="themeToggleText">داكن</span>
+              </button>
+
+              <!-- زر المستخدم الحالي وقفل الشاشة الفوري -->
+              <button type="button" class="header-user-badge" id="headerUserLockBtn" onclick="lockAppScreen()" title="المستخدم الحالي - انقر للقفل وتبديل المستخدم">
+                <span class="h-user-role-icon" id="headerUserEmoji">👑</span>
+                <div class="h-user-info">
+                  <span class="h-user-name" id="headerUserLabel">المدير العام</span>
+                  <span class="h-user-sub" id="headerUserSub">صلاحيات كاملة</span>
+                </div>
+                <span class="h-user-lock-icon">🔒</span>
+              </button>
+
+              <button class="btn-pwa-header" id="headerPwaInstallBtn" style="display: none;" onclick="window.promptPwaInstall()">
+                <span>📲</span>
+                <span>تثبيت التطبيق</span>
+              </button>
+
+              <div class="header-info-badge">
+                <span>📅</span>
+                <span id="currentDateDisplay">جاري التحميل...</span>
+              </div>
+
+              <div class="header-info-badge" id="telegramHeaderBadge">
+                <span>✈️</span>
+                <span id="telegramStatusText">تيليجرام: جاري الفحص...</span>
+              </div>
+              <div class="header-info-badge" id="dbHeaderBadge" style="cursor: pointer;" title="حالة قاعدة البيانات">
+                <span id="dbBadgeIcon">🗄️</span>
+                <span id="dbStatusText">قاعدة البيانات: جاري الفحص...</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="app-container">
 
     <!-- Telegram Quick Alert Banner (shown if not configured) -->
     <div id="telegramAlertBanner" class="telegram-status-banner warning" style="display: none;">
@@ -2994,7 +3045,10 @@
     </section>
 
 
-  </main>
+      </main>
+    </div> <!-- /.admin-main-area -->
+  </div> <!-- /.admin-app-shell -->
+  <div class="sidebar-backdrop" id="adminSidebarBackdrop" onclick="closeAdminSidebarMobile()"></div>
 
   <!-- ======================================================= -->
   <!-- MODAL: إضافة وتعديل منتج -->
@@ -4871,7 +4925,8 @@
   <script src="/js/pwa.js?v=11.0.8" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
-  <script src="/js/pin-barcode.js?v=11.0.8" defer></script>
+  <script src="/js/pin-barcode.js?v=12.0.0" defer></script>
+  <script src="/js/admin-ui.js?v=12.0.0" defer></script>
 
 
 
