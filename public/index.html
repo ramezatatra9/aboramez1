@@ -1100,23 +1100,31 @@
 
           <div class="receipts-kpi-row">
             <div class="receipt-kpi-item">
-              <div class="label">إجمالي المقبوضات</div>
+              <div class="label" id="receiptsTotalAmountLabel">إجمالي المقبوضات</div>
               <div class="val" id="receiptsTotalAmount">0 شيكل</div>
             </div>
             <div class="receipt-kpi-item">
-              <div class="label">عدد السندات</div>
+              <div class="label" id="receiptsTotalCountLabel">عدد السندات</div>
               <div class="val" id="receiptsTotalCount">0</div>
             </div>
           </div>
 
-          <div class="search-box" style="margin-bottom: 1rem;">
+          <div class="search-box" style="margin-bottom: 0.75rem;">
             <span>🔍</span>
             <div class="category-chips" style="margin-bottom: 0.75rem;">
-            <button class="chip active" onclick="filterVouchersByType('all', this)">كافة السندات</button>
-            <button class="chip" onclick="filterVouchersByType('receipt', this)">📥 سندات القبض (R)</button>
-            <button class="chip" onclick="filterVouchersByType('payment', this)">📤 سندات الصرف (P)</button>
+            <button class="chip active" data-vfilter="all" onclick="filterVouchersByType('all', this)">كافة السندات</button>
+            <button class="chip" data-vfilter="receipt" onclick="filterVouchersByType('receipt', this)">📥 سندات القبض (R)</button>
+            <button class="chip" data-vfilter="payment" onclick="filterVouchersByType('payment', this)">📤 سندات الصرف (P)</button>
           </div>
           <input type="text" id="receiptsSearchInput" placeholder="بحث باسم الزبون أو الموظف أو رقم السند..." oninput="handleReceiptsSearch(this.value)">
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; background: #f8fafc; padding: 0.45rem 0.75rem; border-radius: 8px; border: 1px solid #e2e8f0;">
+            <span style="font-size: 0.8rem; font-weight: 700; color: #475569;">📅 من:</span>
+            <input type="date" id="receiptsFilterFrom" style="padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.8rem;" onchange="renderReceiptsTable()" oninput="renderReceiptsTable()">
+            <span style="font-size: 0.8rem; font-weight: 700; color: #475569;">إلى:</span>
+            <input type="date" id="receiptsFilterTo" style="padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.8rem;" onchange="renderReceiptsTable()" oninput="renderReceiptsTable()">
+            <button type="button" class="btn btn-sm" onclick="clearReceiptsDateFilter()" style="padding: 2px 8px; background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.76rem; color: #64748b; cursor: pointer;">✕ مسح</button>
           </div>
 
           <div style="overflow-x: auto; max-height: 480px;">
@@ -1728,15 +1736,16 @@
 
           <!-- تصنيفات وأنواع الفواتير -->
           <div class="category-chips" style="flex-wrap: wrap; gap: 0.4rem;">
-            <button class="chip active" onclick="filterInvoicesByPayment('all', this)">جميع الفواتير</button>
-            <button class="chip" onclick="filterInvoicesByPayment('sales', this)">🧾 مبيعات (I)</button>
-            <button class="chip" onclick="filterInvoicesByPayment('purchase', this)">📦 مشتريات (H)</button>
-            <button class="chip" onclick="filterInvoicesByPayment('returns', this)">🔄 المردودات (S/M)</button>
-            <button class="chip" onclick="filterInvoicesByPayment('cash', this)">💵 كاش نقدي</button>
-            <button class="chip" onclick="filterInvoicesByPayment('check', this)">📝 شيكات</button>
-            <button class="chip" onclick="filterInvoicesByPayment('installments', this)">⏳ أقساط وذمم</button>
-            <button class="chip" onclick="filterInvoicesByPayment('shamel', this)">🔄 فواتير الشامل</button>
-            <button class="chip" onclick="filterInvoicesByPayment('local', this)">📄 فواتير النظام</button>
+            <button class="chip active" data-filter="all" onclick="filterInvoicesByPayment('all', this)">جميع الفواتير</button>
+            <button class="chip" data-filter="sales" onclick="filterInvoicesByPayment('sales', this)">🧾 مبيعات (I)</button>
+            <button class="chip" data-filter="sales_cash" onclick="filterInvoicesByPayment('sales_cash', this)">💵 مبيعات كاش فقط</button>
+            <button class="chip" data-filter="purchase" onclick="filterInvoicesByPayment('purchase', this)">📦 مشتريات (H)</button>
+            <button class="chip" data-filter="returns" onclick="filterInvoicesByPayment('returns', this)">🔄 المردودات (S/M)</button>
+            <button class="chip" data-filter="cash" onclick="filterInvoicesByPayment('cash', this)">💵 كاش نقدي (شامل)</button>
+            <button class="chip" data-filter="check" onclick="filterInvoicesByPayment('check', this)">📝 شيكات</button>
+            <button class="chip" data-filter="installments" onclick="filterInvoicesByPayment('installments', this)">⏳ أقساط وذمم</button>
+            <button class="chip" data-filter="shamel" onclick="filterInvoicesByPayment('shamel', this)">🔄 فواتير الشامل</button>
+            <button class="chip" data-filter="local" onclick="filterInvoicesByPayment('local', this)">📄 فواتير النظام</button>
           </div>
         </div>
 
@@ -1971,86 +1980,311 @@
       <!-- Financial Period Section Title -->
       <h3 style="font-size: 1.05rem; font-weight: 800; margin: 1.5rem 0 0.85rem 0; color: #1e293b; display: flex; align-items: center; gap: 0.5rem;">
         <span>📊</span>
-        <span>مؤشرات المبيعات والأرباح (بحسب الفترة المحددة أعلاه)</span>
+        <span>مؤشرات المبيعات والأرباح والتحصيل (بحسب الفترة المحددة أعلاه)</span>
       </h3>
 
-      <!-- Top KPIs for Selected Period -->
+      <!-- Top KPIs for Selected Period (Row 1: المبيعات الكلية + الأرباح + فواتير الدفع الكاش لوحدها + السندات المقبوضة) -->
       <div class="stats-grid">
-        <div class="stat-card">
+        <div class="stat-card stat-card-interactive" onclick="navigateFromDashboard('invoices', 'sales')">
           <div class="stat-icon blue">💰</div>
-          <div class="stat-info">
+          <div class="stat-info" style="flex: 1;">
             <div class="stat-label">إجمالي المبيعات بالفترة</div>
             <div class="stat-value" id="kpiTotalSales">0 شيكل</div>
+            <div class="stat-sub" id="kpiTotalSalesCountSub">0 فاتورة مبيعات</div>
+            <span class="stat-nav-link">عرض فواتير المبيعات ←</span>
           </div>
         </div>
 
-        <div class="stat-card">
+        <div class="stat-card col-profit">
           <div class="stat-icon green">📈</div>
-          <div class="stat-info">
+          <div class="stat-info" style="flex: 1;">
             <div class="stat-label">صافي الأرباح المحققة</div>
             <div class="stat-value" id="kpiTotalProfit">0 شيكل</div>
+            <div class="stat-sub" id="kpiProfitMarginSub">هامش الربح: 0%</div>
           </div>
         </div>
 
-        <div class="stat-card">
-          <div class="stat-icon purple">🧾</div>
-          <div class="stat-info">
-            <div class="stat-label">عدد الفواتير الصادرة</div>
-            <div class="stat-value" id="kpiTotalInvoices">0</div>
+        <div class="stat-card stat-card-interactive stat-card-cash" onclick="navigateFromDashboard('invoices', 'sales_cash')">
+          <div class="stat-icon green">💵</div>
+          <div class="stat-info" style="flex: 1;">
+            <div class="stat-label">مجموع فواتير الدفع الكاش لوحدها</div>
+            <div class="stat-value text-green" id="kpiCashOnlyTotal">0 شيكل</div>
+            <div class="stat-sub" id="kpiCashOnlyCountSub">0 فاتورة كاش نقدي</div>
+            <span class="stat-nav-link">عرض فواتير الكاش فقط ←</span>
           </div>
         </div>
 
-        <div class="stat-card">
+        <div class="stat-card stat-card-interactive stat-card-receipts" onclick="navigateFromDashboard('receipts', 'receipt')">
+          <div class="stat-icon purple">📥</div>
+          <div class="stat-info" style="flex: 1;">
+            <div class="stat-label">مبلغ السندات المقبوضة</div>
+            <div class="stat-value text-purple" id="kpiReceivedVouchersTotal">0 شيكل</div>
+            <div class="stat-sub" id="kpiReceivedVouchersCountSub">0 سند قبض</div>
+            <span class="stat-nav-link">التوجه إلى السندات المقبوضة ←</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Secondary KPIs (Row 2: مبيعات الأقساط + المتبقي + المشتريات + عدد الفواتير) -->
+      <div class="stats-grid" style="margin-top: -0.5rem;">
+        <div class="stat-card stat-card-interactive" onclick="navigateFromDashboard('invoices', 'installments')">
           <div class="stat-icon amber">⏳</div>
-          <div class="stat-info">
+          <div class="stat-info" style="flex: 1;">
+            <div class="stat-label">مبيعات الأقساط والذمم</div>
+            <div class="stat-value" id="kpiInstallmentsSalesTotal">0 شيكل</div>
+            <div class="stat-sub" id="kpiInstallmentsCountSub">0 فاتورة أقساط</div>
+            <span class="stat-nav-link">عرض فواتير الأقساط ←</span>
+          </div>
+        </div>
+
+        <div class="stat-card stat-card-interactive" onclick="navigateFromDashboard('invoices', 'installments')">
+          <div class="stat-icon amber">⌛</div>
+          <div class="stat-info" style="flex: 1;">
             <div class="stat-label">أقساط متبقية للتحصيل</div>
             <div class="stat-value" id="kpiInstallmentsRemaining">0 شيكل</div>
+            <div class="stat-sub" id="kpiInstallmentsDownSub">دفوعات أولى: 0 شيكل</div>
+          </div>
+        </div>
+
+        <div class="stat-card stat-card-interactive" onclick="navigateFromDashboard('invoices', 'purchase')">
+          <div class="stat-icon blue">📦</div>
+          <div class="stat-info" style="flex: 1;">
+            <div class="stat-label">إجمالي المشتريات والتوريد</div>
+            <div class="stat-value" id="kpiTotalPurchases">0 شيكل</div>
+            <div class="stat-sub" id="kpiTotalPurchasesSub">0 فاتورة شراء • 0 مورد</div>
+            <span class="stat-nav-link">عرض فواتير المشتريات ←</span>
+          </div>
+        </div>
+
+        <div class="stat-card stat-card-interactive" onclick="navigateFromDashboard('invoices', 'sales')">
+          <div class="stat-icon purple">🧾</div>
+          <div class="stat-info" style="flex: 1;">
+            <div class="stat-label">عدد فواتير المبيعات الصادرة</div>
+            <div class="stat-value" id="kpiTotalInvoices">0</div>
+            <div class="stat-sub" id="kpiAllInvoicesSub">شامل المشتريات والكل: 0</div>
+            <span class="stat-nav-link">فتح سجل الفواتير ←</span>
           </div>
         </div>
       </div>
 
       <!-- Financial Distribution Details -->
       <div class="grid-2">
+        <!-- بطاقة تفصيل المبيعات النقدية والأقساط -->
         <div class="card">
-          <div class="card-header">
-            <h3 class="card-title"><span>💵</span> تفصيل الدفع والمبيعات</h3>
+          <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <h3 class="card-title" style="margin: 0;"><span>💵</span> إحصائيات المبيعات النقدية والأقساط</h3>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="navigateFromDashboard('invoices', 'sales')">
+              <span>🧾</span>
+              <span>كل فواتير المبيعات</span>
+            </button>
           </div>
-          <div class="summary-row">
-            <span>مبيعات الكاش النقدية:</span>
-            <strong id="dashCashSales">0 شيكل</strong>
+
+          <!-- صندوق فواتير الدفع الكاش لوحدها -->
+          <div class="dash-breakdown-box cash-box">
+            <div class="dash-box-top">
+              <div>
+                <div class="dash-box-title">💵 فواتير الدفع الكاش لوحدها (المبيعات النقدية)</div>
+                <div class="dash-box-meta" id="dashCashMetaSub">0 فاتورة كاش • 0% من إجمالي المبيعات</div>
+              </div>
+              <button type="button" class="btn btn-xs btn-success" onclick="navigateFromDashboard('invoices', 'sales_cash')">
+                <span>عرض فواتير الكاش</span>
+                <span>←</span>
+              </button>
+            </div>
+            <div class="dash-box-metrics">
+              <div>
+                <span class="metric-lbl">مجموع الكاش لوحده:</span>
+                <strong class="metric-val text-green" id="dashCashSales">0 شيكل</strong>
+              </div>
+              <div class="col-profit">
+                <span class="metric-lbl">ربح مبيعات الكاش:</span>
+                <strong class="metric-val" id="dashCashProfit">0 شيكل</strong>
+              </div>
+            </div>
           </div>
-          <div class="summary-row">
-            <span>إجمالي فواتير الأقساط:</span>
-            <strong id="dashInstallmentsTotal">0 شيكل</strong>
+
+          <!-- صندوق مبيعات الأقساط -->
+          <div class="dash-breakdown-box inst-box">
+            <div class="dash-box-top">
+              <div>
+                <div class="dash-box-title">⏳ مبيعات الأقساط والذمم</div>
+                <div class="dash-box-meta" id="dashInstallmentsMetaSub">0 فاتورة أقساط • 0% من إجمالي المبيعات</div>
+              </div>
+              <button type="button" class="btn btn-xs btn-warning" onclick="navigateFromDashboard('invoices', 'installments')">
+                <span>عرض فواتير الأقساط</span>
+                <span>←</span>
+              </button>
+            </div>
+            <div class="dash-box-metrics">
+              <div>
+                <span class="metric-lbl">إجمالي فواتير الأقساط:</span>
+                <strong class="metric-val" id="dashInstallmentsTotal">0 شيكل</strong>
+              </div>
+              <div>
+                <span class="metric-lbl">الدفوعات الأولى المحصلة:</span>
+                <strong class="metric-val text-blue" id="dashInstallmentsDown">0 شيكل</strong>
+              </div>
+              <div>
+                <span class="metric-lbl">المتبقي للتحصيل:</span>
+                <strong class="metric-val" style="color: #b45309;" id="dashInstallmentsRemainingBox">0 شيكل</strong>
+              </div>
+              <div class="col-profit">
+                <span class="metric-lbl">ربح مبيعات الأقساط:</span>
+                <strong class="metric-val" id="dashInstallmentsProfit">0 شيكل</strong>
+              </div>
+            </div>
           </div>
-          <div class="summary-row">
-            <span>الدفوعات الأولى المحصلة من الأقساط:</span>
-            <strong id="dashInstallmentsDown">0 شيكل</strong>
+
+          <div class="summary-row" id="dashCheckSalesRow" style="display: none;">
+            <span>📝 مبيعات الشيكات والمختلطة (<span id="dashCheckInvoicesCount">0</span> فاتورة):</span>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <strong id="dashCheckSalesTotal">0 شيكل</strong>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="navigateFromDashboard('invoices', 'check')">عرض ←</button>
+            </div>
           </div>
-          <div class="summary-row highlight">
+
+          <div class="summary-row" id="dashSalesReturnsRow" style="display: none;">
+            <span>🔄 مردودات المبيعات (<span id="dashSalesReturnsCount">0</span> فاتورة):</span>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <strong style="color: #dc2626;" id="dashSalesReturnsTotal">0 شيكل</strong>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="navigateFromDashboard('invoices', 'returns')">عرض ←</button>
+            </div>
+          </div>
+
+          <div class="summary-row highlight col-profit">
             <span>نسبة هامش الربح الإجمالي:</span>
             <strong id="dashProfitMargin">0%</strong>
           </div>
         </div>
 
+        <!-- بطاقة السندات المقبوضة + حالة المنتجات والتكلفة -->
         <div class="card">
-          <div class="card-header">
-            <h3 class="card-title"><span>📦</span> حالة المنتجات والكتالوج</h3>
+          <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <h3 class="card-title" style="margin: 0;"><span>📥</span> السندات المقبوضة وحركة الصندوق</h3>
+            <button type="button" class="btn btn-sm btn-primary" onclick="navigateFromDashboard('receipts', 'receipt')">
+              <span>📋</span>
+              <span>فتح السندات المقبوضة</span>
+            </button>
           </div>
+
+          <!-- صندوق السندات المقبوضة -->
+          <div class="dash-breakdown-box receipts-box">
+            <div class="dash-box-top">
+              <div>
+                <div class="dash-box-title">📥 إجمالي السندات المقبوضة (سندات القبض)</div>
+                <div class="dash-box-meta" id="dashReceivedVouchersCountSub">0 سند قبض في الفترة المحددة</div>
+              </div>
+              <button type="button" class="btn btn-xs btn-primary" onclick="navigateFromDashboard('receipts', 'receipt')">
+                <span>التوجه لرؤيتها</span>
+                <span>←</span>
+              </button>
+            </div>
+            <div class="dash-box-metrics">
+              <div>
+                <span class="metric-lbl">مبلغ السندات المقبوضة:</span>
+                <strong class="metric-val text-purple" id="dashReceivedVouchersTotal">0 شيكل</strong>
+              </div>
+              <div>
+                <span class="metric-lbl">تفصيل طرق القبض:</span>
+                <strong class="metric-val" style="font-size: 0.85rem; color: #334155;" id="dashReceivedMethodsBreakdown">كاش: 0 • شيكات: 0</strong>
+              </div>
+            </div>
+          </div>
+
           <div class="summary-row">
-            <span>عدد الأصناف المتوفرة بالكتالوج:</span>
+            <span>📤 سندات الصرف المدفوعة (<span id="dashPaymentVouchersCount">0</span> سند):</span>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <strong style="color: #dc2626;" id="dashPaymentVouchersTotal">0 شيكل</strong>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="navigateFromDashboard('receipts', 'payment')">عرض ←</button>
+            </div>
+          </div>
+
+          <div class="summary-row highlight">
+            <span>صافي حركة السندات (المقبوض − المصروف):</span>
+            <strong id="dashNetVouchersFlow">0 شيكل</strong>
+          </div>
+
+          <div class="summary-row" style="margin-top: 0.5rem;">
+            <span>📦 عدد الأصناف المتوفرة بالكتالوج:</span>
             <strong id="dashProductsCount">0 منتجات</strong>
           </div>
-          <div class="summary-row">
-            <span>إجمالي تكلفة المبيعات (رأس المال):</span>
+          <div class="summary-row col-profit">
+            <span>إجمالي تكلفة المبيعات (رأس المال المباع):</span>
             <strong id="dashTotalCost">0 شيكل</strong>
           </div>
-          <div style="margin-top: 1.5rem; text-align: center;">
+
+          <div style="margin-top: 1.15rem; display: flex; gap: 0.6rem; justify-content: center; flex-wrap: wrap;">
             <button class="btn btn-primary" onclick="switchTab('create-invoice')">
               <span>🧾</span>
               <span>إصدار فاتورة بيع جديدة الآن</span>
             </button>
+            <button class="btn btn-secondary" onclick="navigateFromDashboard('receipts', 'receipt')">
+              <span>📥</span>
+              <span>عرض كافة السندات المقبوضة</span>
+            </button>
           </div>
+        </div>
+      </div>
+
+      <!-- المشتريات من كل مورد واضحة مع إمكانية التوجه إليها -->
+      <div class="card" style="margin-top: 1.5rem;">
+        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+          <div>
+            <h3 class="card-title" style="margin: 0;"><span>🏢</span> المشتريات من كل مورد (توريد البضائع بالفترة)</h3>
+            <p style="margin: 0.2rem 0 0 0; font-size: 0.82rem; color: var(--text-muted);">تفصيل إجمالي المشتريات وعدد الفواتير لكل مورد مع إمكانية التوجه مباشرة لفواتيره أو كشف حسابه</p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+            <span class="badge badge-primary" id="dashSuppliersSummaryBadge">0 مورد</span>
+            <button type="button" class="btn btn-sm btn-primary" onclick="navigateFromDashboard('invoices', 'purchase')">
+              <span>📦</span>
+              <span>عرض كل فواتير المشتريات</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="navigateFromDashboard('customers', 'suppliers_only')">
+              <span>🏢</span>
+              <span>دليل الموردين</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="dash-suppliers-summary-strip">
+          <div class="supp-strip-item">
+            <span class="supp-strip-lbl">إجمالي المشتريات بالفترة:</span>
+            <strong class="supp-strip-val" id="dashSuppliersTotalPurchases">0 شيكل</strong>
+          </div>
+          <div class="supp-strip-item">
+            <span class="supp-strip-lbl">عدد فواتير المشتريات:</span>
+            <strong class="supp-strip-val" id="dashSuppliersTotalInvoices">0 فاتورة</strong>
+          </div>
+          <div class="supp-strip-item">
+            <span class="supp-strip-lbl">عدد الموردين النشطين:</span>
+            <strong class="supp-strip-val" id="dashSuppliersCount">0 مورد</strong>
+          </div>
+          <div class="supp-strip-item" id="dashPurchaseReturnsWrap" style="display: none;">
+            <span class="supp-strip-lbl">مردودات المشتريات:</span>
+            <strong class="supp-strip-val" style="color: #dc2626;" id="dashPurchaseReturnsTotal">0 شيكل</strong>
+          </div>
+          <div style="margin-right: auto; min-width: 210px;">
+            <input type="text" id="dashSupplierSearchInput" class="form-control form-control-sm" placeholder="🔍 ابحث باسم المورد أو الكود..." oninput="renderDashboardSuppliersTable()">
+          </div>
+        </div>
+
+        <div style="overflow-x: auto; max-height: 440px;">
+          <table class="items-table" id="dashSuppliersTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>المورد</th>
+                <th>عدد الفواتير</th>
+                <th>إجمالي المشتريات</th>
+                <th>النسبة</th>
+                <th>آخر فاتورة توريد</th>
+                <th>إجراءات التوجه</th>
+              </tr>
+            </thead>
+            <tbody id="dashSuppliersTableBody">
+              <tr><td colspan="7" style="text-align: center; padding: 1.5rem; color: #64748b;">جاري تحميل بيانات المشتريات حسب المورد...</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>

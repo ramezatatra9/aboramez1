@@ -1111,7 +1111,8 @@ const state = {
   // فلترة المدة الزمنية للإحصائيات
   dashboardPeriod: 'all',
   dashboardStartDate: '',
-  dashboardEndDate: ''
+  dashboardEndDate: '',
+  lastDashboardStats: null
 };
 
 // -------------------------------------------------------------
@@ -4506,11 +4507,28 @@ async function loadInvoices() {
   }
 }
 
+function isSalesInvoiceRecord(inv) {
+  if (!inv) return false;
+  if (inv.isQuotation || inv.invoiceType === 'quotation') return false;
+  if (inv.invoiceType === 'purchase' || inv.typeCode === 'H') return false;
+  if (inv.invoiceType === 'sales_return' || inv.typeCode === 'S') return false;
+  if (inv.invoiceType === 'purchase_return' || inv.typeCode === 'M') return false;
+  return true;
+}
+
 function filterInvoicesByPayment(method, btn) {
   state.invoicesFilter = method;
+  state.invoicesCurrentPage = 1;
   if (btn && btn.parentElement) {
     btn.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
+  } else {
+    const chipsWrap = document.querySelector('#tab-invoices-list .category-chips');
+    if (chipsWrap) {
+      chipsWrap.querySelectorAll('.chip').forEach(c => {
+        c.classList.toggle('active', c.dataset.filter === method);
+      });
+    }
   }
   renderInvoicesTable();
 }
@@ -4550,15 +4568,21 @@ function renderInvoicesTable() {
   if (state.invoicesFilter && state.invoicesFilter !== 'all') {
     const f = state.invoicesFilter;
     if (f === 'sales') {
-      filtered = filtered.filter(i => (i.invoiceType === 'sales' || i.typeCode === 'I') && !i.isQuotation);
+      filtered = filtered.filter(i => isSalesInvoiceRecord(i));
+    } else if (f === 'sales_cash') {
+      filtered = filtered.filter(i =>
+        isSalesInvoiceRecord(i) &&
+        String(i.paymentMethod || 'cash').toLowerCase() === 'cash' &&
+        !(Number(i.checkAmount) > 0)
+      );
     } else if (f === 'purchase') {
       filtered = filtered.filter(i => i.invoiceType === 'purchase' || i.typeCode === 'H');
     } else if (f === 'returns') {
       filtered = filtered.filter(i => i.invoiceType === 'sales_return' || i.invoiceType === 'purchase_return' || i.typeCode === 'S' || i.typeCode === 'M');
     } else if (f === 'check') {
-      filtered = filtered.filter(i => i.paymentMethod === 'check' || (i.checkAmount > 0));
+      filtered = filtered.filter(i => !i.isQuotation && i.invoiceType !== 'quotation' && (i.paymentMethod === 'check' || i.paymentMethod === 'mixed' || (Number(i.checkAmount) > 0)));
     } else if (f === 'installments') {
-      filtered = filtered.filter(i => i.paymentMethod === 'installments' || i.paymentMethod === 'credit');
+      filtered = filtered.filter(i => isSalesInvoiceRecord(i) && (i.paymentMethod === 'installments' || i.paymentMethod === 'credit'));
     } else if (f === 'shamel') {
       filtered = filtered.filter(i => i.source === 'shamel_sync' || (i.shamelId || i.shamelNo));
     } else if (f === 'local') {
@@ -4592,6 +4616,8 @@ function renderInvoicesTable() {
       String(i.partyName || '').toLowerCase().includes(s) ||
       String(i.partyCode || '').toLowerCase().includes(s) ||
       String(i.supplierName || '').toLowerCase().includes(s) ||
+      String(i.supplierShamelCode || '').toLowerCase().includes(s) ||
+      String(i.customerSystemNumber || '').toLowerCase().includes(s) ||
       String(i.employeeName || '').toLowerCase().includes(s) ||
       String(i.customerPhone || '').includes(s) ||
       (i.items && i.items.some(it => String(it.productName || '').toLowerCase().includes(s) || String(it.code || '').toLowerCase().includes(s)))
@@ -5014,42 +5040,338 @@ async function loadDashboard() {
     const data = await res.json();
     if (data.success && data.stats) {
       const stats = data.stats;
+      state.lastDashboardStats = stats;
       const currency = state.settings.currency || 'شيكل';
+      const fmt = (val) => `${Math.round(Number(val) || 0).toLocaleString('en-US')} ${currency}`;
 
-      // مبيعات وأرباح الفترة الزمنية المحددة
-      document.getElementById('kpiTotalSales').textContent = `${(stats.totalSales || 0).toLocaleString('en-US')} ${currency}`;
-      document.getElementById('kpiTotalProfit').textContent = `+${(stats.totalProfit || 0).toLocaleString('en-US')} ${currency}`;
-      document.getElementById('kpiTotalInvoices').textContent = `${stats.totalInvoicesCount || 0} فاتورة`;
-      document.getElementById('kpiInstallmentsRemaining').textContent = `${(stats.installmentsRemaining || 0).toLocaleString('en-US')} ${currency}`;
+      // 1. مؤشرات المبيعات والأرباح والفواتير النقدية والسندات
+      const totalSalesEl = document.getElementById('kpiTotalSales');
+      if (totalSalesEl) totalSalesEl.textContent = fmt(stats.totalSales);
+      const totalSalesSub = document.getElementById('kpiTotalSalesCountSub');
+      if (totalSalesSub) totalSalesSub.textContent = `${stats.salesInvoicesCount || 0} فاتورة مبيعات`;
 
-      // رأس المال والمخزون الكلي في النظام (بناءً على الكمية × التكلفة)
+      const totalProfitEl = document.getElementById('kpiTotalProfit');
+      if (totalProfitEl) totalProfitEl.textContent = `${(stats.totalProfit || 0) >= 0 ? '+' : ''}${fmt(stats.totalProfit)}`;
+      const profitMarginSub = document.getElementById('kpiProfitMarginSub');
+      if (profitMarginSub) profitMarginSub.textContent = `هامش الربح: ${stats.profitMarginPercentage || 0}%`;
+
+      // مجموع فواتير الدفع الكاش لوحدها
+      const cashOnlyEl = document.getElementById('kpiCashOnlyTotal');
+      if (cashOnlyEl) cashOnlyEl.textContent = fmt(stats.cashSales);
+      const cashOnlySub = document.getElementById('kpiCashOnlyCountSub');
+      if (cashOnlySub) cashOnlySub.textContent = `${stats.cashInvoicesCount || 0} فاتورة كاش نقدي (${stats.cashSalesPercentage || 0}%)`;
+
+      // مبلغ السندات المقبوضة
+      const recVchEl = document.getElementById('kpiReceivedVouchersTotal');
+      if (recVchEl) recVchEl.textContent = fmt(stats.receivedVouchersTotal);
+      const recVchSub = document.getElementById('kpiReceivedVouchersCountSub');
+      if (recVchSub) recVchSub.textContent = `${stats.receivedVouchersCount || 0} سند قبض`;
+
+      // الصف الثاني: مبيعات الأقساط + المتبقي + المشتريات + عدد الفواتير
+      const instSalesEl = document.getElementById('kpiInstallmentsSalesTotal');
+      if (instSalesEl) instSalesEl.textContent = fmt(stats.installmentsTotal);
+      const instCountSub = document.getElementById('kpiInstallmentsCountSub');
+      if (instCountSub) instCountSub.textContent = `${stats.installmentsCount || 0} فاتورة أقساط (${stats.installmentsPercentage || 0}%)`;
+
+      const instRemEl = document.getElementById('kpiInstallmentsRemaining');
+      if (instRemEl) instRemEl.textContent = fmt(stats.installmentsRemaining);
+      const instDownSub = document.getElementById('kpiInstallmentsDownSub');
+      if (instDownSub) instDownSub.textContent = `دفوعات أولى: ${fmt(stats.installmentsDownPayments)}`;
+
+      const purchasesEl = document.getElementById('kpiTotalPurchases');
+      if (purchasesEl) purchasesEl.textContent = fmt(stats.totalPurchases);
+      const purchasesSub = document.getElementById('kpiTotalPurchasesSub');
+      if (purchasesSub) purchasesSub.textContent = `${stats.purchaseInvoicesCount || 0} فاتورة شراء • ${stats.activeSuppliersCount || 0} مورد`;
+
+      const totalInvEl = document.getElementById('kpiTotalInvoices');
+      if (totalInvEl) totalInvEl.textContent = `${stats.totalInvoicesCount || 0} فاتورة`;
+      const allInvSub = document.getElementById('kpiAllInvoicesSub');
+      if (allInvSub) allInvSub.textContent = `إجمالي السجل (بيع وشراء): ${stats.periodAllInvoicesCount || 0}`;
+
+      // 2. رأس المال والمخزون الكلي في النظام
       const capEl = document.getElementById('kpiTotalInventoryCapital');
-      if (capEl) capEl.textContent = `${(stats.totalInventoryCapital || 0).toLocaleString('en-US')} ${currency}`;
+      if (capEl) capEl.textContent = fmt(stats.totalInventoryCapital);
 
       const stockEl = document.getElementById('kpiTotalStockUnits');
       if (stockEl) stockEl.textContent = `${(stats.totalStockUnits || 0).toLocaleString('en-US')} قطعة`;
 
       const retailEl = document.getElementById('kpiTotalInventoryRetail');
-      if (retailEl) retailEl.textContent = `${(stats.totalInventoryRetail || 0).toLocaleString('en-US')} ${currency}`;
+      if (retailEl) retailEl.textContent = fmt(stats.totalInventoryRetail);
 
       const expProfitEl = document.getElementById('kpiExpectedInventoryProfit');
-      if (expProfitEl) expProfitEl.textContent = `+${(stats.expectedInventoryProfit || 0).toLocaleString('en-US')} ${currency}`;
+      if (expProfitEl) expProfitEl.textContent = `+${fmt(stats.expectedInventoryProfit)}`;
 
       const prodCountBadge = document.getElementById('kpiProductsTotalCountBadge');
       if (prodCountBadge) prodCountBadge.textContent = `${(stats.totalProductsCount || 0).toLocaleString('en-US')} صنف بالكتالوج`;
 
-      // التفاصيل المالية
-      document.getElementById('dashCashSales').textContent = `${(stats.cashSales || 0).toLocaleString('en-US')} ${currency}`;
-      document.getElementById('dashInstallmentsTotal').textContent = `${(stats.installmentsTotal || 0).toLocaleString('en-US')} ${currency}`;
-      document.getElementById('dashInstallmentsDown').textContent = `${(stats.installmentsDownPayments || 0).toLocaleString('en-US')} ${currency}`;
-      document.getElementById('dashProfitMargin').textContent = `${stats.profitMarginPercentage || 0}%`;
+      // 3. صندوق تفصيل المبيعات النقدية والأقساط
+      const dashCashEl = document.getElementById('dashCashSales');
+      if (dashCashEl) dashCashEl.textContent = fmt(stats.cashSales);
+      const dashCashProfitEl = document.getElementById('dashCashProfit');
+      if (dashCashProfitEl) dashCashProfitEl.textContent = `${(stats.cashSalesProfit || 0) >= 0 ? '+' : ''}${fmt(stats.cashSalesProfit)}`;
+      const dashCashMeta = document.getElementById('dashCashMetaSub');
+      if (dashCashMeta) dashCashMeta.textContent = `${stats.cashInvoicesCount || 0} فاتورة كاش لوحدها • ${stats.cashSalesPercentage || 0}% من المبيعات`;
 
-      document.getElementById('dashProductsCount').textContent = `${stats.totalProductsCount || 0} صنف`;
-      document.getElementById('dashTotalCost').textContent = `${(stats.totalCost || 0).toLocaleString('en-US')} ${currency}`;
+      const dashInstEl = document.getElementById('dashInstallmentsTotal');
+      if (dashInstEl) dashInstEl.textContent = fmt(stats.installmentsTotal);
+      const dashInstDownEl = document.getElementById('dashInstallmentsDown');
+      if (dashInstDownEl) dashInstDownEl.textContent = fmt(stats.installmentsDownPayments);
+      const dashInstRemBoxEl = document.getElementById('dashInstallmentsRemainingBox');
+      if (dashInstRemBoxEl) dashInstRemBoxEl.textContent = fmt(stats.installmentsRemaining);
+      const dashInstProfEl = document.getElementById('dashInstallmentsProfit');
+      if (dashInstProfEl) dashInstProfEl.textContent = `${(stats.installmentsProfit || 0) >= 0 ? '+' : ''}${fmt(stats.installmentsProfit)}`;
+      const dashInstMeta = document.getElementById('dashInstallmentsMetaSub');
+      if (dashInstMeta) dashInstMeta.textContent = `${stats.installmentsCount || 0} فاتورة أقساط • ${stats.installmentsPercentage || 0}% من المبيعات`;
+
+      const checkRow = document.getElementById('dashCheckSalesRow');
+      if (checkRow) {
+        if ((stats.checkInvoicesCount || 0) > 0 || (stats.checkSalesTotal || 0) > 0) {
+          checkRow.style.display = 'flex';
+          const cntEl = document.getElementById('dashCheckInvoicesCount');
+          const totEl = document.getElementById('dashCheckSalesTotal');
+          if (cntEl) cntEl.textContent = stats.checkInvoicesCount || 0;
+          if (totEl) totEl.textContent = fmt(stats.checkSalesTotal);
+        } else {
+          checkRow.style.display = 'none';
+        }
+      }
+
+      const retRow = document.getElementById('dashSalesReturnsRow');
+      if (retRow) {
+        if ((stats.salesReturnsCount || 0) > 0 || (stats.salesReturnsTotal || 0) > 0) {
+          retRow.style.display = 'flex';
+          const cntEl = document.getElementById('dashSalesReturnsCount');
+          const totEl = document.getElementById('dashSalesReturnsTotal');
+          if (cntEl) cntEl.textContent = stats.salesReturnsCount || 0;
+          if (totEl) totEl.textContent = fmt(stats.salesReturnsTotal);
+        } else {
+          retRow.style.display = 'none';
+        }
+      }
+
+      const dashMarginEl = document.getElementById('dashProfitMargin');
+      if (dashMarginEl) dashMarginEl.textContent = `${stats.profitMarginPercentage || 0}%`;
+
+      // 4. بطاقة السندات المقبوضة وحركة الصندوق
+      const dashRecTotEl = document.getElementById('dashReceivedVouchersTotal');
+      if (dashRecTotEl) dashRecTotEl.textContent = fmt(stats.receivedVouchersTotal);
+      const dashRecSubEl = document.getElementById('dashReceivedVouchersCountSub');
+      if (dashRecSubEl) dashRecSubEl.textContent = `${stats.receivedVouchersCount || 0} سند قبض في الفترة المحددة`;
+      const dashRecMethodsEl = document.getElementById('dashReceivedMethodsBreakdown');
+      if (dashRecMethodsEl) {
+        const parts = [
+          `كاش: ${Math.round(stats.receivedCashTotal || 0).toLocaleString('en-US')}`,
+          `شيكات: ${Math.round(stats.receivedCheckTotal || 0).toLocaleString('en-US')}`
+        ];
+        if ((stats.receivedTransferTotal || 0) > 0) {
+          parts.push(`تحويل: ${Math.round(stats.receivedTransferTotal).toLocaleString('en-US')}`);
+        }
+        if ((stats.receivedMixedTotal || 0) > 0) {
+          parts.push(`مختلط: ${Math.round(stats.receivedMixedTotal).toLocaleString('en-US')}`);
+        }
+        dashRecMethodsEl.textContent = parts.join(' • ');
+      }
+
+      const payCntEl = document.getElementById('dashPaymentVouchersCount');
+      if (payCntEl) payCntEl.textContent = stats.paymentVouchersCount || 0;
+      const payTotEl = document.getElementById('dashPaymentVouchersTotal');
+      if (payTotEl) payTotEl.textContent = fmt(stats.paymentVouchersTotal);
+
+      const netFlowEl = document.getElementById('dashNetVouchersFlow');
+      if (netFlowEl) {
+        const netFlow = Number(stats.netVouchersCashFlow) || 0;
+        netFlowEl.textContent = `${netFlow >= 0 ? '+' : ''}${fmt(netFlow)}`;
+        netFlowEl.style.color = netFlow >= 0 ? '#059669' : '#dc2626';
+      }
+
+      const prodCntEl = document.getElementById('dashProductsCount');
+      if (prodCntEl) prodCntEl.textContent = `${stats.totalProductsCount || 0} صنف`;
+      const costEl = document.getElementById('dashTotalCost');
+      if (costEl) costEl.textContent = fmt(stats.totalCost);
+
+      // 5. جدول المشتريات من كل مورد
+      const suppBadge = document.getElementById('dashSuppliersSummaryBadge');
+      if (suppBadge) suppBadge.textContent = `${stats.activeSuppliersCount || 0} مورد`;
+      const suppTotPurch = document.getElementById('dashSuppliersTotalPurchases');
+      if (suppTotPurch) suppTotPurch.textContent = fmt(stats.totalPurchases);
+      const suppTotInv = document.getElementById('dashSuppliersTotalInvoices');
+      if (suppTotInv) suppTotInv.textContent = `${stats.purchaseInvoicesCount || 0} فاتورة`;
+      const suppCnt = document.getElementById('dashSuppliersCount');
+      if (suppCnt) suppCnt.textContent = `${stats.activeSuppliersCount || 0} مورد`;
+
+      const purchRetWrap = document.getElementById('dashPurchaseReturnsWrap');
+      if (purchRetWrap) {
+        if ((stats.purchaseReturnsCount || 0) > 0 || (stats.purchaseReturnsTotal || 0) > 0) {
+          purchRetWrap.style.display = 'flex';
+          const prTot = document.getElementById('dashPurchaseReturnsTotal');
+          if (prTot) prTot.textContent = `${fmt(stats.purchaseReturnsTotal)} (${stats.purchaseReturnsCount})`;
+        } else {
+          purchRetWrap.style.display = 'none';
+        }
+      }
+
+      renderDashboardSuppliersTable();
     }
   } catch (err) {
     console.error('فشل جلب الإحصائيات:', err);
   }
+}
+
+function renderDashboardSuppliersTable() {
+  const tbody = document.getElementById('dashSuppliersTableBody');
+  if (!tbody) return;
+
+  const stats = state.lastDashboardStats;
+  const allSuppliers = stats?.purchasesBySupplier || [];
+  const searchInput = document.getElementById('dashSupplierSearchInput');
+  const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+  const currency = state.settings.currency || 'شيكل';
+
+  const list = q
+    ? allSuppliers.filter(s =>
+        String(s.supplierName || '').toLowerCase().includes(q) ||
+        String(s.supplierCode || '').toLowerCase().includes(q)
+      )
+    : allSuppliers;
+
+  if (list.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" style="text-align: center; padding: 1.75rem; color: #64748b;">
+          ${allSuppliers.length === 0
+            ? 'لا توجد فواتير مشتريات مسجلة في هذه الفترة الزمنية'
+            : 'لا يوجد مورد يطابق كلمة البحث'}
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = list.map((s, idx) => {
+    const safeNameAttr = encodeURIComponent(s.supplierName || '');
+    const safeCodeAttr = encodeURIComponent(s.supplierCode || '');
+    const lastDateStr = s.lastPurchaseDate ? formatAppDateTime(s.lastPurchaseDate) : '--';
+    const sharePct = Math.min(100, Math.max(0, Number(s.sharePercentage) || 0));
+    const hasReturns = (Number(s.returnsTotal) || 0) > 0;
+    const balHtml = s.currentBalance !== null && s.currentBalance !== undefined
+      ? `<div style="font-size: 0.74rem; color: #475569; margin-top: 2px;">الرصيد الحالي: <strong>${Math.round(s.currentBalance).toLocaleString('en-US')} ${currency}</strong></div>`
+      : '';
+
+    return `
+      <tr>
+        <td style="font-weight: 700; color: #64748b; text-align: center;">${idx + 1}</td>
+        <td>
+          <div style="font-weight: 800; color: #0f172a;">${escapeHtml(s.supplierName || 'مورد غير محدد')}</div>
+          ${s.supplierCode ? `<span style="font-family: monospace; font-size: 0.75rem; color: #475569; background: #f1f5f9; padding: 1px 6px; border-radius: 4px;">#${escapeHtml(s.supplierCode)}</span>` : ''}
+          ${balHtml}
+        </td>
+        <td style="text-align: center;">
+          <span class="badge badge-primary">${s.invoicesCount || 0} فاتورة</span>
+        </td>
+        <td>
+          <strong style="color: #1d4ed8; font-size: 0.98rem;">${Math.round(s.totalPurchases || 0).toLocaleString('en-US')} ${currency}</strong>
+          ${hasReturns ? `<div style="font-size: 0.73rem; color: #dc2626;">مردودات: -${Math.round(s.returnsTotal).toLocaleString('en-US')} | صافي: ${Math.round(s.netPurchases).toLocaleString('en-US')}</div>` : ''}
+        </td>
+        <td>
+          <div class="supp-share-bar-wrap">
+            <div class="supp-share-bar-bg">
+              <div class="supp-share-bar-fill" style="width: ${sharePct}%;"></div>
+            </div>
+            <span style="font-size: 0.78rem; font-weight: 700; color: #334155;">${sharePct}%</span>
+          </div>
+        </td>
+        <td style="font-size: 0.8rem; color: #475569;">${escapeHtml(lastDateStr)}</td>
+        <td>
+          <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-xs btn-primary" onclick="navigateToSupplierPurchases(decodeURIComponent('${safeNameAttr}'), decodeURIComponent('${safeCodeAttr}'))" title="الانتقال إلى فواتير المشتريات الخاصة بهذا المورد">
+              <span>🧾 فواتير المورد</span>
+            </button>
+            ${s.supplierId ? `
+              <button type="button" class="btn btn-xs btn-secondary" onclick="openCustomerStatementModal('${escapeHtml(s.supplierId)}')" title="فتح كشف حساب المورد التفصيلي">
+                <span>📑 كشف حساب</span>
+              </button>
+            ` : ''}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function getActiveDashboardPeriodBounds() {
+  const stats = state.lastDashboardStats;
+  if (!stats || stats.period === 'all') {
+    return { from: '', to: '' };
+  }
+  return {
+    from: stats.startDate || '',
+    to: stats.endDate || ''
+  };
+}
+
+function navigateFromDashboard(target, filterValue = 'all') {
+  const bounds = getActiveDashboardPeriodBounds();
+
+  if (target === 'invoices') {
+    const searchInput = document.getElementById('invoicesSearchInput');
+    if (searchInput) searchInput.value = '';
+    state.invoicesSearch = '';
+    state.invoicesCurrentPage = 1;
+
+    const fromEl = document.getElementById('invoicesFilterFrom');
+    const toEl = document.getElementById('invoicesFilterTo');
+    if (fromEl) fromEl.value = bounds.from;
+    if (toEl) toEl.value = bounds.to;
+
+    filterInvoicesByPayment(filterValue || 'all');
+    switchTab('invoices-list');
+    renderInvoicesTable();
+    return;
+  }
+
+  if (target === 'receipts') {
+    const searchInput = document.getElementById('receiptsSearchInput');
+    if (searchInput) searchInput.value = '';
+    state.receiptsSearch = '';
+    state.receiptsCurrentPage = 1;
+
+    const fromEl = document.getElementById('receiptsFilterFrom');
+    const toEl = document.getElementById('receiptsFilterTo');
+    if (fromEl) fromEl.value = bounds.from;
+    if (toEl) toEl.value = bounds.to;
+
+    filterVouchersByType(filterValue || 'receipt');
+    switchTab('receipts');
+    renderReceiptsTable();
+    return;
+  }
+
+  if (target === 'customers') {
+    switchTab('customers');
+    const btn = filterValue === 'suppliers_only'
+      ? document.getElementById('custFilterSuppliersOnly')
+      : null;
+    setCustomerDebtFilter(filterValue || 'all', btn);
+  }
+}
+
+function navigateToSupplierPurchases(supplierName, supplierCode) {
+  const bounds = getActiveDashboardPeriodBounds();
+  const query = (supplierName || supplierCode || '').trim();
+
+  const searchInput = document.getElementById('invoicesSearchInput');
+  if (searchInput) searchInput.value = query;
+  state.invoicesSearch = query.toLowerCase();
+  state.invoicesCurrentPage = 1;
+
+  const fromEl = document.getElementById('invoicesFilterFrom');
+  const toEl = document.getElementById('invoicesFilterTo');
+  if (fromEl) fromEl.value = bounds.from;
+  if (toEl) toEl.value = bounds.to;
+
+  filterInvoicesByPayment('purchase');
+  switchTab('invoices-list');
+  renderInvoicesTable();
 }
 
 // -------------------------------------------------------------
@@ -5370,11 +5692,28 @@ function handleReceiptsSearch(val) {
   }, 200);
 }
 
+function clearReceiptsDateFilter() {
+  const f = document.getElementById('receiptsFilterFrom');
+  const t = document.getElementById('receiptsFilterTo');
+  if (f) f.value = '';
+  if (t) t.value = '';
+  state.receiptsCurrentPage = 1;
+  renderReceiptsTable();
+}
+
 function filterVouchersByType(type, btn) {
   state.vouchersFilter = type;
+  state.receiptsCurrentPage = 1;
   if (btn && btn.parentElement) {
     btn.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
+  } else {
+    const chipsWrap = document.querySelector('#tab-receipts .category-chips');
+    if (chipsWrap) {
+      chipsWrap.querySelectorAll('.chip').forEach(c => {
+        c.classList.toggle('active', c.dataset.vfilter === type);
+      });
+    }
   }
   renderReceiptsTable();
 }
@@ -5383,6 +5722,7 @@ function renderReceiptsTable() {
   const tbody = document.getElementById('receiptsTableBody');
   const emptyMsg = document.getElementById('emptyReceiptsMessage');
   const totalAmountEl = document.getElementById('receiptsTotalAmount');
+  const totalAmountLabelEl = document.getElementById('receiptsTotalAmountLabel');
   const totalCountEl = document.getElementById('receiptsTotalCount');
   const countBadge = document.getElementById('receiptsCountBadge');
   const cur = state.settings.currency || 'شيكل';
@@ -5400,6 +5740,20 @@ function renderReceiptsTable() {
     }
   }
 
+  const fromEl = document.getElementById('receiptsFilterFrom');
+  const toEl = document.getElementById('receiptsFilterTo');
+  const fromDate = fromEl ? fromEl.value.trim() : '';
+  const toDate = toEl ? toEl.value.trim() : '';
+
+  if (fromDate || toDate) {
+    filtered = filtered.filter(r => {
+      const d = String(r.createdAt || '').substring(0, 10);
+      if (fromDate && d && d < fromDate) return false;
+      if (toDate && d && d > toDate) return false;
+      return true;
+    });
+  }
+
   if (state.receiptsSearch) {
     const s = state.receiptsSearch.toLowerCase();
     filtered = filtered.filter(r =>
@@ -5414,14 +5768,20 @@ function renderReceiptsTable() {
     );
   }
 
-  const totalSum = allVouchers.reduce((acc, r) => acc + (parseFloat(r.amount) || 0), 0);
-  if (totalAmountEl) totalAmountEl.textContent = `${totalSum.toLocaleString('en-US')} ${cur}`;
-  if (totalCountEl) totalCountEl.textContent = allVouchers.length;
-  if (countBadge) countBadge.textContent = `${allVouchers.length} سند`;
+  const filteredSum = filtered.reduce((acc, r) => acc + (parseFloat(r.amount) || 0), 0);
+  if (totalAmountLabelEl) {
+    totalAmountLabelEl.textContent = state.vouchersFilter === 'payment'
+      ? 'إجمالي سندات الصرف'
+      : (state.vouchersFilter === 'receipt' ? 'إجمالي السندات المقبوضة' : 'إجمالي السندات المعروضة');
+  }
+  if (totalAmountEl) totalAmountEl.textContent = `${Math.round(filteredSum).toLocaleString('en-US')} ${cur}`;
+  if (totalCountEl) totalCountEl.textContent = filtered.length;
+  if (countBadge) countBadge.textContent = `${filtered.length} سند`;
 
   if (filtered.length === 0) {
     tbody.innerHTML = '';
     if (emptyMsg) emptyMsg.style.display = 'block';
+    renderTablePagination('receiptsPagination', 0, 1, state.receiptsPageSize || 50, 'goToReceiptsPage', 'سند');
     return;
   }
 
@@ -6295,12 +6655,17 @@ async function confirmResetSalesData() {
       state.receipts = [];
 
       renderInvoicesTable();
-      loadDashboardStats();
+      loadDashboard();
       renderReceiptsTable();
 
       const cur = state.settings.currency || 'شيكل';
-      ['kpiTotalSales','kpiTotalProfit','kpiInstallmentsRemaining','dashCashSales','dashInstallmentsTotal','dashInstallmentsDown','dashTotalCost']
-        .forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '0 ' + cur; });
+      [
+        'kpiTotalSales', 'kpiTotalProfit', 'kpiInstallmentsRemaining',
+        'kpiCashOnlyTotal', 'kpiReceivedVouchersTotal', 'kpiInstallmentsSalesTotal', 'kpiTotalPurchases',
+        'dashCashSales', 'dashCashProfit', 'dashInstallmentsTotal', 'dashInstallmentsDown',
+        'dashInstallmentsRemainingBox', 'dashInstallmentsProfit', 'dashReceivedVouchersTotal',
+        'dashPaymentVouchersTotal', 'dashNetVouchersFlow', 'dashTotalCost', 'dashSuppliersTotalPurchases'
+      ].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '0 ' + cur; });
       const invEl = document.getElementById('kpiTotalInvoices'); if (invEl) invEl.textContent = '0';
       const marginEl = document.getElementById('dashProfitMargin'); if (marginEl) marginEl.textContent = '0%';
 
@@ -9026,46 +9391,112 @@ function buildPrintableFinancialReportHtml() {
   const periodText = document.getElementById('dashCurrentPeriodBadge')?.textContent || 'كل الأوقات';
   const nowStr = formatAppDateTime(new Date());
 
-  const invoices = state.invoices || [];
-  const salesInvoices = invoices.filter(i => (i.invoiceType || 'sales') === 'sales');
-  const purchaseInvoices = invoices.filter(i => i.invoiceType === 'purchase');
-
+  const stats = state.lastDashboardStats;
   let totalSales = 0;
   let totalCost = 0;
   let totalProfit = 0;
   let cashSales = 0;
+  let cashInvoicesCount = 0;
   let installmentSales = 0;
+  let installmentsCount = 0;
+  let installmentsDownPayments = 0;
+  let installmentsRemaining = 0;
+  let salesInvoicesCount = 0;
+  let purchaseInvoicesCount = 0;
+  let totalPurchases = 0;
+  let receivedVouchersTotal = 0;
+  let receivedVouchersCount = 0;
+  let purchasesBySupplier = [];
 
-  salesInvoices.forEach(i => {
-    const amount = i.summary?.totalAmount || 0;
-    const cost = i.summary?.totalCost || 0;
-    const profit = i.summary?.totalProfit || 0;
-    totalSales += amount;
-    totalCost += cost;
-    totalProfit += profit;
-    if (i.paymentMethod === 'installments') {
-      installmentSales += amount;
-    } else {
-      cashSales += amount;
-    }
-  });
+  if (stats) {
+    totalSales = stats.totalSales || 0;
+    totalCost = stats.totalCost || 0;
+    totalProfit = stats.totalProfit || 0;
+    cashSales = stats.cashSales || 0;
+    cashInvoicesCount = stats.cashInvoicesCount || 0;
+    installmentSales = stats.installmentsTotal || 0;
+    installmentsCount = stats.installmentsCount || 0;
+    installmentsDownPayments = stats.installmentsDownPayments || 0;
+    installmentsRemaining = stats.installmentsRemaining || 0;
+    salesInvoicesCount = stats.salesInvoicesCount || 0;
+    purchaseInvoicesCount = stats.purchaseInvoicesCount || 0;
+    totalPurchases = stats.totalPurchases || 0;
+    receivedVouchersTotal = stats.receivedVouchersTotal || 0;
+    receivedVouchersCount = stats.receivedVouchersCount || 0;
+    purchasesBySupplier = stats.purchasesBySupplier || [];
+  } else {
+    const invoices = state.invoices || [];
+    const salesInvoices = invoices.filter(i => isSalesInvoiceRecord(i));
+    const purchaseInvoices = invoices.filter(i => i.invoiceType === 'purchase' || i.typeCode === 'H');
+    salesInvoicesCount = salesInvoices.length;
+    purchaseInvoicesCount = purchaseInvoices.length;
+
+    salesInvoices.forEach(i => {
+      const amount = Number(i.summary?.totalAmount ?? i.totalAmount) || 0;
+      const cost = Number(i.summary?.totalCost ?? i.totalCost) || 0;
+      const profit = Number(i.summary?.totalProfit ?? (amount - cost)) || 0;
+      totalSales += amount;
+      totalCost += cost;
+      totalProfit += profit;
+      if (i.paymentMethod === 'installments' || i.paymentMethod === 'credit') {
+        installmentSales += amount;
+        installmentsCount++;
+      } else if (i.paymentMethod !== 'check' && i.paymentMethod !== 'mixed' && !(Number(i.checkAmount) > 0)) {
+        cashSales += amount;
+        cashInvoicesCount++;
+      }
+    });
+    purchaseInvoices.forEach(p => {
+      totalPurchases += Number(p.summary?.totalAmount ?? p.totalAmount) || 0;
+    });
+    (state.receipts || []).filter(r => r.voucherType !== 'payment' && r.typeCode !== 'P').forEach(r => {
+      receivedVouchersTotal += parseFloat(r.amount) || 0;
+      receivedVouchersCount++;
+    });
+  }
 
   const profitMargin = totalSales > 0 ? ((totalProfit / totalSales) * 100).toFixed(1) : 0;
 
-  let totalStockCapital = 0;
-  let totalStockUnits = 0;
-  state.products.forEach(p => {
-    const s = parseInt(p.stock) || 0;
-    totalStockUnits += s;
-    totalStockCapital += s * (parseFloat(p.costPrice) || 0);
-  });
+  let totalStockCapital = stats ? (stats.totalInventoryCapital || 0) : 0;
+  let totalStockUnits = stats ? (stats.totalStockUnits || 0) : 0;
+  if (!stats) {
+    state.products.forEach(p => {
+      const s = parseInt(p.stock) || 0;
+      totalStockUnits += s;
+      totalStockCapital += s * (parseFloat(p.costPrice) || 0);
+    });
+  }
+
+  const topSuppliersHtml = purchasesBySupplier.length > 0 ? `
+    <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 1rem; background: #ffffff; margin-bottom: 1.5rem;">
+      <h3 style="font-size: 0.95rem; font-weight: 800; margin: 0 0 0.75rem 0; color: #0f172a;">🏢 المشتريات حسب المورد (${purchasesBySupplier.length} مورد):</h3>
+      <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+        <thead>
+          <tr style="background: #f8fafc; border-bottom: 1px solid #cbd5e1;">
+            <th style="padding: 0.45rem; text-align: right;">المورد</th>
+            <th style="padding: 0.45rem; text-align: center;">الفواتير</th>
+            <th style="padding: 0.45rem; text-align: left;">إجمالي المشتريات</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${purchasesBySupplier.slice(0, 12).map(s => `
+            <tr style="border-bottom: 1px solid #f1f5f9;">
+              <td style="padding: 0.4rem;">${escapeHtml(s.supplierName || 'مورد')}</td>
+              <td style="padding: 0.4rem; text-align: center;">${s.invoicesCount || 0}</td>
+              <td style="padding: 0.4rem; text-align: left; font-weight: 700;">${Math.round(s.totalPurchases || 0).toLocaleString('en-US')} ${cur}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  ` : '';
 
   return `
     <div style="padding: 2rem; font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6; border: 2px solid #0f172a; border-radius: 8px;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 1rem; margin-bottom: 1.5rem;">
         <div>
           <h1 style="font-size: 1.6rem; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
-          <div style="font-size: 0.9rem; color: #475569;">تقرير مالي رسمي للأرباح والمبيعات ومطابقة رأس المال</div>
+          <div style="font-size: 0.9rem; color: #475569;">تقرير مالي رسمي للأرباح والمبيعات والسندات والموردين ورأس المال</div>
         </div>
         <div style="text-align: left;">
           <div style="font-size: 1rem; font-weight: 800; color: #2563eb;">${escapeHtml(periodText)}</div>
@@ -9077,38 +9508,46 @@ function buildPrintableFinancialReportHtml() {
       <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.5rem;">
         <div style="background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 1rem;">
           <div style="font-size: 0.82rem; color: #64748b;">إجمالي المبيعات (الإيرادات)</div>
-          <div style="font-size: 1.4rem; font-weight: 900; color: #0f172a; margin-top: 0.25rem;">${totalSales.toLocaleString('en-US')} ${cur}</div>
-          <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.2rem;">عدد فواتير البيع: ${salesInvoices.length}</div>
+          <div style="font-size: 1.4rem; font-weight: 900; color: #0f172a; margin-top: 0.25rem;">${Math.round(totalSales).toLocaleString('en-US')} ${cur}</div>
+          <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.2rem;">عدد فواتير البيع: ${salesInvoicesCount}</div>
         </div>
 
         <div style="background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 1rem;">
           <div style="font-size: 0.82rem; color: #64748b;">تكلفة البضاعة المباعة (رأس المال)</div>
-          <div style="font-size: 1.4rem; font-weight: 900; color: #475569; margin-top: 0.25rem;">${totalCost.toLocaleString('en-US')} ${cur}</div>
+          <div style="font-size: 1.4rem; font-weight: 900; color: #475569; margin-top: 0.25rem;">${Math.round(totalCost).toLocaleString('en-US')} ${cur}</div>
           <div style="font-size: 0.75rem; color: #64748b; margin-top: 0.2rem;">التكلفة الفعلية للأصناف المباعة</div>
         </div>
 
         <div style="background: #ecfdf5; border: 1.5px solid #a7f3d0; border-radius: 8px; padding: 1rem;">
           <div style="font-size: 0.82rem; color: #047857;">صافي الأرباح المحققة</div>
-          <div style="font-size: 1.4rem; font-weight: 900; color: #059669; margin-top: 0.25rem;">${totalProfit.toLocaleString('en-US')} ${cur}</div>
+          <div style="font-size: 1.4rem; font-weight: 900; color: #059669; margin-top: 0.25rem;">${Math.round(totalProfit).toLocaleString('en-US')} ${cur}</div>
           <div style="font-size: 0.75rem; color: #047857; font-weight: 700; margin-top: 0.2rem;">نسبة هامش الربح: ${profitMargin}%</div>
         </div>
       </div>
 
-      <!-- تفصيل المبيعات والمخزون -->
+      <!-- تفصيل المبيعات والسندات والمخزون -->
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem;">
         <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 1rem; background: #ffffff;">
-          <h3 style="font-size: 0.95rem; font-weight: 800; margin: 0 0 0.75rem 0; color: #0f172a;">💳 تفصيل طرق التحصيل:</h3>
+          <h3 style="font-size: 0.95rem; font-weight: 800; margin: 0 0 0.75rem 0; color: #0f172a;">💳 تفصيل المبيعات والسندات:</h3>
           <div style="display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9;">
-            <span>💵 مبيعات نقدية (كاش مباشر):</span>
-            <strong>${cashSales.toLocaleString('en-US')} ${cur}</strong>
+            <span>💵 فواتير الدفع الكاش لوحدها (${cashInvoicesCount} فاتورة):</span>
+            <strong>${Math.round(cashSales).toLocaleString('en-US')} ${cur}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9;">
-            <span>⏳ مبيعات أقساط مجدولة:</span>
-            <strong>${installmentSales.toLocaleString('en-US')} ${cur}</strong>
+            <span>⏳ مبيعات الأقساط (${installmentsCount} فاتورة):</span>
+            <strong>${Math.round(installmentSales).toLocaleString('en-US')} ${cur}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9;">
+            <span>⌛ المتبقي من الأقساط للتحصيل:</span>
+            <strong>${Math.round(installmentsRemaining).toLocaleString('en-US')} ${cur}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px solid #f1f5f9;">
+            <span>📥 السندات المقبوضة (${receivedVouchersCount} سند قبض):</span>
+            <strong style="color: #7c3aed;">${Math.round(receivedVouchersTotal).toLocaleString('en-US')} ${cur}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; padding: 0.4rem 0;">
-            <span>📥 فواتير توريد ومشتريات:</span>
-            <strong>${purchaseInvoices.length} فاتورة</strong>
+            <span>📦 إجمالي المشتريات (${purchaseInvoicesCount} فاتورة):</span>
+            <strong>${Math.round(totalPurchases).toLocaleString('en-US')} ${cur}</strong>
           </div>
         </div>
 
@@ -9124,10 +9563,12 @@ function buildPrintableFinancialReportHtml() {
           </div>
           <div style="display: flex; justify-content: space-between; padding: 0.4rem 0; font-weight: 800; color: #047857;">
             <span>إجمالي رأس المال بالمخزن:</span>
-            <strong>${totalStockCapital.toLocaleString('en-US')} ${cur}</strong>
+            <strong>${Math.round(totalStockCapital).toLocaleString('en-US')} ${cur}</strong>
           </div>
         </div>
       </div>
+
+      ${topSuppliersHtml}
 
       <div style="margin-top: 2rem; border-top: 1.5px solid #0f172a; padding-top: 1rem; display: flex; justify-content: space-between; font-size: 0.85rem; color: #475569;">
         <div>توقيع المدير المالي: _________________</div>

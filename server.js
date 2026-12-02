@@ -10,6 +10,7 @@ const telegramService = require('./telegramService');
 const excelParser = require('./excelParser');
 const { supabase } = require('./supabaseClient');
 const systemMode = require('./systemMode');
+const { computeDashboardStats } = require('./dashboardStats');
 const {
   generateInvoiceFingerprint,
   generateReceiptFingerprint,
@@ -1613,121 +1614,32 @@ app.post('/api/telegram/test', async (req, res) => {
 });
 
 // Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª Ù„ÙˆØ­Ø© Ø§Ù„ØªØ­ÙƒÙ… Ù…Ø¹ Ø¯Ø¹Ù… ÙÙ„Ø§ØªØ± Ø§Ù„Ù…Ø¯Ø© Ø§Ù„Ø²Ù…Ù†ÙŠØ© ÙˆØ­Ø³Ø§Ø¨ Ø±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„ Ø§Ù„ÙƒÙ„ÙŠ Ù„Ù„Ù…Ø®Ø²ÙˆÙ†
-app.get('/api/dashboard', (req, res) => {
+app.get('/api/dashboard', async (req, res) => {
   try {
-    const invoices = dataStore.getInvoices();
-    const products = dataStore.getProducts();
+    const [invoices, products, receipts, suppliers] = await Promise.all([
+      typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(dataStore.getInvoices()),
+      typeof dataStore.getProductsAsync === 'function' ? dataStore.getProductsAsync() : Promise.resolve(dataStore.getProducts()),
+      typeof dataStore.getReceiptsAsync === 'function' ? dataStore.getReceiptsAsync() : Promise.resolve(dataStore.getReceipts()),
+      typeof dataStore.getSuppliersAsync === 'function' ? dataStore.getSuppliersAsync() : Promise.resolve(dataStore.getSuppliers())
+    ]);
 
     const period = (req.query.period || 'all').toLowerCase();
     const startDate = req.query.startDate;
     const endDate = req.query.endDate;
 
-    // Ø­Ø³Ø§Ø¨ Ø±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„ Ø§Ù„ÙƒÙ„ÙŠ Ù„Ù„Ù…Ø®Ø²ÙˆÙ† Ø§Ù„ÙØ¹Ù„ÙŠ Ø¨Ø§Ù„Ù‚Ø·Ø¹ ÙˆØ§Ù„ØªÙƒÙ„ÙØ© ÙˆØ§Ù„Ø¨ÙŠØ¹
-    let totalInventoryCapital = 0;
-    let totalStockUnits = 0;
-    let totalInventoryRetail = 0;
-
-    products.forEach(p => {
-      const stock = Math.max(0, parseInt(p.stock) || 0);
-      const cost = Math.max(0, parseFloat(p.costPrice) || 0);
-      const sell = Math.max(0, parseFloat(p.sellPrice) || 0);
-
-      totalInventoryCapital += cost * stock;
-      totalStockUnits += stock;
-      totalInventoryRetail += sell * stock;
-    });
-
-    const expectedInventoryProfit = Math.max(0, totalInventoryRetail - totalInventoryCapital);
-
-    // ÙÙ„ØªØ±Ø© Ø§Ù„ÙÙˆØ§ØªÙŠØ± Ø¨Ø­Ø³Ø¨ Ø§Ù„Ù…Ø¯Ø© Ø§Ù„Ø²Ù…Ù†ÙŠØ© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø©
-    let filteredInvoices = invoices;
-    const now = new Date();
-
-    if (period === 'today') {
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      filteredInvoices = invoices.filter(inv => {
-        const t = new Date(inv.createdAt).getTime();
-        return !isNaN(t) && t >= todayStart;
-      });
-    } else if (period === 'week') {
-      const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).getTime();
-      filteredInvoices = invoices.filter(inv => {
-        const t = new Date(inv.createdAt).getTime();
-        return !isNaN(t) && t >= weekStart;
-      });
-    } else if (period === 'month') {
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-      filteredInvoices = invoices.filter(inv => {
-        const t = new Date(inv.createdAt).getTime();
-        return !isNaN(t) && t >= monthStart;
-      });
-    } else if (period === 'year') {
-      const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
-      filteredInvoices = invoices.filter(inv => {
-        const t = new Date(inv.createdAt).getTime();
-        return !isNaN(t) && t >= yearStart;
-      });
-    } else if (period === 'custom' && (startDate || endDate)) {
-      const startMs = startDate ? new Date(`${startDate}T00:00:00`).getTime() : 0;
-      const endMs = endDate ? new Date(`${endDate}T23:59:59.999`).getTime() : Infinity;
-      filteredInvoices = invoices.filter(inv => {
-        const t = new Date(inv.createdAt).getTime();
-        return !isNaN(t) && t >= startMs && t <= endMs;
-      });
-    }
-
-    let totalSales = 0;
-    let totalCost = 0;
-    let totalProfit = 0;
-    let cashSales = 0;
-    let installmentsTotal = 0;
-    let installmentsRemaining = 0;
-    let installmentsDownPayments = 0;
-
-    filteredInvoices.forEach(inv => {
-      const amount = inv.summary?.totalAmount || 0;
-      const cost = inv.summary?.totalCost || 0;
-      const profit = inv.summary?.totalProfit || 0;
-
-      totalSales += amount;
-      totalCost += cost;
-      totalProfit += profit;
-
-      if (inv.paymentMethod === 'installments') {
-        installmentsTotal += amount;
-        const down = inv.installmentDetails?.downPayment || 0;
-        const rem = inv.installmentDetails?.remainingAmount || 0;
-        installmentsDownPayments += down;
-        installmentsRemaining += rem;
-      } else {
-        cashSales += amount;
-      }
+    const stats = computeDashboardStats({
+      invoices,
+      products,
+      receipts,
+      suppliers,
+      period,
+      startDate,
+      endDate
     });
 
     res.json({
       success: true,
-      stats: {
-        totalInvoicesCount: filteredInvoices.length,
-        allInvoicesCount: invoices.length,
-        totalProductsCount: products.length,
-        totalSales,
-        totalCost,
-        totalProfit,
-        profitMarginPercentage: totalSales > 0 ? ((totalProfit / totalSales) * 100).toFixed(1) : 0,
-        cashSales,
-        installmentsTotal,
-        installmentsDownPayments,
-        installmentsRemaining,
-        // Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª Ø±Ø£Ø³ Ù…Ø§Ù„ Ø§Ù„Ù…Ø®Ø²ÙˆÙ† Ø§Ù„Ø­Ø§Ù„ÙŠ
-        totalInventoryCapital,
-        totalStockUnits,
-        totalInventoryRetail,
-        expectedInventoryProfit,
-        // Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ø§Ù„ÙÙ„ØªØ±Ø©
-        period,
-        startDate: startDate || null,
-        endDate: endDate || null
-      }
+      stats
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
