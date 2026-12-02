@@ -77,8 +77,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=12.1.0">
-  <link rel="stylesheet" href="/css/admin-modern.css?v=12.1.0">
+  <link rel="stylesheet" href="/css/style.css?v=12.2.0">
+  <link rel="stylesheet" href="/css/admin-modern.css?v=12.2.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -381,7 +381,21 @@
       </div>
 
       <div class="sidebar-footer">
-        <div style="font-size: 0.72rem; font-weight: 700; color: var(--adm-text-muted); display: flex; justify-content: space-between; align-items: center;">
+        <div class="sidebar-footer-badges">
+          <div class="header-info-badge">
+            <span>📅</span>
+            <span id="currentDateDisplay">جاري التحميل...</span>
+          </div>
+          <div class="header-info-badge" id="telegramHeaderBadge">
+            <span>✈️</span>
+            <span id="telegramStatusText">تيليجرام: جاري الفحص...</span>
+          </div>
+          <div class="header-info-badge" id="dbHeaderBadge" style="cursor: pointer;" title="حالة قاعدة البيانات">
+            <span id="dbBadgeIcon">🗄️</span>
+            <span id="dbStatusText">قاعدة البيانات: جاري الفحص...</span>
+          </div>
+        </div>
+        <div style="font-size: 0.7rem; font-weight: 700; color: var(--adm-text-muted); display: flex; justify-content: space-between; align-items: center; padding-top: 0.25rem; border-top: 1px dashed var(--adm-border);">
           <span>اختصار البحث الشامل</span>
           <kbd style="background: var(--adm-bg-muted); border: 1px solid var(--adm-border-strong); border-radius: 5px; padding: 1px 6px; font-size: 0.68rem; color: var(--adm-text-secondary); font-family: monospace;">Ctrl + K</kbd>
         </div>
@@ -441,20 +455,6 @@
                 <span>📲</span>
                 <span>تثبيت التطبيق</span>
               </button>
-
-              <div class="header-info-badge">
-                <span>📅</span>
-                <span id="currentDateDisplay">جاري التحميل...</span>
-              </div>
-
-              <div class="header-info-badge" id="telegramHeaderBadge">
-                <span>✈️</span>
-                <span id="telegramStatusText">تيليجرام: جاري الفحص...</span>
-              </div>
-              <div class="header-info-badge" id="dbHeaderBadge" style="cursor: pointer;" title="حالة قاعدة البيانات">
-                <span id="dbBadgeIcon">🗄️</span>
-                <span id="dbStatusText">قاعدة البيانات: جاري الفحص...</span>
-              </div>
             </div>
           </div>
         </div>
@@ -481,6 +481,19 @@
     <!-- TAB 1: كتالوج المنتجات -->
     <!-- ======================================================= -->
     <section id="tab-catalog" class="tab-content active">
+      <div class="section-page-header">
+        <div class="section-page-title-wrap">
+          <div class="section-page-icon">📦</div>
+          <div>
+            <h2 class="section-page-title">كتالوج المنتجات والأسعار</h2>
+            <p class="section-page-sub">استعراض الأصناف المتوفرة حسب الماركة والأقسام وإضافتها مباشرة للفواتير</p>
+          </div>
+        </div>
+        <div class="section-page-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="switchTab('create-invoice')">🧾 عرض الفاتورة الحالية</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openAddProductModal()">➕ صنف جديد</button>
+        </div>
+      </div>
       <!-- Toolbar: Search & Action -->
       <div class="catalog-toolbar" style="margin-bottom: 0.75rem;">
         <div class="search-box" style="flex: 1; min-width: 260px;">
@@ -620,6 +633,19 @@
     <!-- TAB 2: إنشاء فاتورة جديدة -->
     <!-- ======================================================= -->
     <section id="tab-create-invoice" class="tab-content">
+      <div class="section-page-header">
+        <div class="section-page-title-wrap">
+          <div class="section-page-icon">🧾</div>
+          <div>
+            <h2 class="section-page-title">إنشاء فاتورة مبيعات أو مشتريات</h2>
+            <p class="section-page-sub">نقطة بيع سريعة مع حساب فوري لرأس المال والأرباح وإصدار وثيقة الكفالة</p>
+          </div>
+        </div>
+        <div class="section-page-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="switchTab('catalog')">📦 الرجوع للكتالوج</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="switchTab('invoices-list')">📑 سجل الفواتير</button>
+        </div>
+      </div>
       <div class="invoice-create-container">
         
         <!-- Left / Main Column: Invoice Items & Customer Data -->
@@ -1175,15 +1201,15 @@
           <input type="text" id="receiptsSearchInput" placeholder="بحث باسم الزبون أو الموظف أو رقم السند..." oninput="handleReceiptsSearch(this.value)">
           </div>
 
-          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; background: #f8fafc; padding: 0.45rem 0.75rem; border-radius: 8px; border: 1px solid #e2e8f0;">
-            <span style="font-size: 0.8rem; font-weight: 700; color: #475569;">📅 من:</span>
-            <input type="date" id="receiptsFilterFrom" style="padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.8rem;" onchange="renderReceiptsTable()" oninput="renderReceiptsTable()">
-            <span style="font-size: 0.8rem; font-weight: 700; color: #475569;">إلى:</span>
-            <input type="date" id="receiptsFilterTo" style="padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.8rem;" onchange="renderReceiptsTable()" oninput="renderReceiptsTable()">
-            <button type="button" class="btn btn-sm" onclick="clearReceiptsDateFilter()" style="padding: 2px 8px; background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.76rem; color: #64748b; cursor: pointer;">✕ مسح</button>
+          <div class="filter-date-bar" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; padding: 0.45rem 0.75rem;">
+            <span style="font-size: 0.8rem; font-weight: 700;">📅 من:</span>
+            <input type="date" id="receiptsFilterFrom" style="padding: 3px 6px; font-size: 0.8rem;" onchange="renderReceiptsTable()" oninput="renderReceiptsTable()">
+            <span style="font-size: 0.8rem; font-weight: 700;">إلى:</span>
+            <input type="date" id="receiptsFilterTo" style="padding: 3px 6px; font-size: 0.8rem;" onchange="renderReceiptsTable()" oninput="renderReceiptsTable()">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="clearReceiptsDateFilter()" style="padding: 2px 8px; font-size: 0.76rem; cursor: pointer;">✕ مسح</button>
           </div>
 
-          <div style="overflow-x: auto; max-height: 480px;">
+          <div class="mobile-card-table" style="overflow-x: auto; max-height: 480px;">
             <table class="items-table">
               <thead>
                 <tr>
@@ -1218,6 +1244,19 @@
     <!-- TAB: ديون وأرصدة الزبائن (قسم منفصل ومتكامل) -->
     <!-- ======================================================= -->
     <section id="tab-customers" class="tab-content">
+      <div class="section-page-header">
+        <div class="section-page-title-wrap">
+          <div class="section-page-icon">👥</div>
+          <div>
+            <h2 class="section-page-title">ديون وأرصدة الزبائن والموردين</h2>
+            <p class="section-page-sub">متابعة الذمم المالية والمهل الزمنية وكشوفات الحساب التفصيلية</p>
+          </div>
+        </div>
+        <div class="section-page-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="loadCustomers()">🔄 تحديث الأرصدة</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openAddCustomerModal()">➕ زبون جديد</button>
+        </div>
+      </div>
       <div class="customers-section-container">
         
         <!-- KPIs Row: إحصائيات الديون والأرصدة المحسنة بدقة تامة -->
@@ -1227,7 +1266,7 @@
             <div class="kpi-icon-wrap">🔴</div>
             <div style="flex: 1;">
               <div class="kpi-label">إجمالي ديون عليهم (لنا بذمتهم)</div>
-              <div class="kpi-value" id="custTabTotalDebts">0 شيكل</div>
+              <div class="kpi-value kpi-skeleton" id="custTabTotalDebts">0 شيكل</div>
               <div class="kpi-sub" id="custTabDebtorsSub">0 زبون مدين بذمته مبالغ</div>
             </div>
           </div>
@@ -1237,7 +1276,7 @@
             <div class="kpi-icon-wrap">🔵</div>
             <div style="flex: 1;">
               <div class="kpi-label">إجمالي ديون لهم (أرصدة لصالحه)</div>
-              <div class="kpi-value" id="custTabCreditTotal">0 شيكل</div>
+              <div class="kpi-value kpi-skeleton" id="custTabCreditTotal">0 شيكل</div>
               <div class="kpi-sub" id="custTabCreditorsSub">0 زبون له رصيد دائن أو فائض</div>
             </div>
           </div>
@@ -1247,7 +1286,7 @@
             <div class="kpi-icon-wrap" id="custTabNetIcon">⚖️</div>
             <div style="flex: 1;">
               <div class="kpi-label" id="custTabNetLabel">صافي رصيد الذمم العام</div>
-              <div class="kpi-value" id="custTabNetBalance">0 شيكل</div>
+              <div class="kpi-value kpi-skeleton" id="custTabNetBalance">0 شيكل</div>
               <div class="kpi-sub" id="custTabNetSub">الفرق بين ما عليهم وما لهم</div>
             </div>
           </div>
@@ -1257,7 +1296,7 @@
             <div class="kpi-icon-wrap">👥</div>
             <div style="flex: 1;">
               <div class="kpi-label">إجمالي وتصنيف الزبائن</div>
-              <div class="kpi-value" id="custTabTotalCount">0 زبون</div>
+              <div class="kpi-value kpi-skeleton" id="custTabTotalCount">0 زبون</div>
               <div class="kpi-sub" id="custTabStatsSummary">0 مدين | 0 دائن | 0 خالص</div>
             </div>
           </div>
@@ -1325,7 +1364,7 @@
             </div>
           </div>
 
-          <div style="overflow-x: auto;">
+          <div class="mobile-card-table" style="overflow-x: auto;">
             <table class="items-table" id="customersMainTable">
               <thead>
                 <tr>
@@ -1362,6 +1401,15 @@
     <!-- TAB: الجرد والمخزون -->
     <!-- ======================================================= -->
     <section id="tab-inventory" class="tab-content">
+      <div class="section-page-header">
+        <div class="section-page-title-wrap">
+          <div class="section-page-icon">📋</div>
+          <div>
+            <h2 class="section-page-title">إدارة الجرد والمخزون الفعلي</h2>
+            <p class="section-page-sub">مطابقة كميات المستودع ومسح الباركود السريع وإصدار كشوفات الجرد</p>
+          </div>
+        </div>
+      </div>
       <div class="inventory-container">
         
         <!-- Inventory Toolbar -->
@@ -1775,12 +1823,12 @@
             </div>
 
             <!-- فلتر الفترة الزمنية لسجل الفواتير -->
-            <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px 10px;">
-              <span style="font-size: 0.82rem; font-weight: 700; color: #475569;">📅 من:</span>
-              <input type="date" id="invoicesFilterFrom" style="padding: 4px 7px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.82rem;" onchange="renderInvoicesTable()" oninput="renderInvoicesTable()">
-              <span style="font-size: 0.82rem; font-weight: 700; color: #475569;">إلى:</span>
-              <input type="date" id="invoicesFilterTo" style="padding: 4px 7px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.82rem;" onchange="renderInvoicesTable()" oninput="renderInvoicesTable()">
-              <button class="btn btn-sm" onclick="clearInvoicesDateFilter()" style="padding: 3px 8px; background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 0.78rem; color: #64748b; cursor: pointer;">✕ مسح</button>
+            <div class="filter-date-bar" style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 4px 10px;">
+              <span style="font-size: 0.82rem; font-weight: 700;">📅 من:</span>
+              <input type="date" id="invoicesFilterFrom" style="padding: 4px 7px; font-size: 0.82rem;" onchange="renderInvoicesTable()" oninput="renderInvoicesTable()">
+              <span style="font-size: 0.82rem; font-weight: 700;">إلى:</span>
+              <input type="date" id="invoicesFilterTo" style="padding: 4px 7px; font-size: 0.82rem;" onchange="renderInvoicesTable()" oninput="renderInvoicesTable()">
+              <button class="btn btn-sm btn-secondary" onclick="clearInvoicesDateFilter()" style="padding: 3px 8px; font-size: 0.78rem; cursor: pointer;">✕ مسح</button>
             </div>
 
             <!-- زر تبديل الترتيب (الأحدث أولاً / الأقدم أولاً) -->
@@ -1806,11 +1854,11 @@
         </div>
 
         <!-- شريط إحصائيات الفواتير المفلترة السريع -->
-        <div id="invoicesStatsBar" style="display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.6rem 1rem; margin-bottom: 1rem; font-size: 0.84rem;">
+        <div id="invoicesStatsBar" class="stats-inline-bar" style="display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; padding: 0.6rem 1rem; margin-bottom: 1rem; font-size: 0.84rem;">
           <!-- ديناميكي بواسطة JS -->
         </div>
 
-        <div style="overflow-x: auto;">
+        <div class="mobile-card-table" style="overflow-x: auto;">
           <table class="items-table" id="invoicesListTable">
             <thead>
               <tr>
@@ -1925,6 +1973,18 @@
     <!-- TAB 4: الإحصائيات والأرباح -->
     <!-- ======================================================= -->
     <section id="tab-dashboard" class="tab-content">
+      <div class="section-page-header">
+        <div class="section-page-title-wrap">
+          <div class="section-page-icon">📊</div>
+          <div>
+            <h2 class="section-page-title">لوحة الإحصائيات والأرباح المالية</h2>
+            <p class="section-page-sub">تحليل المبيعات النقدية والأقساط ورأس المال وتدفق السندات حسب الفترة</p>
+          </div>
+        </div>
+        <div class="section-page-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="loadDashboard()">🔄 تحديث المؤشرات</button>
+        </div>
+      </div>
       
       <!-- Time Period Filter Toolbar -->
       <div class="dashboard-filter-toolbar">
@@ -2045,7 +2105,7 @@
           <div class="stat-icon blue">💰</div>
           <div class="stat-info" style="flex: 1;">
             <div class="stat-label">إجمالي المبيعات بالفترة</div>
-            <div class="stat-value" id="kpiTotalSales">0 شيكل</div>
+            <div class="stat-value kpi-skeleton" id="kpiTotalSales">0 شيكل</div>
             <div class="stat-sub" id="kpiTotalSalesCountSub">0 فاتورة مبيعات</div>
             <span class="stat-nav-link">عرض فواتير المبيعات ←</span>
           </div>
@@ -2055,7 +2115,7 @@
           <div class="stat-icon green">📈</div>
           <div class="stat-info" style="flex: 1;">
             <div class="stat-label">صافي الأرباح المحققة</div>
-            <div class="stat-value" id="kpiTotalProfit">0 شيكل</div>
+            <div class="stat-value kpi-skeleton" id="kpiTotalProfit">0 شيكل</div>
             <div class="stat-sub" id="kpiProfitMarginSub">هامش الربح: 0%</div>
           </div>
         </div>
@@ -2064,7 +2124,7 @@
           <div class="stat-icon green">💵</div>
           <div class="stat-info" style="flex: 1;">
             <div class="stat-label">مجموع فواتير الدفع الكاش لوحدها</div>
-            <div class="stat-value text-green" id="kpiCashOnlyTotal">0 شيكل</div>
+            <div class="stat-value text-green kpi-skeleton" id="kpiCashOnlyTotal">0 شيكل</div>
             <div class="stat-sub" id="kpiCashOnlyCountSub">0 فاتورة كاش نقدي</div>
             <span class="stat-nav-link">عرض فواتير الكاش فقط ←</span>
           </div>
@@ -2074,7 +2134,7 @@
           <div class="stat-icon purple">📥</div>
           <div class="stat-info" style="flex: 1;">
             <div class="stat-label">مبلغ السندات المقبوضة</div>
-            <div class="stat-value text-purple" id="kpiReceivedVouchersTotal">0 شيكل</div>
+            <div class="stat-value text-purple kpi-skeleton" id="kpiReceivedVouchersTotal">0 شيكل</div>
             <div class="stat-sub" id="kpiReceivedVouchersCountSub">0 سند قبض</div>
             <span class="stat-nav-link">التوجه إلى السندات المقبوضة ←</span>
           </div>
@@ -2684,6 +2744,15 @@
     </div>
 
     <section id="tab-settings" class="tab-content">
+      <div class="section-page-header">
+        <div class="section-page-title-wrap">
+          <div class="section-page-icon">⚙️</div>
+          <div>
+            <h2 class="section-page-title">الإعدادات العامة والأمان وتيليجرام</h2>
+            <p class="section-page-sub">تهيئة الشركة، رموز دخول PIN، ربط بوت تيليجرام والنسخ الاحتياطي</p>
+          </div>
+        </div>
+      </div>
       
       <!-- Settings Security Header Bar -->
       <div class="settings-security-bar">
@@ -4926,12 +4995,12 @@
   <script src="/js/warranties.js?v=11.0.8" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.1.0" defer></script>
-  <script src="/js/pwa.js?v=12.1.0" defer></script>
+  <script src="/js/app.js?v=12.2.0" defer></script>
+  <script src="/js/pwa.js?v=12.2.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
-  <script src="/js/pin-barcode.js?v=12.1.0" defer></script>
-  <script src="/js/admin-ui.js?v=12.1.0" defer></script>
+  <script src="/js/pin-barcode.js?v=12.2.0" defer></script>
+  <script src="/js/admin-ui.js?v=12.2.0" defer></script>
 
 
 

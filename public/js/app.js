@@ -4744,21 +4744,21 @@ function renderInvoicesTable() {
 
     return `
       <tr style="${isQuotation ? 'background:#faf5ff;' : (isPurchase ? 'background:#f0fdf4;' : (isSalesReturn ? 'background:#fff7ed;' : ''))}">
-        <td>
+        <td data-label="رقم الفاتورة">
           <strong style="color: ${isQuotation ? '#7c3aed' : 'var(--primary-dark)'};">#${inv.invoiceNumber || inv.id}</strong>
           <div style="margin-top: 3px;">${typeBadge}</div>
         </td>
-        <td style="font-size: 0.82rem; color: var(--text-muted);">${dateStr}</td>
-        <td><strong>${escapeHtml(inv.employeeName || 'الشامل لايت')}</strong></td>
-        <td>
+        <td data-label="التاريخ والوقت" style="font-size: 0.82rem; color: var(--text-muted);">${dateStr}</td>
+        <td data-label="الموظف"><strong>${escapeHtml(inv.employeeName || 'الشامل لايت')}</strong></td>
+        <td data-label="الزبون">
           <div>${partyCodeBadge}<strong>${escapeHtml(partyDisplay)}</strong></div>
           ${inv.customerPhone ? `<div style="font-size: 0.78rem; color: var(--text-muted); direction: ltr; text-align: right;">${escapeHtml(inv.customerPhone)}</div>` : ''}
         </td>
-        <td>${payBadge}</td>
-        <td style="font-weight: 800; font-size: 1.05rem;">${invTotal.toLocaleString('en-US')} ${currency}</td>
-        <td>${profitDisplay}</td>
-        <td>${tgBadge}</td>
-        <td>
+        <td data-label="طريقة الدفع">${payBadge}</td>
+        <td data-label="إجمالي الفاتورة" style="font-weight: 800; font-size: 1.05rem;">${invTotal.toLocaleString('en-US')} ${currency}</td>
+        <td data-label="صافي الربح">${profitDisplay}</td>
+        <td data-label="تيليجرام">${tgBadge}</td>
+        <td data-label="إجراءات">
           <div style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
             <button class="btn btn-sm btn-primary" onclick="openInvoiceViewModalById('${inv.id}')" title="معاينة وطباعة">
               🖨️ عرض (${(inv.items || []).length})
@@ -5061,24 +5061,24 @@ async function loadDashboard() {
 
       // 1. مؤشرات المبيعات والأرباح والفواتير النقدية والسندات
       const totalSalesEl = document.getElementById('kpiTotalSales');
-      if (totalSalesEl) totalSalesEl.textContent = fmt(stats.totalSales);
+      if (totalSalesEl) { totalSalesEl.textContent = fmt(stats.totalSales); totalSalesEl.classList.remove('kpi-skeleton'); }
       const totalSalesSub = document.getElementById('kpiTotalSalesCountSub');
       if (totalSalesSub) totalSalesSub.textContent = `${stats.salesInvoicesCount || 0} فاتورة مبيعات`;
 
       const totalProfitEl = document.getElementById('kpiTotalProfit');
-      if (totalProfitEl) totalProfitEl.textContent = `${(stats.totalProfit || 0) >= 0 ? '+' : ''}${fmt(stats.totalProfit)}`;
+      if (totalProfitEl) { totalProfitEl.textContent = `${(stats.totalProfit || 0) >= 0 ? '+' : ''}${fmt(stats.totalProfit)}`; totalProfitEl.classList.remove('kpi-skeleton'); }
       const profitMarginSub = document.getElementById('kpiProfitMarginSub');
       if (profitMarginSub) profitMarginSub.textContent = `هامش الربح: ${stats.profitMarginPercentage || 0}%`;
 
       // مجموع فواتير الدفع الكاش لوحدها
       const cashOnlyEl = document.getElementById('kpiCashOnlyTotal');
-      if (cashOnlyEl) cashOnlyEl.textContent = fmt(stats.cashSales);
+      if (cashOnlyEl) { cashOnlyEl.textContent = fmt(stats.cashSales); cashOnlyEl.classList.remove('kpi-skeleton'); }
       const cashOnlySub = document.getElementById('kpiCashOnlyCountSub');
       if (cashOnlySub) cashOnlySub.textContent = `${stats.cashInvoicesCount || 0} فاتورة كاش نقدي (${stats.cashSalesPercentage || 0}%)`;
 
       // مبلغ السندات المقبوضة
       const recVchEl = document.getElementById('kpiReceivedVouchersTotal');
-      if (recVchEl) recVchEl.textContent = fmt(stats.receivedVouchersTotal);
+      if (recVchEl) { recVchEl.textContent = fmt(stats.receivedVouchersTotal); recVchEl.classList.remove('kpi-skeleton'); }
       const recVchSub = document.getElementById('kpiReceivedVouchersCountSub');
       if (recVchSub) recVchSub.textContent = `${stats.receivedVouchersCount || 0} سند قبض`;
 
@@ -5229,6 +5229,10 @@ async function loadDashboard() {
     }
   } catch (err) {
     console.error('فشل جلب الإحصائيات:', err);
+  } finally {
+    ['kpiTotalSales', 'kpiTotalProfit', 'kpiCashOnlyTotal', 'kpiReceivedVouchersTotal'].forEach(id => {
+      document.getElementById(id)?.classList.remove('kpi-skeleton');
+    });
   }
 }
 
@@ -5829,24 +5833,24 @@ function renderReceiptsTable() {
 
     return `
       <tr style="${isPayment ? 'background:#fff8f8;' : ''}">
-        <td>
+        <td data-label="رقم السند">
           <strong style="font-family: monospace; font-size: 0.95rem;">#${r.voucherNumber || r.receiptNumber || r.id}</strong>
           <div style="margin-top: 3px;">${typeBadge}</div>
         </td>
-        <td style="font-size: 0.85rem;">
+        <td data-label="التاريخ" style="font-size: 0.85rem;">
           <div>${dateStr}</div>
         </td>
-        <td>
+        <td data-label="الزبون">
           <div>${partyCodeBadge}<strong>${escapeHtml(partyName)}</strong></div>
           ${r.customerPhone ? `<div style="font-size: 0.75rem; color: var(--text-muted); direction: ltr; text-align: right;">${escapeHtml(r.customerPhone)}</div>` : ''}
           ${r.notes ? `<div style="font-size: 0.75rem; color: #64748b; margin-top: 2px;">${escapeHtml(r.notes)}</div>` : ''}
         </td>
-        <td style="font-weight: 800; color: ${isPayment ? '#b91c1c' : 'var(--success-dark)'}; font-size: 1.05rem;">
+        <td data-label="المبلغ" style="font-weight: 800; color: ${isPayment ? '#b91c1c' : 'var(--success-dark)'}; font-size: 1.05rem;">
           ${(parseFloat(r.amount) || 0).toLocaleString('en-US')} ${cur}
         </td>
-        <td>${methodBadges[r.paymentMethod] || '<span class="badge badge-success">💵 نقداً</span>'}</td>
-        <td style="font-size: 0.88rem;">${escapeHtml(r.employeeName || 'الشامل لايت')}</td>
-        <td>
+        <td data-label="الدفع">${methodBadges[r.paymentMethod] || '<span class="badge badge-success">💵 نقداً</span>'}</td>
+        <td data-label="الموظف" style="font-size: 0.88rem;">${escapeHtml(r.employeeName || 'الشامل لايت')}</td>
+        <td data-label="إجراءات">
           <div style="display: flex; gap: 0.4rem;">
             <button class="btn btn-sm btn-primary" onclick="viewReceipt('${r.id}')" title="معاينة وطباعة">
               <span>🖨️</span>
@@ -6879,6 +6883,10 @@ async function loadCustomers() {
     if (typeof showToast === 'function') {
       showToast('تعذر جلب أرصدة الزبائن والموردين من الخادم، يرجى المحاولة مجدداً', 'warning');
     }
+  } finally {
+    ['custTabTotalDebts', 'custTabCreditTotal', 'custTabNetBalance', 'custTabTotalCount'].forEach(id => {
+      document.getElementById(id)?.classList.remove('kpi-skeleton');
+    });
   }
 }
 
@@ -7126,14 +7134,15 @@ function renderCustomerTab() {
   const elStatsSummary = document.getElementById('custTabStatsSummary');
   const elBadgeCount = document.getElementById('custTableCountBadge');
 
-  if (elTotalDebts) elTotalDebts.textContent = `${totalDebit.toLocaleString('en-US')} ${cur}`;
+  if (elTotalDebts) { elTotalDebts.textContent = `${totalDebit.toLocaleString('en-US')} ${cur}`; elTotalDebts.classList.remove('kpi-skeleton'); }
   if (elDebtorsSub) elDebtorsSub.textContent = `${countDebtors} حساب مدين (عليهم مبالغ)`;
 
-  if (elCreditTotal) elCreditTotal.textContent = `${totalCredit.toLocaleString('en-US')} ${cur}`;
+  if (elCreditTotal) { elCreditTotal.textContent = `${totalCredit.toLocaleString('en-US')} ${cur}`; elCreditTotal.classList.remove('kpi-skeleton'); }
   if (elCreditorsSub) elCreditorsSub.textContent = `${countCreditors} حساب دائن (لهم مستحقات وأرصدة)`;
 
   if (elNetBalance) {
     elNetBalance.textContent = `${Math.abs(netBalance).toLocaleString('en-US')} ${cur}`;
+    elNetBalance.classList.remove('kpi-skeleton');
   }
   if (elNetLabel) {
     elNetLabel.textContent = netBalance > 0 ? 'صافي مطلوب لصالح المعرض (+)' : (netBalance < 0 ? 'صافي التزام دائن على المعرض (-)' : 'الرصيد الصافي متوازن');
@@ -7154,7 +7163,7 @@ function renderCustomerTab() {
     elNetCard.className = netBalance >= 0 ? 'card cust-kpi-card net-positive' : 'card cust-kpi-card net-negative';
   }
 
-  if (elTotalCount) elTotalCount.textContent = `${totalCount} حساب (${countCustomers} زبون، ${countSuppliers} مورد)`;
+  if (elTotalCount) { elTotalCount.textContent = `${totalCount} حساب (${countCustomers} زبون، ${countSuppliers} مورد)`; elTotalCount.classList.remove('kpi-skeleton'); }
   if (elStatsSummary) elStatsSummary.textContent = `${countDebtors} مدين | ${countCreditors} دائن | ${countSettled} خالص`;
 
   // تطبيق الفلاتر بدقة
@@ -7413,8 +7422,8 @@ function renderCustomerTab() {
 
     return `
       <tr class="${rowClass}">
-        <td style="font-family: monospace; font-weight: 700; color: #475569; text-align: center;">#${escapeHtml(c.systemNumber || '--')}</td>
-        <td>
+        <td data-label="رقم الحساب" style="font-family: monospace; font-weight: 700; color: #475569; text-align: center;">#${escapeHtml(c.systemNumber || '--')}</td>
+        <td data-label="الاسم والنوع">
           <div style="display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
             ${timer.isUrgentRed ? '<span title="يقترب من أو تجاوز 30 يوماً بدون سداد">🚨</span>' : ''}
             <strong style="font-size: 0.95rem; color: #0f172a;">${escapeHtml(c.name)}</strong>
@@ -7424,10 +7433,10 @@ function renderCustomerTab() {
             }
           </div>
         </td>
-        <td>
+        <td data-label="الهاتف">
           ${c.phone ? `<span style="direction: ltr; display: inline-block;">📞 ${escapeHtml(c.phone)}</span>` : '<span style="color:#94a3b8;">--</span>'}
         </td>
-        <td style="text-align: center;">
+        <td data-label="الرصيد الحالي" style="text-align: center;">
           ${debtBadgeHtml}
           ${c.lastBalanceDiffDate || c.lastBalanceChangeDate ? `
             <div style="font-size:0.75rem; color:#4f46e5; margin-top:0.25rem; font-weight:700; background:#eef2ff; padding:2px 6px; border-radius:4px; border:1px solid #c7d2fe;">
@@ -7435,9 +7444,9 @@ function renderCustomerTab() {
             </div>
           ` : ''}
         </td>
-        <td style="text-align: center;">${timerHtml}</td>
-        <td style="font-size: 0.85rem; color: #64748b;">${escapeHtml(c.notes || '--')}</td>
-        <td>
+        <td data-label="آخر حركة" style="text-align: center;">${timerHtml}</td>
+        <td data-label="ملاحظات" style="font-size: 0.85rem; color: #64748b;">${escapeHtml(c.notes || '--')}</td>
+        <td data-label="إجراءات">
           <div style="display: flex; gap: 0.35rem; justify-content: center; flex-wrap: wrap;">
             ${isSupp ? `
               <button class="btn btn-xs btn-success" onclick="quickIssueReceiptForCustomer('${c.id}')" title="إصدار سند صرف / دفع للمورد">

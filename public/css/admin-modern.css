@@ -340,12 +340,257 @@ body.sidebar-collapsed .app-sidebar .nav-tab-btn .badge {
   background: var(--adm-bg-subtle);
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.45rem;
   flex-shrink: 0;
+}
+
+.sidebar-footer-badges {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sidebar-footer .header-info-badge {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 0.74rem !important;
+  padding: 0.32rem 0.6rem !important;
+  border-radius: 9px !important;
+  background: var(--adm-bg-surface) !important;
+  border: 1px solid var(--adm-border) !important;
+  color: var(--adm-text-secondary) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 body.sidebar-collapsed .sidebar-footer {
   display: none;
+}
+
+/* ─── Unified Section Page Header Banner ─── */
+.section-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.95rem 1.2rem;
+  margin-bottom: 1rem;
+  border-radius: 16px;
+  background: var(--adm-bg-surface);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-xs);
+}
+
+.section-page-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.78rem;
+  min-width: 0;
+}
+
+.section-page-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--adm-primary-soft);
+  border: 1px solid var(--adm-primary-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+  flex-shrink: 0;
+}
+
+.section-page-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--adm-text);
+  line-height: 1.3;
+}
+
+.section-page-sub {
+  margin: 0.1rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--adm-text-muted);
+}
+
+.section-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* ─── Sticky Split POS Workspace (Create Invoice) ─── */
+@media (min-width: 1025px) {
+  .invoice-create-container > .invoice-summary-card {
+    position: sticky;
+    top: 74px;
+    max-height: calc(100vh - 92px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+
+/* ─── Catalog Product Card Visual Balance & Aspect Ratio ─── */
+.view-grid-mode .product-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.view-grid-mode .product-img-wrapper {
+  aspect-ratio: 4 / 3;
+  height: auto !important;
+  min-height: 170px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--adm-border);
+  padding: 0.55rem;
+}
+
+.view-grid-mode .product-img-wrapper img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.product-img-preview-overlay {
+  opacity: 0;
+  transition: opacity 0.18s ease !important;
+}
+
+.product-card:hover .product-img-preview-overlay {
+  opacity: 1;
+}
+
+.product-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.45;
+  min-height: 2.8rem;
+}
+
+.product-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.product-actions {
+  margin-top: auto;
+}
+
+/* ─── Soft Skeleton Loader Shimmer ─── */
+@keyframes admSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.kpi-skeleton {
+  position: relative;
+  color: transparent !important;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--adm-bg-muted) 25%, var(--adm-border) 50%, var(--adm-bg-muted) 75%);
+  background-size: 200% 100%;
+  animation: admSkeletonShimmer 1.3s ease-in-out infinite;
+  min-width: 88px;
+  display: inline-block;
+  user-select: none;
+}
+
+/* ─── Filter Date Bars & Inline Bar Utilities (Light/Dark Friendly) ─── */
+.filter-date-bar,
+.stats-inline-bar {
+  background: var(--adm-bg-subtle) !important;
+  border: 1px solid var(--adm-border-strong) !important;
+  color: var(--adm-text-secondary) !important;
+  border-radius: 10px !important;
+}
+
+.filter-date-bar input[type="date"] {
+  background: var(--adm-bg-surface) !important;
+  color: var(--adm-text) !important;
+  border: 1px solid var(--adm-border-strong) !important;
+  border-radius: 7px !important;
+}
+
+/* ─── Mobile Responsive Table Cards (max-width: 768px) ─── */
+@media (max-width: 768px) {
+  .section-page-header {
+    padding: 0.78rem 0.9rem;
+    gap: 0.65rem;
+  }
+
+  .section-page-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 1.1rem;
+  }
+
+  .section-page-title {
+    font-size: 0.95rem;
+  }
+
+  .mobile-card-table {
+    border: none !important;
+    background: transparent !important;
+  }
+
+  .mobile-card-table > table,
+  .mobile-card-table > table > tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .mobile-card-table > table > thead {
+    display: none;
+  }
+
+  .mobile-card-table > table > tbody > tr {
+    display: block;
+    background: var(--adm-bg-surface) !important;
+    border: 1px solid var(--adm-border-strong) !important;
+    border-radius: 14px;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.75rem;
+    box-shadow: var(--adm-shadow-xs);
+  }
+
+  .mobile-card-table > table > tbody > tr > td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.42rem 0 !important;
+    border-bottom: 1px dashed var(--adm-border) !important;
+    text-align: end !important;
+    width: 100% !important;
+    flex-wrap: wrap;
+  }
+
+  .mobile-card-table > table > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.75rem;
+    font-weight: 800;
+    color: var(--adm-text-muted);
+    text-align: start;
+    flex-shrink: 0;
+  }
+
+  .mobile-card-table > table > tbody > tr > td:last-child {
+    border-bottom: none !important;
+    padding-top: 0.6rem !important;
+    justify-content: flex-start;
+  }
+
+  .mobile-card-table > table > tbody > tr > td:last-child::before {
+    display: none;
+  }
 }
 
 /* ─── Main Area & Slim Sticky Topbar ─── */
@@ -823,6 +1068,100 @@ html[data-theme="dark"] #customersMainTableBody td strong {
 
 html[data-theme="dark"] #customersMainTableBody tr:not(.urgent-debt-row) td {
   color: var(--adm-text-secondary) !important;
+}
+
+/* ─── Extra Dark Mode Cleanup for Inline Light Components ─── */
+html[data-theme="dark"] .employee-pricing-box {
+  background: var(--adm-bg-elevated) !important;
+  border-color: var(--adm-border) !important;
+}
+
+html[data-theme="dark"] .prod-cost-field {
+  background: rgba(124, 58, 237, 0.14) !important;
+  border-color: rgba(167, 139, 250, 0.35) !important;
+}
+
+html[data-theme="dark"] .prod-cost-field .price-label,
+html[data-theme="dark"] .prod-cost-field .cost-hidden-hint {
+  color: #c4b5fd !important;
+}
+
+html[data-theme="dark"] .prod-cost-field .cost-hidden-hint {
+  background: rgba(139, 92, 246, 0.22) !important;
+}
+
+html[data-theme="dark"] #btnToggleAllCapital {
+  background: rgba(124, 58, 237, 0.14) !important;
+  border-color: rgba(167, 139, 250, 0.45) !important;
+  color: #ddd6fe !important;
+}
+
+html[data-theme="dark"] .catalog-pagination-box,
+html[data-theme="dark"] .zero-stock-divider {
+  background: var(--adm-bg-surface) !important;
+  border-color: var(--adm-border-strong) !important;
+  color: var(--adm-text-secondary) !important;
+}
+
+html[data-theme="dark"] .catalog-pagination-box strong {
+  color: var(--adm-text) !important;
+}
+
+html[data-theme="dark"] #tab-create-invoice .invoice-summary-card .card-header {
+  background: var(--adm-bg-elevated) !important;
+}
+
+html[data-theme="dark"] #tab-create-invoice .invoice-summary-card .card-title,
+html[data-theme="dark"] #warrantyDurationBlock label,
+html[data-theme="dark"] #warrantyDurationBlock > div {
+  color: #93c5fd !important;
+}
+
+html[data-theme="dark"] #warrantyDurationBlock {
+  background: rgba(30, 58, 138, 0.28) !important;
+  border-color: rgba(59, 130, 246, 0.4) !important;
+}
+
+html[data-theme="dark"] #summaryInstallmentBreakdown,
+html[data-theme="dark"] #customPriceBlock {
+  background: rgba(180, 83, 9, 0.18) !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] #invoicesStatsBar span {
+  color: var(--adm-text-secondary) !important;
+}
+
+html[data-theme="dark"] #invoicesStatsBar strong {
+  color: var(--adm-text) !important;
+}
+
+html[data-theme="dark"] #invoicesTableBody tr,
+html[data-theme="dark"] #receiptsTableBody tr {
+  background: transparent !important;
+}
+
+html[data-theme="dark"] #tab-catalog .brand-compact-hub,
+html[data-theme="dark"] #tab-inventory .brand-compact-hub,
+html[data-theme="dark"] .dashboard-filter-toolbar {
+  background: var(--adm-bg-surface) !important;
+  border-color: var(--adm-border) !important;
+}
+
+html[data-theme="dark"] .items-table th {
+  background: var(--adm-bg-elevated) !important;
+  color: var(--adm-text-secondary) !important;
+}
+
+html[data-theme="dark"] .items-table tr:hover td {
+  background-color: var(--adm-primary-soft) !important;
+}
+
+html[data-theme="dark"] .stat-card,
+html[data-theme="dark"] .chart-card {
+  background: var(--adm-bg-surface) !important;
+  border-color: var(--adm-border) !important;
 }
 
 /* ─── PIN Lock Screen Modern Glassmorphic Upgrade ─── */
