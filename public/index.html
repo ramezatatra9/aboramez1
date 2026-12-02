@@ -77,8 +77,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=12.0.0">
-  <link rel="stylesheet" href="/css/admin-modern.css?v=12.0.0">
+  <link rel="stylesheet" href="/css/style.css?v=12.1.0">
+  <link rel="stylesheet" href="/css/admin-modern.css?v=12.1.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -258,9 +258,14 @@
         <button type="button" class="pin-key" onclick="pinKeyPress('7')"><span class="k-num">7</span><span class="k-sub">PQRS</span></button>
         <button type="button" class="pin-key" onclick="pinKeyPress('8')"><span class="k-num">8</span><span class="k-sub">TUV</span></button>
         <button type="button" class="pin-key" onclick="pinKeyPress('9')"><span class="k-num">9</span><span class="k-sub">WXYZ</span></button>
-        <button type="button" class="pin-key pin-key-empty"></button>
+        <button type="button" class="pin-key pin-key-clear" onclick="resetPinBuffer()" title="مسح كافة الأرقام" aria-label="مسح رمز الدخول"><span class="k-clear">مسح</span></button>
         <button type="button" class="pin-key" onclick="pinKeyPress('0')"><span class="k-num">0</span></button>
-        <button type="button" class="pin-key pin-key-del" onclick="pinKeyDelete()">⌫</button>
+        <button type="button" class="pin-key pin-key-del" onclick="pinKeyDelete()" title="حذف الرقم الأخير" aria-label="حذف الرقم الأخير">⌫</button>
+      </div>
+
+      <div class="pin-sync-status" id="pinSyncStatusPill">
+        <span class="pin-status-dot"></span>
+        <span>أدخل رمز الدخول المعتمد (أو استخدم لوحة المفاتيح)</span>
       </div>
     </div>
   </div>
@@ -4921,12 +4926,12 @@
   <script src="/js/warranties.js?v=11.0.8" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=11.0.8" defer></script>
-  <script src="/js/pwa.js?v=11.0.8" defer></script>
+  <script src="/js/app.js?v=12.1.0" defer></script>
+  <script src="/js/pwa.js?v=12.1.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
-  <script src="/js/pin-barcode.js?v=12.0.0" defer></script>
-  <script src="/js/admin-ui.js?v=12.0.0" defer></script>
+  <script src="/js/pin-barcode.js?v=12.1.0" defer></script>
+  <script src="/js/admin-ui.js?v=12.1.0" defer></script>
 
 
 

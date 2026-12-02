@@ -757,8 +757,11 @@ function bumpCacheVersion(key) {
 // نمط Stale-While-Revalidate مع دمج الطلبات المتزامنة (Single-Flight) وحماية ترتيب الكتابة
 async function swrFetch({ key, getCache, getTime, ttlMs, force = false, fetcher }) {
   const cached = getCache();
-  const hasCached = cached !== null && cached !== undefined;
-  const age = Date.now() - getTime();
+  const cacheTime = typeof getTime === 'function' ? getTime() : 0;
+  // حماية حاسمة: المصفوفة الفارغة عند فشل الإقلاع (length === 0 && cacheTime === 0) ليست كاشاً صالحاً
+  const isUnloadedEmpty = Array.isArray(cached) && cached.length === 0 && cacheTime === 0;
+  const hasCached = cached !== null && cached !== undefined && !isUnloadedEmpty;
+  const age = Date.now() - cacheTime;
 
   if (!force && hasCached) {
     if (age >= ttlMs && supabase && !_inflightFetch[key]) {
@@ -806,7 +809,7 @@ function filterCleanSuppliers(list) {
 }
 
 // جلب صفحات جدول مستقل بأعمدة محددة وترتيب مستقر
-async function fetchPaginatedTable(table, { baseCols, extCols, orderBy = 'createdAt', ascending = false, pageSize = 1000, timeoutMs = 8000 } = {}) {
+async function fetchPaginatedTable(table, { baseCols, extCols, orderBy = 'createdAt', ascending = false, pageSize = 1000, timeoutMs = 15000 } = {}) {
   if (!supabase) return null;
   const useExt = extCols && !_useBaseSchema[table];
   let cols = useExt ? extCols : baseCols;
@@ -901,7 +904,7 @@ async function fetchCustomersFromSupabase(startVer) {
     orderBy: 'name',
     ascending: true,
     pageSize: 1000,
-    timeoutMs: 8000
+    timeoutMs: 15000
   });
   if (!Array.isArray(rows)) return null;
   if (startVer !== undefined && startVer !== _cacheVersion.customers) return null;
@@ -917,7 +920,7 @@ async function fetchSuppliersFromSupabase(startVer) {
     orderBy: 'name',
     ascending: true,
     pageSize: 1000,
-    timeoutMs: 8000
+    timeoutMs: 15000
   });
   if (!Array.isArray(rows)) return null;
   if (startVer !== undefined && startVer !== _cacheVersion.suppliers) return null;
@@ -3605,6 +3608,10 @@ const dataStore = {
       };
     }
 
+    if (supabase && (_customersCache === null || (_customersCacheTime === 0 && (!Array.isArray(_customersCache) || _customersCache.length === 0)))) {
+      try { await this.getCustomersAsync(true); } catch (_) {}
+    }
+
     const customers = this.getCustomers();
     const now = new Date().toISOString();
 
@@ -3866,6 +3873,10 @@ const dataStore = {
         error: 'الحد الأقصى لدفعة الموردين هو 500 سجل',
         summary: { totalReceived: items.length, created: 0, updated: 0, unchanged: 0, failed: 0, errors: [] }
       };
+    }
+
+    if (supabase && (_suppliersCache === null || (_suppliersCacheTime === 0 && (!Array.isArray(_suppliersCache) || _suppliersCache.length === 0)))) {
+      try { await this.getSuppliersAsync(true); } catch (_) {}
     }
 
     const suppliers = this.getSuppliers();

@@ -6806,14 +6806,33 @@ function openAddProductModalForInvoice() {
 // ============================================================
 async function loadCustomers() {
   try {
+    const fetchOpts = { cache: 'no-store' };
     const [resCust, resSupp] = await Promise.all([
-      fetch('/api/customers'),
-      fetch('/api/suppliers')
+      fetch('/api/customers', fetchOpts),
+      fetch('/api/suppliers', fetchOpts)
     ]);
-    const dataCust = await resCust.json();
-    const dataSupp = await resSupp.json();
+    let dataCust = resCust.ok ? await resCust.json() : { customers: [] };
+    let dataSupp = resSupp.ok ? await resSupp.json() : { suppliers: [] };
 
-    const customersList = (dataCust.customers || []).map(c => {
+    let rawCustomersArr = Array.isArray(dataCust.customers) ? dataCust.customers : [];
+    let rawSuppliersArr = Array.isArray(dataSupp.suppliers) ? dataSupp.suppliers : [];
+
+    // حماية ضد رجوع مصفوفة فارغة مؤقتة من الخادم السحابي عند التشغيل البارد
+    if ((rawCustomersArr.length === 0 && rawSuppliersArr.length === 0) || !resCust.ok || !resSupp.ok) {
+      try {
+        const retryRes = await fetch('/api/customers?includeSuppliers=true&force=1', fetchOpts);
+        if (retryRes.ok) {
+          const retryData = await retryRes.json();
+          const allAccounts = Array.isArray(retryData.customers) ? retryData.customers : [];
+          if (allAccounts.length > 0) {
+            rawCustomersArr = allAccounts.filter(a => !a.isSupplier && a.accountType !== 'supplier');
+            rawSuppliersArr = allAccounts.filter(a => a.isSupplier || a.accountType === 'supplier');
+          }
+        }
+      } catch (_) {}
+    }
+
+    const customersList = rawCustomersArr.map(c => {
       // shamelBalance: الرصيد النهائي من الشامل — لا يتأثر بالسندات/الفواتير المحلية
       // إن لم يكن موجوداً (سجلات قديمة قبل المزامنة) نستخدم balance كبديل مؤقت
       const displayBal = c.shamelBalance !== undefined ? parseFloat(c.shamelBalance) || 0 : parseFloat(c.balance) || 0;
@@ -6827,7 +6846,7 @@ async function loadCustomers() {
       };
     });
 
-    const suppliersList = (dataSupp.suppliers || []).map(s => {
+    const suppliersList = rawSuppliersArr.map(s => {
       // shamelBalance: الرصيد النهائي من الشامل — هذا هو ما يُعرَض في الجدول
       const displayBal = s.shamelBalance !== undefined ? parseFloat(s.shamelBalance) || 0 : parseFloat(s.balance) || 0;
       return {
@@ -6857,6 +6876,9 @@ async function loadCustomers() {
     renderCustomerTab();
   } catch (err) {
     console.error('فشل جلب الزبائن والموردين:', err);
+    if (typeof showToast === 'function') {
+      showToast('تعذر جلب أرصدة الزبائن والموردين من الخادم، يرجى المحاولة مجدداً', 'warning');
+    }
   }
 }
 
@@ -7206,17 +7228,60 @@ function renderCustomerTab() {
     const _bal = parseFloat(c.balance) || 0;
     const _isSupp = Boolean(c.isSupplier);
     const _hasDebt = _isSupp ? (_bal < 0) : (_bal > 0);
-    if (!_hasDebt) return { daysSince: 0, isUrgentRed: false };
+    const _isCredit = _isSupp ? (_bal > 0) : (_bal < 0);
     const _normName = c.name ? c.name.trim().toLowerCase() : null;
     const _rMap = window._latestReceiptMap;
     const _iMap = window._latestInvoiceMap;
-    const _lr = (c.id && _rMap.get(c.id)) || (c.systemNumber && _rMap.get(c.systemNumber)) || (_normName && _rMap.get(_normName));
-    const _li = (c.id && _iMap.get(c.id)) || (c.systemNumber && _iMap.get(c.systemNumber)) || (_normName && _iMap.get(_normName));
-    let _latestMs = new Date(c.updatedAt || c.syncedAt || c.createdAt || 0).getTime();
-    if (_lr && _lr.dateMs > _latestMs) _latestMs = _lr.dateMs;
-    if (_li && _li.dateMs > _latestMs) _latestMs = _li.dateMs;
-    const _daysSince = _latestMs ? Math.max(0, Math.floor((_now_cust - _latestMs) / 86400000)) : 999;
-    return { daysSince: _daysSince, isUrgentRed: _daysSince >= 25 };
+    const _lrEntry = (c.id && _rMap.get(c.id)) || (c.systemNumber && _rMap.get(c.systemNumber)) || (_normName && _rMap.get(_normName));
+    const _liEntry = (c.id && _iMap.get(c.id)) || (c.systemNumber && _iMap.get(c.systemNumber)) || (_normName && _iMap.get(_normName));
+
+    let _latestMs = 0;
+    let _movementLabel = _hasDebt ? 'تاريخ تثبيت الرصيد' : (_bal === 0 ? 'حساب مطابق وخالص' : 'رصيد دائن');
+    let _movementSubText = `الرصيد: ${Math.abs(_bal).toLocaleString('en-US')} ${cur}`;
+
+    const _fallbackMs = new Date(c.lastBalanceDiffDate || c.lastBalanceChangeDate || c.updatedAt || c.syncedAt || c.createdAt || 0).getTime();
+    if (!isNaN(_fallbackMs) && _fallbackMs > 0) {
+      _latestMs = _fallbackMs;
+    }
+    if (_lrEntry && _lrEntry.dateMs >= _latestMs) {
+      _latestMs = _lrEntry.dateMs;
+      const _r = _lrEntry.item;
+      _movementLabel = _isSupp ? `سند صرف #${_r.receiptNumber || ''}` : `سند قبض #${_r.receiptNumber || ''}`;
+      _movementSubText = `مبلغ: ${(parseFloat(_r.amount) || 0).toLocaleString('en-US')} ${cur}`;
+    }
+    if (_liEntry && _liEntry.dateMs >= _latestMs) {
+      _latestMs = _liEntry.dateMs;
+      const _inv = _liEntry.item;
+      _movementLabel = `فاتورة #${_inv.invoiceNumber || ''}`;
+      _movementSubText = `إجمالي: ${(parseFloat(_inv.summary?.totalAmount ?? _inv.total) || 0).toLocaleString('en-US')} ${cur}`;
+    }
+
+    let _daysSince = 0;
+    let _dateFormatted = '--';
+    let _timeFormatted = '';
+    if (_latestMs > 0) {
+      const _d = new Date(_latestMs);
+      _daysSince = Math.max(0, Math.floor((_now_cust - _latestMs) / 86400000));
+      _dateFormatted = _d.toISOString().split('T')[0];
+      try {
+        _timeFormatted = _d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      } catch (_) {}
+    }
+
+    const _isNear30 = _hasDebt && (_daysSince >= 25 && _daysSince < 30);
+    const _isOver30 = _hasDebt && (_daysSince >= 30);
+    return {
+      hasDebt: _hasDebt,
+      isCredit: _isCredit,
+      daysSince: _daysSince,
+      dateFormatted: _dateFormatted,
+      timeFormatted: _timeFormatted,
+      movementLabel: _movementLabel,
+      movementSubText: _movementSubText,
+      isNear30: _isNear30,
+      isOver30: _isOver30,
+      isUrgentRed: _isNear30 || _isOver30
+    };
   }
 
   const timerCache = new Map();

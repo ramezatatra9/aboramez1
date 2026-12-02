@@ -1664,9 +1664,12 @@ app.delete('/api/warranties/:id', async (req, res) => {
 
 // Ø¬Ù„Ø¨ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª
 app.get('/api/settings', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
   try {
+    const force = req.query.force === '1';
     const settings = typeof dataStore.getSettingsAsync === 'function'
-      ? await dataStore.getSettingsAsync()
+      ? await dataStore.getSettingsAsync(force)
       : dataStore.getSettings();
     res.json({ success: true, settings });
   } catch (err) {
@@ -2111,7 +2114,10 @@ app.post('/api/receipts', async (req, res) => {
 
 // Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙˆØ§Ù„Ø£Ø±ØµØ¯Ø© (Ù…Ø¹ Ø¥Ù…ÙƒØ§Ù†ÙŠØ© ØªØ¶Ù…ÙŠÙ† Ø§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ† ÙƒØ­Ø³Ø§Ø¨Ø§Øª)
 app.get('/api/customers', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
   try {
+    const force = req.query.force === '1' || req.query.refresh === '1';
     const includeHistory = req.query.includeHistory === '1' || req.query.full === '1';
     const slimFn = typeof dataStore.slimCustomerForList === 'function'
       ? (c => dataStore.slimCustomerForList(c, { includeHistory }))
@@ -2135,7 +2141,7 @@ app.get('/api/customers', async (req, res) => {
       return res.json({ success: true, customers, pagination: result.pagination });
     }
 
-    const rawList = typeof dataStore.getCustomersAsync === 'function' ? await dataStore.getCustomersAsync() : dataStore.getCustomers();
+    const rawList = typeof dataStore.getCustomersAsync === 'function' ? await dataStore.getCustomersAsync(force) : dataStore.getCustomers();
     const customers = rawList.map(c => slimFn({
       ...c,
       accountType: 'customer',
@@ -2144,7 +2150,7 @@ app.get('/api/customers', async (req, res) => {
     }));
 
     if (req.query.includeSuppliers === 'true' || req.query.allAccounts === 'true') {
-      const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync() : dataStore.getSuppliers();
+      const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync(force) : dataStore.getSuppliers();
       const suppliers = rawSuppList.map(s => {
         const rawBal = parseFloat(s.balance) || 0;
         return slimFn({
@@ -2184,7 +2190,10 @@ app.get('/api/customers', async (req, res) => {
 });
 
 app.get('/api/suppliers', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
   try {
+    const force = req.query.force === '1' || req.query.refresh === '1';
     const includeHistory = req.query.includeHistory === '1' || req.query.full === '1';
     const slimFn = typeof dataStore.slimCustomerForList === 'function'
       ? (s => dataStore.slimCustomerForList(s, { includeHistory }))
@@ -2206,7 +2215,7 @@ app.get('/api/suppliers', async (req, res) => {
       return res.json({ success: true, suppliers, pagination: result.pagination });
     }
 
-    const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync() : dataStore.getSuppliers();
+    const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync(force) : dataStore.getSuppliers();
     const suppliers = rawSuppList.map(function(s) {
       var displayBal = s.shamelBalance !== undefined ? s.shamelBalance : (parseFloat(s.balance) || 0);
       return slimFn(Object.assign({}, s, { balance: displayBal }));
@@ -2300,8 +2309,17 @@ app.get('/api/customers/download-template', (req, res) => {
 });
 
 // Ø¬Ù„Ø¨ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ø²Ø¨ÙˆÙ† ØªÙØµÙŠÙ„ÙŠ
-app.get('/api/customers/:id/statement', (req, res) => {
+app.get('/api/customers/:id/statement', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
+    if (dataStore.getCustomers().length === 0 && typeof dataStore.getCustomersAsync === 'function') {
+      await Promise.allSettled([
+        dataStore.getCustomersAsync(),
+        typeof dataStore.getSuppliersAsync === 'function' ? dataStore.getSuppliersAsync() : Promise.resolve(),
+        typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(),
+        typeof dataStore.getReceiptsAsync === 'function' ? dataStore.getReceiptsAsync() : Promise.resolve()
+      ]);
+    }
     const fromDate = req.query.from || null;
     const toDate = req.query.to || null;
     const sortOrder = req.query.sort || 'desc'; // 'asc' or 'desc'

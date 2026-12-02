@@ -25,6 +25,52 @@ let hideCostsForCashier = true;
 let pinBuffer = '';
 let targetRoleFilter = 'admin'; // 'admin' | 'cashier'
 let liveScannerStream = null;
+let securitySettingsLoaded = false;
+let securitySettingsPromise = null;
+let isVerifyingPin = false;
+let pendingPinVerifyTimer = null;
+
+function normalizePinDigits(input) {
+  return String(input || '')
+    .trim()
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+function getConfiguredPinLengths() {
+  const validPins = (appSecurityUsers || [])
+    .map(u => normalizePinDigits(u && u.pin))
+    .filter(p => p.length > 0);
+  if (validPins.length === 0) {
+    return { minLen: 4, maxLen: 4, validPins: [] };
+  }
+  const lengths = validPins.map(p => p.length);
+  return {
+    minLen: Math.min(...lengths),
+    maxLen: Math.max(...lengths),
+    validPins
+  };
+}
+
+function findMatchingSecurityUser(code) {
+  const cleanCode = normalizePinDigits(code);
+  if (!cleanCode) return null;
+  return (appSecurityUsers || []).find(u => {
+    const uPin = normalizePinDigits(u && u.pin);
+    return uPin.length > 0 && uPin === cleanCode;
+  }) || null;
+}
+
+function updatePinSyncStatusPill(text, tone) {
+  const pill = document.getElementById('pinSyncStatusPill');
+  if (!pill) return;
+  pill.classList.remove('loading', 'ready', 'error');
+  if (tone) pill.classList.add(tone);
+  const label = pill.querySelector('span:last-child');
+  if (label) {
+    label.textContent = text;
+  }
+}
 
 // المستخدم الحالي المسجل دخوله
 window.currentUser = null;
@@ -109,25 +155,46 @@ function playErrorBuzz() {
 // ─────────────────────────────────────────────
 //  [3] تهيئة قفل PIN وفحص الجلسة عند بدء التشغيل
 // ─────────────────────────────────────────────
-async function loadSecuritySettings() {
-  try {
-    const res = await fetch('/api/settings');
-    const data = await res.json();
-    if (data.success && data.settings) {
-      const s = data.settings;
-      if (Array.isArray(s.securityUsers) && s.securityUsers.length > 0) {
-        appSecurityUsers = s.securityUsers;
+async function loadSecuritySettings(force = false) {
+  if (securitySettingsPromise && !force) return securitySettingsPromise;
+  securitySettingsPromise = (async () => {
+    try {
+      updatePinSyncStatusPill('جاري مزامنة رموز الدخول...', 'loading');
+      let res = await fetch('/api/settings', { cache: 'no-store' });
+      let data = res.ok ? await res.json() : null;
+      if (!data || !data.success || !data.settings || !Array.isArray(data.settings.securityUsers)) {
+        res = await fetch('/api/settings?force=1', { cache: 'no-store' });
+        data = res.ok ? await res.json() : null;
       }
-      if (s.pinLockEnabled !== undefined) {
-        isPinLockActive = Boolean(s.pinLockEnabled);
+      if (data && data.success && data.settings) {
+        const s = data.settings;
+        if (Array.isArray(s.securityUsers) && s.securityUsers.length > 0) {
+          appSecurityUsers = s.securityUsers;
+        }
+        if (s.pinLockEnabled !== undefined) {
+          isPinLockActive = Boolean(s.pinLockEnabled);
+        }
+        if (s.hideCostsFromCashier !== undefined) {
+          hideCostsForCashier = Boolean(s.hideCostsFromCashier);
+        }
+        securitySettingsLoaded = true;
+        updatePinSyncStatusPill('أدخل رمز الدخول المعتمد (أو استخدم لوحة المفاتيح)', 'ready');
+
+        // إذا أدخل المستخدم الرمز أثناء تحميل الإعدادات، نتحقق منه فوراً دون طلب رقم إضافي
+        if (pinBuffer.length > 0 && document.body.classList.contains('auth-locked')) {
+          evaluateCurrentPinBuffer();
+        }
+      } else {
+        updatePinSyncStatusPill('تعذر الاتصال بالإعدادات — أعد المحاولة', 'error');
       }
-      if (s.hideCostsFromCashier !== undefined) {
-        hideCostsForCashier = Boolean(s.hideCostsFromCashier);
-      }
+    } catch (e) {
+      console.warn('Failed to fetch settings from API, using defaults:', e);
+      updatePinSyncStatusPill('تعذر تحميل رموز الدخول — تحقق من الاتصال', 'error');
+    } finally {
+      securitySettingsPromise = null;
     }
-  } catch (e) {
-    console.warn('Failed to fetch settings from API, using defaults:', e);
-  }
+  })();
+  return securitySettingsPromise;
 }
 
 // تطبيق صلاحيات المستخدم على كامل واجهة الموقع
@@ -278,6 +345,11 @@ function updatePinScreenUserHints() {
 }
 
 function resetPinBuffer() {
+  if (pendingPinVerifyTimer) {
+    clearTimeout(pendingPinVerifyTimer);
+    pendingPinVerifyTimer = null;
+  }
+  isVerifyingPin = false;
   pinBuffer = '';
   lastPinPressTime = 0;
   lastPinPressDigit = null;
@@ -292,56 +364,104 @@ function resetPinBuffer() {
 }
 
 function updatePinDots() {
+  const { maxLen } = getConfiguredPinLengths();
   for (let i = 0; i < 6; i++) {
     const dot = document.getElementById('pinDot' + i);
     if (!dot) continue;
+    // مسح أي ألوان سابقة (مثل اللون الأخضر بعد قفل الشاشة وإعادة فتحها)
+    dot.style.background = '';
+    dot.style.borderColor = '';
     if (i >= 4) {
-      dot.style.display = pinBuffer.length > 4 ? 'block' : 'none';
+      dot.style.display = (pinBuffer.length > 4 || maxLen > 4) ? 'block' : 'none';
     }
     dot.classList.toggle('pin-dot-filled', i < pinBuffer.length);
-    dot.classList.remove('pin-dot-error');
+    dot.classList.remove('pin-dot-error', 'pin-dot-success');
   }
 }
 
 let lastPinPressTime = 0;
 let lastPinPressDigit = null;
 
+function evaluateCurrentPinBuffer() {
+  if (isVerifyingPin || !pinBuffer) return;
+  if (pendingPinVerifyTimer) {
+    clearTimeout(pendingPinVerifyTimer);
+    pendingPinVerifyTimer = null;
+  }
+
+  const { minLen, maxLen, validPins } = getConfiguredPinLengths();
+
+  if (!securitySettingsLoaded || validPins.length === 0) {
+    if (pinBuffer.length >= 4) {
+      const hintText = document.getElementById('pinRoleHintText');
+      const hintIcon = document.getElementById('pinRoleHintIcon');
+      if (hintText) {
+        hintText.textContent = 'جاري التحقق من الرمز مع الخادم...';
+        hintText.style.color = '#93c5fd';
+      }
+      if (hintIcon) hintIcon.textContent = '⏳';
+      if (!securitySettingsPromise) {
+        loadSecuritySettings(true);
+      }
+    }
+    return;
+  }
+
+  const matchedUser = findMatchingSecurityUser(pinBuffer);
+  if (matchedUser) {
+    // إذا كان هناك رمز أطول يبدأ بنفس الأرقام، ننتظر مهلة قصيرة قبل الفتح التلقائي
+    const hasLongerPrefix = validPins.some(p => p.length > pinBuffer.length && p.startsWith(pinBuffer));
+    if (hasLongerPrefix) {
+      pendingPinVerifyTimer = setTimeout(verifyEnteredPin, 450);
+    } else {
+      pendingPinVerifyTimer = setTimeout(verifyEnteredPin, 50);
+    }
+    return;
+  }
+
+  if (pinBuffer.length >= Math.max(minLen, maxLen)) {
+    pendingPinVerifyTimer = setTimeout(verifyEnteredPin, 120);
+  }
+}
+
 function pinKeyPress(digit) {
+  if (isVerifyingPin) return;
+  const normalizedDigit = normalizePinDigits(digit);
+  if (!/^\d$/.test(normalizedDigit)) return;
+
   const now = Date.now();
-  // حماية ضد التكرار البرمجي المزدوج للنقر (إذا تكرر نفس الرقم في أقل من 60ms)
-  if (now - lastPinPressTime < 60 && lastPinPressDigit === digit) {
+  // منع التكرار الوهمي فقط (< 20ms) مع السماح بالضغط السريع للأرقام المكررة مثل 11 أو 00
+  if (now - lastPinPressTime < 20 && lastPinPressDigit === normalizedDigit) {
     return;
   }
   lastPinPressTime = now;
-  lastPinPressDigit = digit;
+  lastPinPressDigit = normalizedDigit;
 
-  if (pinBuffer.length >= 6) return;
-  pinBuffer += digit;
+  const { maxLen } = getConfiguredPinLengths();
+  const limit = Math.max(4, Math.min(6, maxLen));
+  if (pinBuffer.length >= limit) return;
+
+  pinBuffer += normalizedDigit;
   updatePinDots();
 
   // تأثير صوتي ولمسي
   playPinKeyTone();
   if (navigator.vibrate) navigator.vibrate(25);
 
-  // التحقق الفوري إذا طابق الرمز أي مستخدم حسب الرموز المحفوظة في قاعدة البيانات
-  let matchedUser = appSecurityUsers.find(u => u.pin && String(u.pin).trim() === pinBuffer);
-
-  if (matchedUser) {
-    setTimeout(verifyEnteredPin, 60);
-    return;
-  }
-
-  // إذا وصل لـ 5 أرقام ولم يطابق:
-  if (pinBuffer.length >= 5) {
-    setTimeout(verifyEnteredPin, 150);
-  }
+  evaluateCurrentPinBuffer();
 }
 
 let lastPinDeleteTime = 0;
 function pinKeyDelete() {
+  if (isVerifyingPin) return;
   const now = Date.now();
-  if (now - lastPinDeleteTime < 60) return;
+  if (now - lastPinDeleteTime < 25) return;
   lastPinDeleteTime = now;
+
+  if (pendingPinVerifyTimer) {
+    clearTimeout(pendingPinVerifyTimer);
+    pendingPinVerifyTimer = null;
+  }
 
   if (pinBuffer.length > 0) {
     pinBuffer = pinBuffer.slice(0, -1);
@@ -353,18 +473,27 @@ function pinKeyDelete() {
 
 function quickFillPin(code) {
   resetPinBuffer();
-  for (let i = 0; i < code.length; i++) {
+  const normalized = normalizePinDigits(code);
+  for (let i = 0; i < normalized.length; i++) {
     lastPinPressTime = 0;
     lastPinPressDigit = null;
-    pinKeyPress(code[i]);
+    pinKeyPress(normalized[i]);
   }
 }
 
-function verifyEnteredPin() {
-  // البحث عن مستخدم يطابق الرمز المدخل
-  let matchedUser = appSecurityUsers.find(u => u.pin && String(u.pin).trim() === pinBuffer);
+async function verifyEnteredPin() {
+  if (isVerifyingPin || !pinBuffer) return;
+
+  if (!securitySettingsLoaded) {
+    isVerifyingPin = true;
+    await loadSecuritySettings(true);
+    isVerifyingPin = false;
+  }
+
+  const matchedUser = findMatchingSecurityUser(pinBuffer);
 
   if (matchedUser) {
+    isVerifyingPin = true;
     // رمز صحيح ✅
     playSuccessChime();
     if (navigator.vibrate) navigator.vibrate([30, 40, 70]);
@@ -377,20 +506,23 @@ function verifyEnteredPin() {
     }
     if (hintIcon) hintIcon.textContent = '✅';
 
-    // إضاءة خضراء على النقاط
-    for (let i = 0; i < 4; i++) {
+    // إضاءة خضراء نظيفة عبر كلاس CSS (بدون أسلوب inline عالق)
+    const activeLen = Math.max(4, pinBuffer.length);
+    for (let i = 0; i < activeLen; i++) {
       const dot = document.getElementById('pinDot' + i);
-      if (dot) dot.style.background = '#10b981';
+      if (dot) dot.classList.add('pin-dot-success');
     }
 
     setTimeout(() => {
+      isVerifyingPin = false;
       applyUserRole(matchedUser);
       if (typeof showToast === 'function') {
         showToast(`أهلاً بك، تم تسجيل الدخول بنجاح كـ (${matchedUser.name})`, 'success');
       }
-    }, 320);
+    }, 260);
 
   } else {
+    isVerifyingPin = true;
     // رمز غير صحيح ❌
     playErrorBuzz();
     if (navigator.vibrate) navigator.vibrate([80, 50, 90]);
@@ -399,13 +531,16 @@ function verifyEnteredPin() {
     const hintText = document.getElementById('pinRoleHintText');
     const hintIcon = document.getElementById('pinRoleHintIcon');
     if (hintText) {
-      hintText.textContent = 'رمز PIN غير صحيح! حاول مرة أخرى';
+      hintText.textContent = securitySettingsLoaded
+        ? 'رمز PIN غير صحيح! حاول مرة أخرى'
+        : 'تعذر التحقق من الخادم — حاول مرة أخرى';
       hintText.style.color = '#ef4444';
     }
     if (hintIcon) hintIcon.textContent = '❌';
 
     // اهتزاز وتلوين أحمر
-    for (let i = 0; i < 4; i++) {
+    const errLen = Math.max(4, pinBuffer.length);
+    for (let i = 0; i < errLen; i++) {
       const dot = document.getElementById('pinDot' + i);
       if (dot) dot.classList.add('pin-dot-error');
     }
@@ -413,8 +548,9 @@ function verifyEnteredPin() {
 
     setTimeout(() => {
       if (keypad) keypad.classList.remove('pin-shake');
+      isVerifyingPin = false;
       resetPinBuffer();
-    }, 600);
+    }, 520);
   }
 }
 
@@ -431,12 +567,36 @@ window.resetPinBuffer      = resetPinBuffer;
 window.verifyEnteredPin    = verifyEnteredPin;
 window.applyUserRole       = applyUserRole;
 
-// بدء فحص وتشغيل نظام الأمان فور جاهزية الصفحة
+// بدء فحص وتشغيل نظام الأمان فور جاهزية الصفحة + دعم لوحة المفاتيح الفعلية
+function handlePinKeyboardInput(ev) {
+  if (!document.body.classList.contains('auth-locked')) return;
+  const screen = document.getElementById('pinLockScreen');
+  if (!screen || screen.classList.contains('pin-hidden')) return;
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+
+  const normKey = normalizePinDigits(ev.key);
+  if (/^\d$/.test(normKey)) {
+    ev.preventDefault();
+    pinKeyPress(normKey);
+  } else if (ev.key === 'Backspace') {
+    ev.preventDefault();
+    pinKeyDelete();
+  } else if (ev.key === 'Escape' || ev.key === 'Delete') {
+    ev.preventDefault();
+    resetPinBuffer();
+  } else if (ev.key === 'Enter') {
+    ev.preventDefault();
+    verifyEnteredPin();
+  }
+}
+
 function initSecuritySystem() {
   try {
     showPinLockScreen();
+    document.addEventListener('keydown', handlePinKeyboardInput);
     loadSecuritySettings().then(() => {
       updatePinScreenUserHints();
+      updatePinDots();
     }).catch(e => {
       console.warn('loadSecuritySettings error:', e);
     });
