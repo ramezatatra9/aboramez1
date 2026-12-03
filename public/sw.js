@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v12.2.0';
+const CACHE_VERSION = 'aboramez-pos-v12.3.0';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -59,29 +59,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. تسريع فوري لكتالوج المنتجات: Stale-While-Revalidate
-  if (url.pathname === '/api/products' || url.pathname === '/api/settings') {
-    event.respondWith(
-      caches.open(DYNAMIC_CACHE).then((cache) => {
-        return cache.match(request).then((cachedResponse) => {
-          const fetchPromise = fetch(request).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              cache.put(request, networkResponse.clone());
-            }
-            return networkResponse;
-          }).catch(() => cachedResponse);
-
-          return cachedResponse || fetchPromise;
-        });
-      })
-    );
-    return;
-  }
-
-  // 3. باقي طلبات الـ API: Network-First
+  // 2. جميع طلبات الـ API (بما فيها /api/products و /api/settings): Network-First دائماً لضمان ظهور التحديثات فوراً
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-store' }))
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();

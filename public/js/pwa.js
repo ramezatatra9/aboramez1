@@ -1,5 +1,5 @@
 // تفريغ الكاش القديم تلقائياً عند صدور إصدار جديد لضمان ظهور التحديثات فوراً
-const CURRENT_APP_BUILD = '11.0.7';
+const CURRENT_APP_BUILD = '12.3.0';
 try {
   if (localStorage.getItem('aboramez_cached_build') !== CURRENT_APP_BUILD) {
     localStorage.setItem('aboramez_cached_build', CURRENT_APP_BUILD);
@@ -30,6 +30,7 @@ try {
         .register('/sw.js')
         .then((reg) => {
           console.log('✅ [PWA] Service Worker مسجل بنجاح بنطاق:', reg.scope);
+          reg.update().catch(() => {});
 
           // فحص التحديثات
           reg.addEventListener('updatefound', () => {

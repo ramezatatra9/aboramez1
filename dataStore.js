@@ -1819,7 +1819,7 @@ const dataStore = {
   },
 
   // تحديث الكميات دفعةً واحدة (الجرد)
-  updateInventoryBulk(updates, editorName) {
+  async updateInventoryBulk(updates, editorName) {
     const products = this.getProducts();
     const now = new Date().toISOString();
     let changedCount = 0;
@@ -1854,8 +1854,9 @@ const dataStore = {
       _productsCache = products;
       _productsCacheTime = Date.now();
       if (supabase) {
-        safeBg(upsertRowsSafe('products', modifiedProducts, mapProductRow, 100), 'updateInventoryBulk');
+        await safeBg(upsertRowsSafe('products', modifiedProducts, mapProductRow, 100), 'updateInventoryBulk');
       }
+      notifyStoreServers();
     }
 
     return { changedCount, modifiedDetails };
@@ -3250,6 +3251,10 @@ const dataStore = {
       };
     }
 
+    if (supabase && (_productsCache === null || (_productsCacheTime === 0 && (!Array.isArray(_productsCache) || _productsCache.length === 0)))) {
+      try { await this.getProductsAsync(true); } catch (_) {}
+    }
+
     const products = this.getProducts();
     const now = new Date().toISOString();
 
@@ -3299,9 +3304,9 @@ const dataStore = {
             if (supabase && !dryRun) {
               safeBg(deleteProductFromSupabase(existing.id), 'syncBatchProducts purge suspended');
             }
-            summary.suspended++;
             summary.details.push({ code: cleanCode, name: existing.name, action: 'purged_suspended' });
           }
+          summary.suspended++;
           continue; // تخطي الصنف وعدم إضافته إطلاقاً لقاعدة البيانات أو الموقع
         }
 
@@ -3419,7 +3424,7 @@ const dataStore = {
       }
     }
 
-    let persisted = false;
+    let persisted = true;
     let verifiedSample = [];
 
     // إذا لم يكن الوضع تجريبياً، نقوم بالحفظ النهائي وتثبيته في جدول products الدائم
@@ -3447,36 +3452,53 @@ const dataStore = {
       };
       _syncMetaCache.products = syncMetaObj;
 
-      persisted = true;
-      notifyStoreServers();
-
-      // 3. مزامنة سحابية مباشرة مع جدول products (بالصفوف المتغيرة فقط)
+      // 3. مزامنة سحابية مباشرة ومضمونة مع جدول products (بالصفوف المتغيرة فقط)
       if (supabase && updatedOrNewProducts.length > 0) {
-        const doBatchSync = async () => {
-          try {
-            const res = await upsertRowsSafe('products', updatedOrNewProducts, mapProductRow, 100);
-            if (!res.success) {
-              console.warn('⚠️ Supabase products upsert warning:', res.error);
-            }
-            await safeBg(
-              withTimeout(supabase.from('settings').upsert({ id: 'sync_meta', data: syncMetaObj }), 5000),
-              'sync_meta upsert'
+        try {
+          let res = await upsertRowsSafe('products', updatedOrNewProducts, mapProductRow, 100);
+          // إذا حدث تعارض على قيد الفرادة للكود (products_code_unique) لصنف كان مخفياً عن الكاش، نطابق المعرفات الموجودة ونعيد المحاولة
+          if (!res.success && res.error && (res.error.includes('products_code_unique') || res.error.includes('duplicate key'))) {
+            const codes = updatedOrNewProducts.map(p => String(p.code || '').trim()).filter(Boolean);
+            const { data: existingRows } = await withTimeout(
+              supabase.from('products').select('id,code').in('code', codes),
+              8000
             );
-          } catch (err) {
-            console.warn('⚠️ Background Supabase sync error:', err.message);
+            if (Array.isArray(existingRows) && existingRows.length > 0) {
+              const idByCode = new Map(existingRows.map(r => [String(r.code || '').trim().toUpperCase(), r.id]));
+              updatedOrNewProducts.forEach(p => {
+                const matchedId = idByCode.get(String(p.code || '').trim().toUpperCase());
+                if (matchedId) p.id = matchedId;
+              });
+              res = await upsertRowsSafe('products', updatedOrNewProducts, mapProductRow, 100);
+            }
           }
-        };
-        if (process.env.VERCEL) {
-          await doBatchSync();
-        } else {
-          setImmediate(doBatchSync);
+          if (!res.success) {
+            persisted = false;
+            console.warn('⚠️ Supabase products upsert error:', res.error);
+            summary.errors.push('فشل حفظ التعديلات في قاعدة البيانات السحابية: ' + res.error);
+          }
+        } catch (err) {
+          persisted = false;
+          console.warn('⚠️ Supabase products sync exception:', err.message);
+          summary.errors.push('خطأ في الاتصال بقاعدة البيانات السحابية: ' + err.message);
         }
+      }
+
+      if (supabase) {
+        await safeBg(
+          withTimeout(supabase.from('settings').upsert({ id: 'sync_meta', data: syncMetaObj }), 5000),
+          'sync_meta upsert'
+        );
+      }
+
+      if (persisted) {
+        notifyStoreServers();
       }
     }
 
     return {
-      success: true,
-      persisted: true,
+      success: persisted,
+      persisted,
       verifiedSample: updatedOrNewProducts.slice(0, 3).map(p => ({ code: p.code, name: p.name, sellPrice: p.sellPrice, stock: p.stock })),
       storageType: supabase ? 'Supabase Cloud PostgreSQL' : 'In-Memory Cache',
       dryRun,

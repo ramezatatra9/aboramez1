@@ -1900,7 +1900,7 @@ function restoreFromExistingBackup(filename) {
 // -------------------------------------------------------------
 async function loadProducts() {
   try {
-    const res = await fetch('/api/products');
+    const res = await fetch('/api/products', { cache: 'no-store' });
     const data = await res.json();
     if (data.success) {
       state.products = (data.products || []).filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
@@ -12235,7 +12235,7 @@ async function saveAdminPopupSettings() {
 // ----------------------------------------------------------------
 async function loadStoreProductsForTable() {
   try {
-    const res = await fetch('/api/products');
+    const res = await fetch('/api/products', { cache: 'no-store' });
     const data = await res.json();
     if (data.success) {
       _storeManagerAllProducts = data.products || [];

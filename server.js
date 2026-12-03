@@ -1742,7 +1742,7 @@ app.post('/api/inventory/update', async (req, res) => {
     if (!Array.isArray(updates) || updates.length === 0) {
       return res.status(400).json({ success: false, error: 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¨ÙŠØ§Ù†Ø§Øª Ù„Ù„ØªØ­Ø¯ÙŠØ«' });
     }
-    const result = dataStore.updateInventoryBulk(updates, editorName);
+    const result = await dataStore.updateInventoryBulk(updates, editorName);
 
     // Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¥Ø¬Ø±Ø§Ø¡ Ø§Ù„Ø¬Ø±Ø¯ Ù…Ø¹ ØªÙØ§ØµÙŠÙ„ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª Ø§Ù„ØªÙŠ Ø­ØµÙ„Øª Ø¨ØªÙ†Ø³ÙŠÙ‚ HTML ÙˆØ§Ø¶Ø­
     const settings = dataStore.getSettings();
