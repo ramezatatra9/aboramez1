@@ -46,9 +46,40 @@ function escSecHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+const CLIENT_DEV_COOKIE    = 'aboramez_client_dev';
+
+function readClientDevCookie() {
+  try {
+    const pairs = String(document.cookie || '').split(';');
+    for (let i = 0; i < pairs.length; i++) {
+      const idx = pairs[i].indexOf('=');
+      if (idx === -1) continue;
+      const k = pairs[i].slice(0, idx).trim();
+      if (k === CLIENT_DEV_COOKIE) {
+        const val = decodeURIComponent(pairs[i].slice(idx + 1).trim());
+        if (val && val.length >= 12) return val;
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
+function setClientDeviceId(id) {
+  const clean = String(id || '').trim();
+  if (!clean || clean.length < 8) return;
+  try { localStorage.setItem(DEVICE_ID_STORAGE, clean); } catch (_) {}
+  try {
+    const secureFlag = window.location && window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${CLIENT_DEV_COOKIE}=${encodeURIComponent(clean)}; Max-Age=31536000; Path=/; SameSite=Lax${secureFlag}`;
+  } catch (_) {}
+}
+
 function getClientDeviceId() {
   try {
     let id = localStorage.getItem(DEVICE_ID_STORAGE);
+    if (!id || id.length < 12) {
+      id = readClientDevCookie();
+    }
     if (!id || id.length < 12) {
       const arr = new Uint8Array(16);
       if (window.crypto && window.crypto.getRandomValues) {
@@ -57,11 +88,11 @@ function getClientDeviceId() {
       } else {
         id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
       }
-      localStorage.setItem(DEVICE_ID_STORAGE, id);
     }
+    setClientDeviceId(id);
     return id;
   } catch (_) {
-    return 'dev-ephemeral-' + Math.random().toString(36).slice(2, 10);
+    return readClientDevCookie() || ('dev-ephemeral-' + Math.random().toString(36).slice(2, 10));
   }
 }
 
@@ -213,6 +244,10 @@ function playErrorBuzz() {
 //  [3] التحقق من الجهاز والجلسة عبر الخادم
 // ─────────────────────────────────────────────
 function handleForcedLockout(code, devStatus, message) {
+  const alreadyLockedWithoutSession = document.body.classList.contains('auth-locked') && !window.currentUser && !getSessionToken();
+  if (code === 'AUTH_REQUIRED' && alreadyLockedWithoutSession) {
+    return;
+  }
   window.currentUser = null;
   setSessionToken('');
   try { localStorage.removeItem(PIN_SESSION_KEY); } catch (_) {}
@@ -326,7 +361,7 @@ function startSessionHeartbeat() {
 }
 
 async function checkDeviceApprovalNow() {
-  await loadSecuritySettings(true, true);
+  await loadSecuritySettings(true, false);
 }
 
 async function loadSecuritySettings(force = false, notifyIfPending = true) {
@@ -342,6 +377,8 @@ async function loadSecuritySettings(force = false, notifyIfPending = true) {
       const data = res.ok ? await res.json() : null;
 
       if (data && data.success) {
+        const canonicalId = data.canonicalDeviceId || (data.device && data.device.deviceId);
+        if (canonicalId) setClientDeviceId(canonicalId);
         isPinLockActive = Boolean(data.pinLockEnabled);
         isDeviceLockActive = Boolean(data.deviceLockEnabled);
         hideCostsForCashier = Boolean(data.hideCostsFromCashier);
@@ -644,7 +681,10 @@ async function verifyEnteredPin() {
 
     if (data && data.success && data.user) {
       setSessionToken(data.token || '');
-      if (data.device) currentDeviceInfo = data.device;
+      if (data.device) {
+        currentDeviceInfo = data.device;
+        if (data.device.deviceId) setClientDeviceId(data.device.deviceId);
+      }
       currentDeviceStatus = 'approved';
 
       playSuccessChime();
@@ -724,6 +764,7 @@ window.verifyEnteredPin        = verifyEnteredPin;
 window.applyUserRole           = applyUserRole;
 window.checkDeviceApprovalNow  = checkDeviceApprovalNow;
 window.getClientDeviceId       = getClientDeviceId;
+window.setClientDeviceId       = setClientDeviceId;
 window.setSessionToken         = setSessionToken;
 
 function handlePinKeyboardInput(ev) {

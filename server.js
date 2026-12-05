@@ -155,15 +155,16 @@ app.get('/api/ready', async (req, res) => {
 app.get('/api/auth/device-status', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
-    const deviceId = authSecurity.getRequestDeviceId(req) || (req.query.deviceId ? String(req.query.deviceId).trim() : null);
+    const rawCandidateId = authSecurity.getRequestDeviceId(req) || (req.query.deviceId ? String(req.query.deviceId).trim() : null);
     const settings = typeof dataStore.getSettingsAsync === 'function'
       ? await dataStore.getSettingsAsync()
       : dataStore.getSettings();
     const safeSettings = authSecurity.sanitizeSettingsForCaller(settings, false);
+    const devCheck = rawCandidateId
+      ? await authSecurity.ensureOrCheckDevice({ req, deviceId: rawCandidateId, sendAlert: req.query.notify === '1' })
+      : { deviceLockEnabled: safeSettings.deviceLockEnabled, hasAnyApproved: ((await dataStore.getTrustedDevicesAsync(true)) || []).some(d => d.status === 'approved'), device: null, effectiveDeviceId: null };
+    const effectiveDeviceId = devCheck.effectiveDeviceId || rawCandidateId;
     const auth = await authSecurity.resolveRequestAuth(req);
-    const devCheck = deviceId
-      ? await authSecurity.ensureOrCheckDevice({ req, deviceId, sendAlert: req.query.notify === '1' })
-      : { deviceLockEnabled: safeSettings.deviceLockEnabled, hasAnyApproved: (dataStore.getTrustedDevices() || []).some(d => d.status === 'approved'), device: null };
 
     let deviceStatus = 'approved';
     if (safeSettings.deviceLockEnabled) {
@@ -176,6 +177,16 @@ app.get('/api/auth/device-status', async (req, res) => {
       }
     }
 
+    // تثبيت كوكي معرّف الجهاز المعتمدة لمدة سنة فور اعتماده لضمان استعادته حتى عند مسح localStorage
+    if (effectiveDeviceId && deviceStatus === 'approved' && typeof res.cookie === 'function') {
+      res.cookie('aboramez_dev_id', effectiveDeviceId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        maxAge: 365 * 24 * 3600 * 1000,
+        path: '/'
+      });
+    }
+
     res.json({
       success: true,
       pinLockEnabled: safeSettings.pinLockEnabled,
@@ -184,6 +195,7 @@ app.get('/api/auth/device-status', async (req, res) => {
       pinLengths: safeSettings.pinLengths,
       userHints: safeSettings.securityUserHints,
       hasAnyApprovedDevice: Boolean(devCheck.hasAnyApproved),
+      canonicalDeviceId: effectiveDeviceId || null,
       deviceStatus,
       device: devCheck.device ? {
         deviceId: devCheck.device.deviceId,
@@ -193,9 +205,9 @@ app.get('/api/auth/device-status', async (req, res) => {
         os: devCheck.device.os,
         ip: devCheck.device.ip,
         status: devCheck.device.status
-      } : (deviceId ? {
-        deviceId,
-        shortCode: authSecurity.computeDeviceShortCode(deviceId),
+      } : (effectiveDeviceId ? {
+        deviceId: effectiveDeviceId,
+        shortCode: authSecurity.computeDeviceShortCode(effectiveDeviceId),
         ...authSecurity.parseUserAgentSummary(req.headers['user-agent']),
         ip: authSecurity.getClientIp(req),
         status: deviceStatus
@@ -277,6 +289,8 @@ app.get('/api/auth/device-telegram-action', async (req, res) => {
       dev.status = 'approved';
       dev.approvedAt = nowIso;
       dev.approvedBy = 'تيليجرام (المدير)';
+      dev.revokedAt = null;
+      dev.revokedBy = null;
     } else {
       dev.status = 'blocked';
       dev.blockedAt = nowIso;
@@ -362,6 +376,8 @@ app.post('/api/admin/devices/:deviceId/approve', requireAdmin, async (req, res) 
       status: 'approved',
       approvedAt: nowIso,
       approvedBy: actor.actorName,
+      revokedAt: null,
+      revokedBy: null,
       label: req.body?.label ? String(req.body.label).trim() : devices[idx].label,
       telegramToken: null,
       telegramTokenExpiresAt: null

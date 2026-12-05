@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v12.5.0';
+const CACHE_VERSION = 'aboramez-pos-v12.5.1';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -66,7 +66,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. جميع طلبات الـ API (بما فيها /api/products و /api/settings): Network-First دائماً لضمان ظهور التحديثات فوراً
+  // 2. مسارات المصادقة والأجهزة: اتصال مباشر بالشبكة فقط بدون تخزين في الكاش إطلاقاً
+  if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/admin/devices')) {
+    event.respondWith(
+      fetch(new Request(request, { cache: 'no-store' })).catch(() => {
+        return new Response(
+          JSON.stringify({ success: false, offline: true, error: 'تعذر الاتصال بالخادم للتحقق من الجهاز' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
+    return;
+  }
+
+  // 3. جميع طلبات الـ API (بما فيها /api/products و /api/settings): Network-First دائماً لضمان ظهور التحديثات فوراً
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(new Request(request, { cache: 'no-store' }))

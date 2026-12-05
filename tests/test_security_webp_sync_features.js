@@ -442,7 +442,27 @@ async function runTests() {
     const tgLinkReuse = await httpRequest(port, 'GET', `/api/auth/device-telegram-action?deviceId=${deviceC}&action=approve&token=${cDev.telegramToken}`);
     assert.strictEqual(tgLinkReuse.status, 403, 'رابط تيليجرام يُستخدم لمرة واحدة فقط');
 
-    console.log('✅ [2] نظام قفل الأجهزة المعتمدة: إشعار تيليجرام + اعتماد + طرد لحظي + حظر دائم + رابط تيليجرام لمرة واحدة');
+    // فحص أن الجهاز المعتمد C لا يرسل أي طلب موافقة مرة أخرى عند فحص الحالة أو إعادة تسجيل الدخول أو استعادة الكوكي
+    const tgCountAfterCApprove = sentTelegramMessages.length;
+    const cStatusAfterApprove = await httpRequest(port, 'GET', `/api/auth/device-status?deviceId=${deviceC}&notify=1`);
+    assert.strictEqual(cStatusAfterApprove.status, 200);
+    assert.strictEqual(cStatusAfterApprove.json.deviceStatus, 'approved');
+    assert.strictEqual(sentTelegramMessages.length, tgCountAfterCApprove, 'الجهاز المعتمد لا يعيد إرسال طلب موافقة لتيليجرام');
+
+    // حتى لو تم مسح localStorage وتوليد x-device-id جديد مع بقاء كوكي aboramez_dev_id المعتمد -> يتعرف الخادم على الجهاز فوراً
+    const wipedStorageRes = await httpRequest(
+      port,
+      'GET',
+      `/api/auth/device-status?deviceId=device-new-ephemeral-9999&notify=1`,
+      null,
+      { cookie: `aboramez_dev_id=${encodeURIComponent(deviceC)}`, 'x-device-id': 'device-new-ephemeral-9999' }
+    );
+    assert.strictEqual(wipedStorageRes.status, 200);
+    assert.strictEqual(wipedStorageRes.json.deviceStatus, 'approved');
+    assert.strictEqual(wipedStorageRes.json.canonicalDeviceId, deviceC);
+    assert.strictEqual(sentTelegramMessages.length, tgCountAfterCApprove, 'استعادة الكوكي للجهاز المعتمد لا تطلب موافقة جديدة');
+
+    console.log('✅ [2] نظام قفل الأجهزة المعتمدة: إشعار تيليجرام + اعتماد + طرد لحظي + حظر دائم + عدم تكرار الموافقة + استعادة الكوكي');
 
     // ------------------------------------------------------------------
     // [3] تعدد حسابات الموظفين، منع الكاشير من صلاحيات الأدمن، وسجل التدقيق Audit Log

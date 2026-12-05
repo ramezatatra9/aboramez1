@@ -4,7 +4,7 @@ const telegramService = require('./telegramService');
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 ساعة
 const TELEGRAM_ACTION_TTL_MS = 30 * 60 * 1000; // 30 دقيقة
-const TELEGRAM_NOTIFY_COOLDOWN_MS = 60 * 1000; // دقيقة واحدة لمنع تكرار الإشعار
+const TELEGRAM_NOTIFY_COOLDOWN_MS = 5 * 60 * 1000; // 5 دقائق لمنع تكرار الإشعار لنفس الجهاز قيد الانتظار
 
 function normalizePinDigits(input) {
   return String(input || '')
@@ -71,7 +71,46 @@ function getRequestDeviceId(req) {
   if (cookies.aboramez_dev_id && String(cookies.aboramez_dev_id).trim().length >= 8) {
     return String(cookies.aboramez_dev_id).trim().slice(0, 128);
   }
+  if (cookies.aboramez_client_dev && String(cookies.aboramez_client_dev).trim().length >= 8) {
+    return String(cookies.aboramez_client_dev).trim().slice(0, 128);
+  }
   return null;
+}
+
+function getCookieDeviceId(req) {
+  const cookies = parseCookies(req);
+  if (cookies.aboramez_dev_id && String(cookies.aboramez_dev_id).trim().length >= 8) {
+    return String(cookies.aboramez_dev_id).trim().slice(0, 128);
+  }
+  if (cookies.aboramez_client_dev && String(cookies.aboramez_client_dev).trim().length >= 8) {
+    return String(cookies.aboramez_client_dev).trim().slice(0, 128);
+  }
+  return null;
+}
+
+// يفضل المعرّف القادم من الطلب إذا كان مسجلاً؛ وإن لم يكن مسجلاً وكان كوكي المتصفح معتمداً أو محظوراً مسبقاً يُستعاد تلقائياً
+function resolveEffectiveDeviceId(req, devices = [], explicitCandidate = null) {
+  const cleanCandidate = explicitCandidate && String(explicitCandidate).trim().length >= 8
+    ? String(explicitCandidate).trim().slice(0, 128)
+    : null;
+  const headerId = req && req.headers && req.headers['x-device-id'] && String(req.headers['x-device-id']).trim().length >= 8
+    ? String(req.headers['x-device-id']).trim().slice(0, 128)
+    : null;
+  const cookieId = getCookieDeviceId(req);
+  const primaryCandidate = cleanCandidate || headerId;
+
+  if (primaryCandidate) {
+    const exactMatch = (devices || []).find(d => d && d.deviceId === primaryCandidate);
+    if (exactMatch) return primaryCandidate;
+    if (cookieId && cookieId !== primaryCandidate) {
+      const cookieMatch = (devices || []).find(d => d && d.deviceId === cookieId);
+      if (cookieMatch && (cookieMatch.status === 'approved' || cookieMatch.status === 'blocked')) {
+        return cookieId;
+      }
+    }
+    return primaryCandidate;
+  }
+  return cookieId || null;
 }
 
 function getRequestSessionToken(req) {
@@ -193,29 +232,30 @@ async function sendPendingDeviceTelegramAlert({ req, device, settings, attemptUs
 async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sendAlert = true }) {
   const settings = await dataStore.getSettingsAsync();
   const deviceLockEnabled = settings.deviceLockEnabled !== false;
-  const devices = await dataStore.getTrustedDevicesAsync();
+  const devices = await dataStore.getTrustedDevicesAsync(true);
   const hasAnyApproved = devices.some(d => d.status === 'approved');
   const ua = (req && req.headers && req.headers['user-agent']) || '';
   const uaInfo = parseUserAgentSummary(ua);
   const ip = getClientIp(req);
 
-  if (!deviceId) {
-    return { deviceLockEnabled, hasAnyApproved, device: null, devices };
+  const effectiveDeviceId = resolveEffectiveDeviceId(req, devices, deviceId);
+  if (!effectiveDeviceId) {
+    return { deviceLockEnabled, hasAnyApproved, device: null, devices, effectiveDeviceId: null };
   }
 
-  let device = devices.find(d => d.deviceId === deviceId);
+  let device = devices.find(d => d.deviceId === effectiveDeviceId);
   const nowIso = new Date().toISOString();
 
   if (!device) {
     if (!hasAnyApproved) {
       // لم يعتمد أي جهاز بعد — بانتظار أول دخول أدمن لتفعيل الجهاز الرئيسي
-      return { deviceLockEnabled, hasAnyApproved: false, device: null, devices, needsBootstrap: true };
+      return { deviceLockEnabled, hasAnyApproved: false, device: null, devices, needsBootstrap: true, effectiveDeviceId };
     }
 
     device = {
-      id: 'dev-' + crypto.createHash('md5').update(deviceId).digest('hex').slice(0, 10),
-      deviceId,
-      shortCode: computeDeviceShortCode(deviceId),
+      id: 'dev-' + crypto.createHash('md5').update(effectiveDeviceId).digest('hex').slice(0, 10),
+      deviceId: effectiveDeviceId,
+      shortCode: computeDeviceShortCode(effectiveDeviceId),
       label: uaInfo.summary,
       browser: uaInfo.browser,
       os: uaInfo.os,
@@ -229,16 +269,30 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
       telegramToken: crypto.randomBytes(24).toString('hex'),
       telegramTokenExpiresAt: new Date(Date.now() + TELEGRAM_ACTION_TTL_MS).toISOString()
     };
-    const nextDevices = [device, ...devices];
+
+    // الحفظ أولاً قبل إرسال رابط تيليجرام حتى يجد الرابط الجهاز في قاعدة البيانات فور الضغط عليه
+    const initialNext = [device, ...devices.filter(d => d.deviceId !== effectiveDeviceId)];
+    await dataStore.saveTrustedDevices(initialNext);
+
     if (sendAlert) {
+      const prevNotify = device.lastNotifiedAt;
       await sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel });
+      if (device.lastNotifiedAt !== prevNotify) {
+        const latestDevices = await dataStore.getTrustedDevicesAsync(true);
+        const mergedDevices = latestDevices.map(d => (d.deviceId === effectiveDeviceId ? {
+          ...d,
+          lastNotifiedAt: device.lastNotifiedAt
+        } : d));
+        await dataStore.saveTrustedDevices(mergedDevices);
+        device = mergedDevices.find(d => d.deviceId === effectiveDeviceId) || device;
+      }
     }
-    await dataStore.saveTrustedDevices(nextDevices);
+
     await dataStore.appendAuditLog({
       actorId: 'system',
       actorName: attemptUserLabel || 'جهاز جديد',
       actorRole: 'unknown',
-      deviceId,
+      deviceId: effectiveDeviceId,
       deviceCode: device.shortCode,
       ip,
       action: 'DEVICE_PENDING',
@@ -247,18 +301,22 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
       targetLabel: device.shortCode,
       details: { browser: device.browser, os: device.os, ip }
     });
-    return { deviceLockEnabled, hasAnyApproved, device, devices: nextDevices };
+    const finalDevices = await dataStore.getTrustedDevicesAsync();
+    return { deviceLockEnabled, hasAnyApproved, device, devices: finalDevices, effectiveDeviceId };
   }
 
-  // تحديث آخر ظهور وعنوان IP
+  // تحديث آخر ظهور وعنوان IP دون استبدال حالة الاعتماد/الحظر إذا تغيرت بالتوازي
   let dirty = false;
-  if (device.ip !== ip) { device.ip = ip; dirty = true; }
+  const metaUpdates = {};
+  if (device.ip !== ip) { device.ip = ip; metaUpdates.ip = ip; dirty = true; }
   if (!device.lastSeenAt || (Date.now() - new Date(device.lastSeenAt).getTime()) > 60000) {
     device.lastSeenAt = nowIso;
+    metaUpdates.lastSeenAt = nowIso;
     dirty = true;
   }
   if (attemptUserLabel && device.lastAttemptUser !== attemptUserLabel) {
     device.lastAttemptUser = attemptUserLabel;
+    metaUpdates.lastAttemptUser = attemptUserLabel;
     dirty = true;
   }
   if (device.status === 'pending' && sendAlert) {
@@ -266,56 +324,78 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
     if (expired) {
       device.telegramToken = crypto.randomBytes(24).toString('hex');
       device.telegramTokenExpiresAt = new Date(Date.now() + TELEGRAM_ACTION_TTL_MS).toISOString();
+      metaUpdates.telegramToken = device.telegramToken;
+      metaUpdates.telegramTokenExpiresAt = device.telegramTokenExpiresAt;
       dirty = true;
     }
     const prevNotify = device.lastNotifiedAt;
     await sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel });
-    if (device.lastNotifiedAt !== prevNotify) dirty = true;
+    if (device.lastNotifiedAt !== prevNotify) {
+      metaUpdates.lastNotifiedAt = device.lastNotifiedAt;
+      dirty = true;
+    }
   }
 
   if (dirty) {
-    const nextDevices = devices.map(d => (d.deviceId === device.deviceId ? device : d));
-    await dataStore.saveTrustedDevices(nextDevices);
+    // إعادة قراءة أحدث قائمة لتفادي استبدال اعتماد تم عبر تيليجرام أثناء انتظار الإشعار
+    const latestDevices = await dataStore.getTrustedDevicesAsync(true);
+    const latestMatch = latestDevices.find(d => d.deviceId === device.deviceId);
+    if (latestMatch) {
+      const merged = {
+        ...latestMatch,
+        ip: metaUpdates.ip !== undefined ? metaUpdates.ip : latestMatch.ip,
+        lastSeenAt: metaUpdates.lastSeenAt !== undefined ? metaUpdates.lastSeenAt : latestMatch.lastSeenAt,
+        lastAttemptUser: metaUpdates.lastAttemptUser !== undefined ? metaUpdates.lastAttemptUser : latestMatch.lastAttemptUser,
+        lastNotifiedAt: metaUpdates.lastNotifiedAt !== undefined ? metaUpdates.lastNotifiedAt : latestMatch.lastNotifiedAt
+      };
+      if (latestMatch.status === 'pending') {
+        if (metaUpdates.telegramToken !== undefined) merged.telegramToken = metaUpdates.telegramToken;
+        if (metaUpdates.telegramTokenExpiresAt !== undefined) merged.telegramTokenExpiresAt = metaUpdates.telegramTokenExpiresAt;
+      }
+      const nextDevices = latestDevices.map(d => (d.deviceId === merged.deviceId ? merged : d));
+      await dataStore.saveTrustedDevices(nextDevices);
+      device = merged;
+    }
   }
 
-  return { deviceLockEnabled, hasAnyApproved, device, devices };
+  return { deviceLockEnabled, hasAnyApproved, device, devices, effectiveDeviceId };
 }
 
 async function resolveRequestAuth(req) {
   const token = getRequestSessionToken(req);
-  const deviceId = getRequestDeviceId(req);
   const settings = dataStore.getSettings();
   const deviceLockEnabled = settings.deviceLockEnabled !== false;
-  const devices = dataStore.getTrustedDevices();
+  const devices = await dataStore.getTrustedDevicesAsync();
+  const deviceId = resolveEffectiveDeviceId(req, devices, getRequestDeviceId(req));
 
   // فحص فوري إذا كان الجهاز محظوراً أو ملغى اعتماده
   const deviceRecord = deviceId ? devices.find(d => d.deviceId === deviceId) : null;
   if (deviceLockEnabled && deviceRecord && deviceRecord.status === 'blocked') {
-    return { valid: false, revoked: true, deviceStatus: 'blocked', reason: 'DEVICE_BLOCKED' };
+    return { valid: false, revoked: true, deviceStatus: 'blocked', reason: 'DEVICE_BLOCKED', effectiveDeviceId: deviceId };
   }
 
   if (!token) {
-    return { valid: false, revoked: false, deviceStatus: deviceRecord ? deviceRecord.status : null };
+    return { valid: false, revoked: false, deviceStatus: deviceRecord ? deviceRecord.status : null, effectiveDeviceId: deviceId };
   }
 
-  const sessions = dataStore.getAuthSessions();
+  const sessions = await dataStore.getAuthSessionsAsync();
   const nowMs = Date.now();
   const sess = sessions.find(s => s && s.token === token && (!s.expiresAt || new Date(s.expiresAt).getTime() > nowMs));
   if (!sess) {
     if (deviceRecord && deviceRecord.revokedAt && deviceRecord.status !== 'approved') {
-      return { valid: false, revoked: true, deviceStatus: deviceRecord.status, reason: 'DEVICE_REVOKED' };
+      return { valid: false, revoked: true, deviceStatus: deviceRecord.status, reason: 'DEVICE_REVOKED', effectiveDeviceId: deviceId };
     }
-    return { valid: false, revoked: false, deviceStatus: deviceRecord ? deviceRecord.status : null };
+    return { valid: false, revoked: false, deviceStatus: deviceRecord ? deviceRecord.status : null, effectiveDeviceId: deviceId };
   }
 
   if (sess.deviceId && deviceId && sess.deviceId !== deviceId) {
-    return { valid: false, revoked: true, deviceStatus: deviceRecord ? deviceRecord.status : 'mismatch', reason: 'DEVICE_MISMATCH' };
+    return { valid: false, revoked: true, deviceStatus: deviceRecord ? deviceRecord.status : 'mismatch', reason: 'DEVICE_MISMATCH', effectiveDeviceId: deviceId };
   }
 
   if (deviceLockEnabled && sess.deviceId) {
     const dev = devices.find(d => d.deviceId === sess.deviceId);
     if (!dev || dev.status !== 'approved') {
-      return { valid: false, revoked: true, deviceStatus: dev ? dev.status : 'revoked', reason: 'DEVICE_REVOKED' };
+      return { valid: false, revoked: true, deviceStatus: dev ? dev.status : 'revoked', reason: 'DEVICE_REVOKED', effectiveDeviceId: deviceId };
     }
   }
 
@@ -323,7 +403,8 @@ async function resolveRequestAuth(req) {
     valid: true,
     session: sess,
     device: deviceRecord,
-    deviceStatus: deviceRecord ? deviceRecord.status : 'approved'
+    deviceStatus: deviceRecord ? deviceRecord.status : 'approved',
+    effectiveDeviceId: deviceId
   };
 }
 
@@ -355,13 +436,14 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
   }
 
   const deviceLockEnabled = settings.deviceLockEnabled !== false;
-  let devices = await dataStore.getTrustedDevicesAsync();
+  let devices = await dataStore.getTrustedDevicesAsync(true);
+  const effectiveDeviceId = resolveEffectiveDeviceId(req, devices, deviceId);
   const hasAnyApproved = devices.some(d => d.status === 'approved');
-  let activeDevice = deviceId ? devices.find(d => d.deviceId === deviceId) : null;
+  let activeDevice = effectiveDeviceId ? devices.find(d => d.deviceId === effectiveDeviceId) : null;
   let bootstrapped = false;
 
   if (deviceLockEnabled) {
-    if (!deviceId) {
+    if (!effectiveDeviceId) {
       return { ok: false, status: 400, code: 'DEVICE_ID_REQUIRED', error: 'تعذر التعرف على معرّف الجهاز' };
     }
 
@@ -370,7 +452,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
         actorId: matchedUser.id,
         actorName: matchedUser.name,
         actorRole: matchedUser.role,
-        deviceId,
+        deviceId: effectiveDeviceId,
         deviceCode: activeDevice.shortCode,
         ip,
         action: 'DEVICE_BLOCKED_ATTEMPT',
@@ -382,7 +464,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
         status: 403,
         code: 'DEVICE_BLOCKED',
         deviceStatus: 'blocked',
-        device: { shortCode: activeDevice.shortCode, browser: activeDevice.browser, os: activeDevice.os, ip },
+        device: { deviceId: effectiveDeviceId, shortCode: activeDevice.shortCode, browser: activeDevice.browser, os: activeDevice.os, ip },
         error: 'تم حظر هذا الجهاز من دخول النظام. راجع المدير العام.'
       };
     }
@@ -400,9 +482,9 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
 
       const nowIso = new Date().toISOString();
       activeDevice = {
-        id: 'dev-' + crypto.createHash('md5').update(deviceId).digest('hex').slice(0, 10),
-        deviceId,
-        shortCode: computeDeviceShortCode(deviceId),
+        id: 'dev-' + crypto.createHash('md5').update(effectiveDeviceId).digest('hex').slice(0, 10),
+        deviceId: effectiveDeviceId,
+        shortCode: computeDeviceShortCode(effectiveDeviceId),
         label: `الجهاز الرئيسي الأول (${uaInfo.browser})`,
         browser: uaInfo.browser,
         os: uaInfo.os,
@@ -416,7 +498,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
         lastUserName: matchedUser.name,
         lastRole: matchedUser.role
       };
-      devices = [activeDevice, ...devices.filter(d => d.deviceId !== deviceId)];
+      devices = [activeDevice, ...devices.filter(d => d.deviceId !== effectiveDeviceId)];
       await dataStore.saveTrustedDevices(devices);
       bootstrapped = true;
 
@@ -435,7 +517,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
     } else if (!activeDevice || activeDevice.status !== 'approved') {
       const reg = await ensureOrCheckDevice({
         req,
-        deviceId,
+        deviceId: effectiveDeviceId,
         attemptUserLabel: matchedUser.name,
         sendAlert: true
       });
@@ -445,6 +527,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
         code: 'DEVICE_PENDING',
         deviceStatus: 'pending',
         device: {
+          deviceId: reg.device ? reg.device.deviceId : effectiveDeviceId,
           shortCode: reg.device.shortCode,
           browser: reg.device.browser,
           os: reg.device.os,
@@ -457,7 +540,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
       activeDevice.ip = ip;
       activeDevice.lastUserName = matchedUser.name;
       activeDevice.lastRole = matchedUser.role;
-      await dataStore.saveTrustedDevices(devices.map(d => (d.deviceId === deviceId ? activeDevice : d)));
+      await dataStore.saveTrustedDevices(devices.map(d => (d.deviceId === effectiveDeviceId ? activeDevice : d)));
     }
   }
 
@@ -469,7 +552,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
     userName: matchedUser.name,
     role: matchedUser.role,
     hideCosts: matchedUser.role === 'admin' ? false : (settings.hideCostsFromCashier !== false && matchedUser.hideCosts !== false),
-    deviceId: deviceId || null,
+    deviceId: effectiveDeviceId || null,
     deviceCode: activeDevice ? activeDevice.shortCode : null,
     ip,
     createdAt: nowIso,
@@ -483,7 +566,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
     actorId: matchedUser.id,
     actorName: matchedUser.name,
     actorRole: matchedUser.role,
-    deviceId: deviceId || null,
+    deviceId: effectiveDeviceId || null,
     deviceCode: activeDevice ? activeDevice.shortCode : null,
     ip,
     action: bootstrapped ? 'DEVICE_BOOTSTRAP_ADMIN' : 'AUTH_LOGIN',
@@ -495,7 +578,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId }) {
 
   if (res && typeof res.cookie === 'function') {
     const cookieOpts = { httpOnly: true, sameSite: 'lax', maxAge: SESSION_TTL_MS, path: '/' };
-    if (deviceId) res.cookie('aboramez_dev_id', deviceId, { ...cookieOpts, maxAge: 365 * 24 * 3600 * 1000 });
+    if (effectiveDeviceId) res.cookie('aboramez_dev_id', effectiveDeviceId, { ...cookieOpts, maxAge: 365 * 24 * 3600 * 1000 });
     res.cookie('aboramez_sess', token, cookieOpts);
   }
 
@@ -530,7 +613,7 @@ async function requireTrustedSession({ adminOnly = false } = {}, req, res, next)
   try {
     const settings = dataStore.getSettings();
     const deviceLockEnabled = settings.deviceLockEnabled !== false;
-    const devices = dataStore.getTrustedDevices();
+    const devices = await dataStore.getTrustedDevicesAsync();
     const hasAnyApproved = devices.some(d => d.status === 'approved');
     const auth = await resolveRequestAuth(req);
 
@@ -543,7 +626,7 @@ async function requireTrustedSession({ adminOnly = false } = {}, req, res, next)
       });
     }
 
-    const reqDeviceId = getRequestDeviceId(req);
+    const reqDeviceId = auth.effectiveDeviceId || resolveEffectiveDeviceId(req, devices, getRequestDeviceId(req));
     if (deviceLockEnabled && reqDeviceId) {
       const dev = devices.find(d => d.deviceId === reqDeviceId);
       if (dev && dev.status !== 'approved') {
@@ -618,6 +701,8 @@ module.exports = {
   parseUserAgentSummary,
   computeDeviceShortCode,
   getRequestDeviceId,
+  getCookieDeviceId,
+  resolveEffectiveDeviceId,
   getRequestSessionToken,
   getConfiguredSecurityUsers,
   sanitizeSettingsForCaller,
