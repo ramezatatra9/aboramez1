@@ -2236,7 +2236,9 @@
       const cardsHtml = visibleSlice.map(p => {
         const priceFormatted = formatMoney(p.sellPrice);
         const pricePlain = formatMoneyPlain(p.sellPrice);
-        const img = p.image || 'https://images.unsplash.com/photo-1526738549149-8e07eca6c147?w=500';
+        const fallbackImg = 'https://images.unsplash.com/photo-1526738549149-8e07eca6c147?w=500';
+        const fullImg = p.image || fallbackImg;
+        const img = p.thumb || fullImg;
         const isAvail = p.isAvailable;
         const stockBadge = isAvail 
           ? `<span class="badge-stock in-stock">✅ متوفر بالمستودع</span>`
@@ -2252,7 +2254,7 @@
           <div class="product-card">
             <div class="card-img-container" onclick="openQuickView('${escapeJsStr(p.id)}')">
               ${stockBadge}
-              <img class="card-img" src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1526738549149-8e07eca6c147?w=500';">
+              <img class="card-img" src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" loading="lazy" data-full="${escapeHtml(fullImg)}" onerror="if(this.dataset.full && this.src !== this.dataset.full){this.src=this.dataset.full;return;} this.onerror=null; this.src='${fallbackImg}';">
               ${p.brand ? `<span class="badge-brand-tag">${escapeHtml(p.brand)}</span>` : ''}
             </div>
 

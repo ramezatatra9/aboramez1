@@ -110,7 +110,18 @@ function mapProductRow(p) {
   };
 }
 
+function deriveProductThumbUrl(imageUrl) {
+  const s = String(imageUrl || '').trim();
+  if (!s) return '';
+  if (s.includes('-thumb.webp')) return s;
+  if (/prod-wp-[^/?#]+\.webp(?:[?#]|$)/i.test(s)) {
+    return s.replace(/(\.webp)([?#]|$)/i, '-thumb.webp$2');
+  }
+  return s;
+}
+
 function normalizeProductFromRow(p) {
+  const primaryImg = p.image || '';
   return {
     id: p.id,
     code: p.code || '',
@@ -121,7 +132,8 @@ function normalizeProductFromRow(p) {
     sellPrice: Number(p.sellPrice) || 0,
     stock: parseInt(p.stock) || 0,
     unit: p.unit || 'قطعة',
-    image: p.image || '',
+    image: primaryImg,
+    thumb: p.thumb || deriveProductThumbUrl(primaryImg),
     description: p.description || '',
     barcode: p.barcode || '',
     isSuspended: Boolean(p.isSuspended),
@@ -418,6 +430,39 @@ async function upsertSyncMeta(settingId, metaObj) {
   }
 }
 
+const META_ID_TO_CHANNEL = {
+  sync_meta: 'products',
+  sync_customers_meta: 'customers',
+  sync_suppliers_meta: 'suppliers',
+  sync_invoices_meta: 'invoices',
+  sync_vouchers_meta: 'vouchers'
+};
+
+async function recordSyncChannelHealth(metaId, ok, info = {}) {
+  const ch = META_ID_TO_CHANNEL[metaId];
+  if (!ch) return;
+  const prev = _syncHealthCache[ch] || {};
+  const now = new Date().toISOString();
+  _syncHealthCache[ch] = {
+    ...prev,
+    ok: Boolean(ok),
+    lastAttemptAt: now,
+    lastSuccessAt: ok ? now : (prev.lastSuccessAt || null),
+    lastFailureAt: ok ? (prev.lastFailureAt || null) : now,
+    lastError: ok ? null : String(info.error || 'خطأ غير معروف'),
+    lastReceived: info.received ?? prev.lastReceived ?? 0
+  };
+  const sb = getSb();
+  if (sb) {
+    try {
+      await withTimeout(
+        sb.from('settings').upsert({ id: 'sync_health_status', data: _syncHealthCache }, { onConflict: 'id' }),
+        3500
+      );
+    } catch (_) {}
+  }
+}
+
 async function persistSyncBatch({
   table,
   itemsToPersist = [],
@@ -449,6 +494,7 @@ async function persistSyncBatch({
         if (delErr) {
           const errMsg = `فشل حذف السجلات المتوقفة في جدول ${table}: ${delErr.message}`;
           if (summary && Array.isArray(summary.errors)) summary.errors.push(errMsg);
+          await recordSyncChannelHealth(metaId, false, { error: errMsg, received: summary?.totalReceived });
           return { persisted: false, error: errMsg, upsertedCount };
         }
       }
@@ -463,6 +509,7 @@ async function persistSyncBatch({
       if (!res.success) {
         const errMsg = `فشل حفظ التعديلات في جدول ${table}: ${res.error}`;
         if (summary && Array.isArray(summary.errors)) summary.errors.push(errMsg);
+        await recordSyncChannelHealth(metaId, false, { error: errMsg, received: summary?.totalReceived });
         return { persisted: false, error: errMsg, upsertedCount };
       }
     }
@@ -472,14 +519,17 @@ async function persistSyncBatch({
       if (!metaRes.success) {
         const errMsg = `فشل تحديث حالة المزامنة (${metaId}) في Supabase: ${metaRes.error}`;
         if (summary && Array.isArray(summary.errors)) summary.errors.push(errMsg);
+        await recordSyncChannelHealth(metaId, false, { error: errMsg, received: summary?.totalReceived });
         return { persisted: false, error: errMsg, upsertedCount };
       }
     }
 
+    await recordSyncChannelHealth(metaId, true, { received: summary?.totalReceived });
     return { persisted: true, error: null, upsertedCount };
   } catch (err) {
     const errMsg = `خطأ في الاتصال بقاعدة البيانات السحابية (${table}): ${err && err.message ? err.message : String(err)}`;
     if (summary && Array.isArray(summary.errors)) summary.errors.push(errMsg);
+    await recordSyncChannelHealth(metaId, false, { error: errMsg, received: summary?.totalReceived });
     return { persisted: false, error: errMsg, upsertedCount };
   }
 }
@@ -924,6 +974,19 @@ let _storeConfigCache = null;
 let _storeConfigCacheTime = 0;
 let _settingsCache = null;
 let _settingsCacheTime = 0;
+let _trustedDevicesCache = null;
+let _trustedDevicesCacheTime = 0;
+let _auditLogsCache = null;
+let _auditLogsCacheTime = 0;
+let _authSessionsCache = null;
+let _authSessionsCacheTime = 0;
+const _syncHealthCache = {
+  products: null,
+  customers: null,
+  suppliers: null,
+  invoices: null,
+  vouchers: null
+};
 const _syncMetaCache = {
   products: null,
   customers: null,
@@ -951,7 +1014,10 @@ const _cacheVersion = {
   warranties: 0,
   orders: 0,
   storeConfig: 0,
-  settings: 0
+  settings: 0,
+  trustedDevices: 0,
+  auditLogs: 0,
+  authSessions: 0
 };
 
 function bumpCacheVersion(key) {
@@ -1160,7 +1226,11 @@ const SETTINGS_GROUP_IDS = [
   'sync_customers_meta',
   'sync_suppliers_meta',
   'sync_invoices_meta',
-  'sync_vouchers_meta'
+  'sync_vouchers_meta',
+  'sync_health_status',
+  'trusted_devices',
+  'audit_logs',
+  'auth_sessions'
 ];
 
 async function fetchSettingsGroupFromSupabase() {
@@ -1169,6 +1239,9 @@ async function fetchSettingsGroupFromSupabase() {
   const verSettings = _cacheVersion.settings;
   const verStoreCfg = _cacheVersion.storeConfig;
   const verOrders = _cacheVersion.orders;
+  const verDevices = _cacheVersion.trustedDevices;
+  const verAudit = _cacheVersion.auditLogs;
+  const verSessions = _cacheVersion.authSessions;
 
   const { data: rows, error } = await withTimeout(
     sb.from('settings').select('id,data').in('id', SETTINGS_GROUP_IDS),
@@ -1217,6 +1290,41 @@ async function fetchSettingsGroupFromSupabase() {
   if (map.get('sync_suppliers_meta')) _syncMetaCache.suppliers = map.get('sync_suppliers_meta');
   if (map.get('sync_invoices_meta')) _syncMetaCache.invoices = map.get('sync_invoices_meta');
   if (map.get('sync_vouchers_meta')) _syncMetaCache.vouchers = map.get('sync_vouchers_meta');
+  if (map.get('sync_health_status') && typeof map.get('sync_health_status') === 'object') {
+    Object.assign(_syncHealthCache, map.get('sync_health_status'));
+  }
+
+  if (map.has('trusted_devices') && Array.isArray(map.get('trusted_devices'))) {
+    if (verDevices === _cacheVersion.trustedDevices) {
+      _trustedDevicesCache = map.get('trusted_devices');
+      _trustedDevicesCacheTime = Date.now();
+      updatedKeys.push('trusted_devices:' + _trustedDevicesCache.length);
+    }
+  } else if (_trustedDevicesCache === null) {
+    _trustedDevicesCache = [];
+    _trustedDevicesCacheTime = Date.now();
+  }
+
+  if (map.has('audit_logs') && Array.isArray(map.get('audit_logs'))) {
+    if (verAudit === _cacheVersion.auditLogs) {
+      _auditLogsCache = map.get('audit_logs');
+      _auditLogsCacheTime = Date.now();
+      updatedKeys.push('audit_logs:' + _auditLogsCache.length);
+    }
+  } else if (_auditLogsCache === null) {
+    _auditLogsCache = [];
+    _auditLogsCacheTime = Date.now();
+  }
+
+  if (map.has('auth_sessions') && Array.isArray(map.get('auth_sessions'))) {
+    if (verSessions === _cacheVersion.authSessions) {
+      _authSessionsCache = map.get('auth_sessions');
+      _authSessionsCacheTime = Date.now();
+    }
+  } else if (_authSessionsCache === null) {
+    _authSessionsCache = [];
+    _authSessionsCacheTime = Date.now();
+  }
 
   return { updatedKeys };
 }
@@ -1483,6 +1591,14 @@ const dataStore = {
           ? (products[index].description || '')
           : productData.description;
         const { _descTruncated, ...cleanProductData } = productData;
+        const preserveExistingImage = (productData.image === undefined && productData.images === undefined);
+        const resolvedPrimaryImage = preserveExistingImage ? (products[index].image || primaryImage) : primaryImage;
+        const resolvedImages = preserveExistingImage
+          ? (Array.isArray(products[index].images) && products[index].images.length > 0 ? products[index].images : [resolvedPrimaryImage])
+          : (images.length > 0 ? images : [resolvedPrimaryImage]);
+        const resolvedThumb = preserveExistingImage
+          ? (productData.thumb || products[index].thumb || deriveProductThumbUrl(resolvedPrimaryImage))
+          : (productData.thumb || deriveProductThumbUrl(resolvedPrimaryImage));
         product = {
           ...products[index],
           ...cleanProductData,
@@ -1492,8 +1608,9 @@ const dataStore = {
           costPrice: parseFloat(productData.costPrice) || 0,
           sellPrice: parseFloat(productData.sellPrice) || 0,
           stock: parseInt(productData.stock) || 0,
-          image: primaryImage,
-          images: images.length > 0 ? images : [primaryImage],
+          image: resolvedPrimaryImage,
+          thumb: resolvedThumb,
+          images: resolvedImages,
           updatedAt: new Date().toISOString()
         };
         products[index] = product;
@@ -1522,6 +1639,7 @@ const dataStore = {
         sellPrice: parseFloat(productData.sellPrice) || 0,
         stock: parseInt(productData.stock) || 0,
         image: primaryImage,
+        thumb: productData.thumb || deriveProductThumbUrl(primaryImage),
         images: images.length > 0 ? images : [primaryImage],
         description: productData.description || "",
         createdAt: new Date().toISOString()
@@ -3171,10 +3289,10 @@ const dataStore = {
     // ترتيب الحركات تصاعدياً حسب التاريخ لاحتساب الرصيد التراكمي بدقة
     movements.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    // احتساب الرصيد التراكمي بدقة بعد كل حركة
+    // احتساب الرصيد التراكمي بدقة بعد كل حركة (للزبون: مدين-دائن، وللمورد: دائن-مدين ليتطابق مع رصيد الشامل)
     let running = 0;
     movements.forEach(m => {
-      running += (m.debit - m.credit);
+      running += isSupplier ? (m.credit - m.debit) : (m.debit - m.credit);
       m.balanceAfter = Math.round(running * 100) / 100;
     });
 
@@ -3223,23 +3341,25 @@ const dataStore = {
     }
 
     const totalSales = movements.filter(m => m.type === 'sales_invoice').reduce((s, m) => s + m.amount, 0);
+    const totalPurchased = movements.filter(m => m.type === 'purchase_invoice').reduce((s, m) => s + m.amount, 0);
     const totalPaid = movements.filter(m => m.type === 'receipt').reduce((s, m) => s + m.amount, 0);
     const totalPayments = movements.filter(m => m.type === 'payment').reduce((s, m) => s + m.amount, 0);
     const totalReturns = movements.filter(m => m.type.includes('return')).reduce((s, m) => s + m.amount, 0);
-    const lastReceipt = [...movements].reverse().find(m => m.type === 'receipt');
+    const lastReceipt = [...movements].reverse().find(m => m.type === (isSupplier ? 'payment' : 'receipt'));
     const lastInvoice = [...movements].reverse().find(m => m.type.includes('invoice'));
 
     const balance = parseFloat(customer.balance) || Math.round(running * 100) / 100;
 
     const summary = {
       totalSales,
-      totalPaid,
-      totalInvoiced: totalSales,
+      totalPurchased,
+      totalPaid: isSupplier ? totalPayments : totalPaid,
+      totalInvoiced: isSupplier ? totalPurchased : totalSales,
       totalPayments,
       totalReturns,
       invoicesCount: custInvoices.length,
       receiptsCount: custReceipts.filter(r => r.voucherType !== 'payment' && r.typeCode !== 'P').length,
-      paymentsCount: custReceipts.filter(r => r.voucherType === 'payment' || r.typeCode === 'P').length,
+      paymentsCount: custReceipts.filter(r => r.voucherType === 'payment' || r.typeCode !== 'P').length,
       transactionsCount: movements.length,
       isDebtor: balance > 0,
       isCreditor: balance < 0,
@@ -3254,6 +3374,7 @@ const dataStore = {
     const periodDebit = filteredMovements.reduce((s, m) => s + (m.debit || 0), 0);
     const periodCredit = filteredMovements.reduce((s, m) => s + (m.credit || 0), 0);
     const periodSales = filteredMovements.filter(m => m.type === 'sales_invoice').reduce((s, m) => s + m.amount, 0);
+    const periodPurchased = filteredMovements.filter(m => m.type === 'purchase_invoice').reduce((s, m) => s + m.amount, 0);
     const periodPaid = filteredMovements.filter(m => m.type === 'receipt').reduce((s, m) => s + m.amount, 0);
     const periodPayments = filteredMovements.filter(m => m.type === 'payment').reduce((s, m) => s + m.amount, 0);
     const periodReturns = filteredMovements.filter(m => m.type.includes('return')).reduce((s, m) => s + m.amount, 0);
@@ -3263,9 +3384,10 @@ const dataStore = {
     const periodSummary = {
       periodDebit: Math.round(periodDebit * 100) / 100,
       periodCredit: Math.round(periodCredit * 100) / 100,
-      periodNetChange: Math.round((periodDebit - periodCredit) * 100) / 100,
-      periodSales: Math.round(periodSales * 100) / 100,
-      periodPaid: Math.round(periodPaid * 100) / 100,
+      periodNetChange: Math.round((isSupplier ? (periodCredit - periodDebit) : (periodDebit - periodCredit)) * 100) / 100,
+      periodSales: Math.round((isSupplier ? periodPurchased : periodSales) * 100) / 100,
+      periodPurchased: Math.round(periodPurchased * 100) / 100,
+      periodPaid: Math.round((isSupplier ? periodPayments : periodPaid) * 100) / 100,
       periodPayments: Math.round(periodPayments * 100) / 100,
       periodReturns: Math.round(periodReturns * 100) / 100,
       periodInvoicesCount,
@@ -3275,6 +3397,7 @@ const dataStore = {
 
     return {
       customer,
+      isSupplier,
       balance,
       summary,
       periodSummary,
@@ -5657,7 +5780,246 @@ const dataStore = {
     return _refreshCloudPromise;
   },
 
+  // ================================================================
+  // كشف حساب المورد + الأجهزة المعتمدة + الجلسات + سجل التدقيق + مراقبة المزامنة
+  // ================================================================
+  getSupplierStatement(id, options) {
+    const strId = String(id || '').trim();
+    const suppliers = this.getSuppliers();
+    const supp = suppliers.find(s =>
+      String(s.id).trim() === strId ||
+      String(s.shamelCode || '').trim() === strId ||
+      s.name.trim().toLowerCase() === strId.toLowerCase()
+    );
+    if (supp) {
+      return this.getCustomerStatement(supp.shamelCode || supp.id, options);
+    }
+    return this.getCustomerStatement(strId, options);
+  },
+
+  async getTrustedDevicesAsync(force = false) {
+    await swrFetch({
+      key: 'trustedDevices',
+      getCache: () => _trustedDevicesCache,
+      getTime: () => _trustedDevicesCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: async (startVer) => {
+        const sb = getSb();
+        if (!sb) return;
+        const { data, error } = await withTimeout(
+          sb.from('settings').select('data').eq('id', 'trusted_devices').maybeSingle(),
+          4000
+        );
+        if (!error && data && Array.isArray(data.data) && startVer === _cacheVersion.trustedDevices) {
+          _trustedDevicesCache = data.data;
+          _trustedDevicesCacheTime = Date.now();
+        } else if (!error && !data && _trustedDevicesCache === null) {
+          _trustedDevicesCache = [];
+          _trustedDevicesCacheTime = Date.now();
+        }
+      }
+    });
+    return this.getTrustedDevices();
+  },
+
+  getTrustedDevices() {
+    return Array.isArray(_trustedDevicesCache) ? _trustedDevicesCache.map(d => ({ ...d })) : [];
+  },
+
+  async saveTrustedDevices(devices) {
+    const list = Array.isArray(devices) ? devices.map(d => ({ ...d })) : [];
+    const sb = getSb();
+    if (sb) {
+      const { error } = await withTimeout(
+        sb.from('settings').upsert({ id: 'trusted_devices', data: list }, { onConflict: 'id' }),
+        6000
+      );
+      if (error) {
+        throw new Error('تعذر حفظ قائمة الأجهزة المعتمدة في Supabase: ' + error.message);
+      }
+    }
+    bumpCacheVersion('trustedDevices');
+    _trustedDevicesCache = list;
+    _trustedDevicesCacheTime = Date.now();
+    return list;
+  },
+
+  async getAuthSessionsAsync(force = false) {
+    await swrFetch({
+      key: 'authSessions',
+      getCache: () => _authSessionsCache,
+      getTime: () => _authSessionsCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: async (startVer) => {
+        const sb = getSb();
+        if (!sb) return;
+        const { data, error } = await withTimeout(
+          sb.from('settings').select('data').eq('id', 'auth_sessions').maybeSingle(),
+          4000
+        );
+        if (!error && data && Array.isArray(data.data) && startVer === _cacheVersion.authSessions) {
+          _authSessionsCache = data.data;
+          _authSessionsCacheTime = Date.now();
+        } else if (!error && !data && _authSessionsCache === null) {
+          _authSessionsCache = [];
+          _authSessionsCacheTime = Date.now();
+        }
+      }
+    });
+    return this.getAuthSessions();
+  },
+
+  getAuthSessions() {
+    return Array.isArray(_authSessionsCache) ? _authSessionsCache.map(s => ({ ...s })) : [];
+  },
+
+  async saveAuthSessions(sessions) {
+    const nowMs = Date.now();
+    const list = (Array.isArray(sessions) ? sessions : [])
+      .filter(s => s && s.token && (!s.expiresAt || new Date(s.expiresAt).getTime() > nowMs))
+      .slice(0, 100)
+      .map(s => ({ ...s }));
+    const sb = getSb();
+    if (sb) {
+      const { error } = await withTimeout(
+        sb.from('settings').upsert({ id: 'auth_sessions', data: list }, { onConflict: 'id' }),
+        6000
+      );
+      if (error) {
+        throw new Error('تعذر حفظ جلسات الدخول في Supabase: ' + error.message);
+      }
+    }
+    bumpCacheVersion('authSessions');
+    _authSessionsCache = list;
+    _authSessionsCacheTime = Date.now();
+    return list;
+  },
+
+  async getAuditLogsAsync(force = false) {
+    await swrFetch({
+      key: 'auditLogs',
+      getCache: () => _auditLogsCache,
+      getTime: () => _auditLogsCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: async (startVer) => {
+        const sb = getSb();
+        if (!sb) return;
+        const { data, error } = await withTimeout(
+          sb.from('settings').select('data').eq('id', 'audit_logs').maybeSingle(),
+          4000
+        );
+        if (!error && data && Array.isArray(data.data) && startVer === _cacheVersion.auditLogs) {
+          _auditLogsCache = data.data;
+          _auditLogsCacheTime = Date.now();
+        } else if (!error && !data && _auditLogsCache === null) {
+          _auditLogsCache = [];
+          _auditLogsCacheTime = Date.now();
+        }
+      }
+    });
+    return this.getAuditLogs();
+  },
+
+  getAuditLogs() {
+    return Array.isArray(_auditLogsCache) ? _auditLogsCache.map(a => ({ ...a })) : [];
+  },
+
+  async appendAuditLog(entry) {
+    try {
+      const current = Array.isArray(_auditLogsCache) ? _auditLogsCache.map(a => ({ ...a })) : await this.getAuditLogsAsync();
+      const record = {
+        id: 'aud-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        timestamp: new Date().toISOString(),
+        actorId: String(entry.actorId || 'system'),
+        actorName: String(entry.actorName || 'النظام'),
+        actorRole: String(entry.actorRole || 'system'),
+        deviceId: entry.deviceId ? String(entry.deviceId) : null,
+        deviceCode: entry.deviceCode ? String(entry.deviceCode) : null,
+        ip: entry.ip ? String(entry.ip) : null,
+        action: String(entry.action || 'UNKNOWN'),
+        category: String(entry.category || 'general'),
+        targetId: entry.targetId ? String(entry.targetId) : null,
+        targetLabel: entry.targetLabel ? String(entry.targetLabel) : null,
+        details: entry.details || null
+      };
+      const updated = [record, ...current].slice(0, 1000);
+      const sb = getSb();
+      if (sb) {
+        const { error } = await withTimeout(
+          sb.from('settings').upsert({ id: 'audit_logs', data: updated }, { onConflict: 'id' }),
+          5000
+        );
+        if (error) {
+          console.warn('⚠️ تعذر حفظ سجل التدقيق في Supabase:', error.message);
+          return null;
+        }
+      }
+      bumpCacheVersion('auditLogs');
+      _auditLogsCache = updated;
+      _auditLogsCacheTime = Date.now();
+      return record;
+    } catch (err) {
+      console.warn('⚠️ استثناء حفظ سجل التدقيق:', err && err.message ? err.message : err);
+      return null;
+    }
+  },
+
+  getSyncMonitorSummary() {
+    const nowMs = Date.now();
+    const channels = [
+      { key: 'products', label: 'الأصناف والمخزون', meta: _syncMetaCache.products, count: this.getProducts().length },
+      { key: 'customers', label: 'الزبائن والأرصدة', meta: _syncMetaCache.customers, count: this.getCustomers().length },
+      { key: 'suppliers', label: 'الموردون', meta: _syncMetaCache.suppliers, count: this.getSuppliers().length },
+      { key: 'invoices', label: 'الفواتير', meta: _syncMetaCache.invoices, count: this.getInvoices().length },
+      { key: 'vouchers', label: 'سندات القبض والصرف', meta: _syncMetaCache.vouchers, count: this.getReceipts().length }
+    ].map(ch => {
+      const m = ch.meta || null;
+      const h = _syncHealthCache[ch.key] || null;
+      const lastSuccessAt = (h && h.lastSuccessAt) || (m && m.lastSyncAt) || null;
+      const lastSuccessMs = lastSuccessAt ? new Date(lastSuccessAt).getTime() : 0;
+      const hoursAgo = lastSuccessMs ? Math.round(((nowMs - lastSuccessMs) / (3600 * 1000)) * 10) / 10 : null;
+      let status = 'never';
+      if (h && h.ok === false && (!lastSuccessMs || new Date(h.lastFailureAt || 0).getTime() >= lastSuccessMs)) {
+        status = 'error';
+      } else if (lastSuccessAt) {
+        status = (hoursAgo !== null && hoursAgo > 24) ? 'stale' : 'ok';
+      }
+      return {
+        key: ch.key,
+        label: ch.label,
+        status,
+        dbCount: ch.count,
+        lastSyncAt: m ? m.lastSyncAt : lastSuccessAt,
+        hoursSinceSync: hoursAgo,
+        mode: m ? (m.mode || 'batch') : null,
+        received: m ? (m.received ?? m.itemsCount ?? 0) : 0,
+        created: m ? (m.created ?? 0) : 0,
+        updated: m ? (m.updated ?? 0) : 0,
+        unchanged: m ? (m.unchanged ?? 0) : 0,
+        failed: m ? (m.failed ?? 0) : 0,
+        lastError: (h && h.ok === false) ? h.lastError : null,
+        lastFailureAt: (h && h.ok === false) ? h.lastFailureAt : null
+      };
+    });
+    return {
+      channels,
+      counts: {
+        products: this.getProducts().length,
+        customers: this.getCustomers().length,
+        suppliers: this.getSuppliers().length,
+        invoices: this.getInvoices().length,
+        receipts: this.getReceipts().length,
+        warranties: this.getWarranties().length
+      },
+      checkedAt: new Date().toISOString()
+    };
+  },
+
   // دوال مساعدة مكشوفة للتقليص والربط مع الخادم
+  deriveProductThumbUrl,
   slimProductForList,
   slimCustomerForList,
   slimInvoiceForList,

@@ -8,8 +8,14 @@ const multer = require('multer');
 const dataStore = require('./dataStore');
 const telegramService = require('./telegramService');
 const excelParser = require('./excelParser');
-const { supabase } = require('./supabaseClient');
+const supabaseClient = require('./supabaseClient');
+const { supabase } = supabaseClient;
 const systemMode = require('./systemMode');
+const authSecurity = require('./authSecurity');
+let sharp = null;
+try { sharp = require('sharp'); } catch (_) {}
+const requireAuth = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: false }, req, res, next);
+const requireAdmin = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: true }, req, res, next);
 const { computeDashboardStats } = require('./dashboardStats');
 const {
   generateInvoiceFingerprint,
@@ -143,6 +149,467 @@ app.get('/api/ready', async (req, res) => {
   res.status(s.isWriteReady ? 200 : 503).json(s);
 });
 
+// ================================================================
+// APIs: المصادقة عبر الخادم، الأجهزة المعتمدة، تعدد الموظفين، سجل التدقيق، ومراقبة المزامنة
+// ================================================================
+app.get('/api/auth/device-status', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    const deviceId = authSecurity.getRequestDeviceId(req) || (req.query.deviceId ? String(req.query.deviceId).trim() : null);
+    const settings = typeof dataStore.getSettingsAsync === 'function'
+      ? await dataStore.getSettingsAsync()
+      : dataStore.getSettings();
+    const safeSettings = authSecurity.sanitizeSettingsForCaller(settings, false);
+    const auth = await authSecurity.resolveRequestAuth(req);
+    const devCheck = deviceId
+      ? await authSecurity.ensureOrCheckDevice({ req, deviceId, sendAlert: req.query.notify === '1' })
+      : { deviceLockEnabled: safeSettings.deviceLockEnabled, hasAnyApproved: (dataStore.getTrustedDevices() || []).some(d => d.status === 'approved'), device: null };
+
+    let deviceStatus = 'approved';
+    if (safeSettings.deviceLockEnabled) {
+      if (devCheck.device) {
+        deviceStatus = devCheck.device.status;
+      } else if (!devCheck.hasAnyApproved) {
+        deviceStatus = 'bootstrap_ready';
+      } else {
+        deviceStatus = 'pending';
+      }
+    }
+
+    res.json({
+      success: true,
+      pinLockEnabled: safeSettings.pinLockEnabled,
+      deviceLockEnabled: safeSettings.deviceLockEnabled,
+      hideCostsFromCashier: safeSettings.hideCostsFromCashier,
+      pinLengths: safeSettings.pinLengths,
+      userHints: safeSettings.securityUserHints,
+      hasAnyApprovedDevice: Boolean(devCheck.hasAnyApproved),
+      deviceStatus,
+      device: devCheck.device ? {
+        deviceId: devCheck.device.deviceId,
+        shortCode: devCheck.device.shortCode,
+        label: devCheck.device.label,
+        browser: devCheck.device.browser,
+        os: devCheck.device.os,
+        ip: devCheck.device.ip,
+        status: devCheck.device.status
+      } : (deviceId ? {
+        deviceId,
+        shortCode: authSecurity.computeDeviceShortCode(deviceId),
+        ...authSecurity.parseUserAgentSummary(req.headers['user-agent']),
+        ip: authSecurity.getClientIp(req),
+        status: deviceStatus
+      } : null),
+      sessionValid: Boolean(auth.valid),
+      revoked: Boolean(auth.revoked),
+      currentUser: auth.valid ? {
+        id: auth.session.userId,
+        name: auth.session.userName,
+        role: auth.session.role,
+        hideCosts: auth.session.hideCosts
+      } : null
+    });
+  } catch (err) {
+    console.error('device-status error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const pin = req.body && req.body.pin;
+    const deviceId = (req.body && req.body.deviceId) || authSecurity.getRequestDeviceId(req);
+    const result = await authSecurity.authenticatePinLogin({ req, res, pin, deviceId });
+    if (!result.ok) {
+      return res.status(result.status || 401).json({
+        success: false,
+        code: result.code,
+        deviceStatus: result.deviceStatus || null,
+        device: result.device || null,
+        error: result.error
+      });
+    }
+    res.json({
+      success: true,
+      token: result.token,
+      bootstrapped: Boolean(result.bootstrapped),
+      user: result.user,
+      device: result.device
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    const token = authSecurity.getRequestSessionToken(req);
+    if (token) {
+      const sessions = await dataStore.getAuthSessionsAsync();
+      await dataStore.saveAuthSessions(sessions.filter(s => s.token !== token));
+    }
+    res.clearCookie('aboramez_sess', { path: '/' });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/auth/device-telegram-action', async (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  try {
+    const { deviceId, action, token } = req.query;
+    if (!deviceId || !token || !['approve', 'block'].includes(action)) {
+      return res.status(400).send('<html lang="ar" dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>❌ رابط غير صالح</h2></body></html>');
+    }
+    const devices = await dataStore.getTrustedDevicesAsync(true);
+    const dev = devices.find(d => d.deviceId === String(deviceId));
+    if (!dev || !dev.telegramToken || dev.telegramToken !== String(token)) {
+      return res.status(403).send('<html lang="ar" dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>⚠️ انتهت صلاحية الرابط أو تم استخدامه مسبقاً</h2></body></html>');
+    }
+    if (dev.telegramTokenExpiresAt && new Date(dev.telegramTokenExpiresAt).getTime() < Date.now()) {
+      return res.status(410).send('<html lang="ar" dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>⏱️ انتهت صلاحية رابط الموافقة، افتح لوحة الإعدادات للمراجعة</h2></body></html>');
+    }
+
+    const nowIso = new Date().toISOString();
+    if (action === 'approve') {
+      dev.status = 'approved';
+      dev.approvedAt = nowIso;
+      dev.approvedBy = 'تيليجرام (المدير)';
+    } else {
+      dev.status = 'blocked';
+      dev.blockedAt = nowIso;
+      dev.blockedBy = 'تيليجرام (المدير)';
+      await authSecurity.revokeDeviceSessions(dev.deviceId);
+    }
+    dev.telegramToken = null;
+    dev.telegramTokenExpiresAt = null;
+    await dataStore.saveTrustedDevices(devices.map(d => (d.deviceId === dev.deviceId ? dev : d)));
+
+    await dataStore.appendAuditLog({
+      actorId: 'telegram-admin',
+      actorName: 'المدير (عبر تيليجرام)',
+      actorRole: 'admin',
+      deviceId: dev.deviceId,
+      deviceCode: dev.shortCode,
+      ip: authSecurity.getClientIp(req),
+      action: action === 'approve' ? 'DEVICE_APPROVED' : 'DEVICE_BLOCKED',
+      category: 'security',
+      targetId: dev.deviceId,
+      targetLabel: dev.shortCode,
+      details: { via: 'telegram_link', browser: dev.browser, os: dev.os }
+    });
+
+    const msg = action === 'approve'
+      ? `✅ تم اعتماد الجهاز <strong>${dev.shortCode}</strong> (${dev.browser} / ${dev.os}) بنجاح!`
+      : `⛔ تم حظر الجهاز <strong>${dev.shortCode}</strong> وطرد أي جلسة له بنجاح!`;
+    return res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>حالة الجهاز</title></head><body style="font-family:sans-serif;text-align:center;padding:3rem;background:#f8fafc;color:#0f172a;"><div style="max-width:480px;margin:0 auto;background:#fff;padding:2rem;border-radius:16px;border:1px solid #cbd5e1;"><h2>${msg}</h2><p style="margin-top:1rem;color:#64748b;">يمكنك إغلاق هذه الصفحة الآن.</p></div></body></html>`);
+  } catch (err) {
+    return res.status(500).send(`<html><body>Error: ${err.message}</body></html>`);
+  }
+});
+
+app.get('/api/admin/devices', requireAdmin, async (req, res) => {
+  try {
+    const devices = await dataStore.getTrustedDevicesAsync(req.query.force === '1');
+    const sessions = await dataStore.getAuthSessionsAsync();
+    const currentDeviceId = authSecurity.getRequestDeviceId(req);
+    const activeSet = new Set(sessions.map(s => s.deviceId).filter(Boolean));
+    const settings = dataStore.getSettings();
+    res.json({
+      success: true,
+      deviceLockEnabled: settings.deviceLockEnabled !== false,
+      currentDeviceId,
+      devices: devices.map(d => ({
+        id: d.id,
+        deviceId: d.deviceId,
+        shortCode: d.shortCode,
+        label: d.label,
+        browser: d.browser,
+        os: d.os,
+        ip: d.ip,
+        status: d.status,
+        hasActiveSession: activeSet.has(d.deviceId),
+        isCurrentDevice: d.deviceId === currentDeviceId,
+        firstSeenAt: d.firstSeenAt,
+        lastSeenAt: d.lastSeenAt,
+        approvedAt: d.approvedAt,
+        approvedBy: d.approvedBy,
+        blockedAt: d.blockedAt,
+        blockedBy: d.blockedBy,
+        revokedAt: d.revokedAt,
+        lastUserName: d.lastUserName,
+        lastAttemptUser: d.lastAttemptUser
+      }))
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/devices/:deviceId/approve', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.deviceId || '').trim();
+    const devices = await dataStore.getTrustedDevicesAsync();
+    const idx = devices.findIndex(d => d.deviceId === targetId || d.id === targetId);
+    if (idx === -1) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+
+    const actor = authSecurity.getAuditActor(req);
+    const nowIso = new Date().toISOString();
+    const updated = {
+      ...devices[idx],
+      status: 'approved',
+      approvedAt: nowIso,
+      approvedBy: actor.actorName,
+      label: req.body?.label ? String(req.body.label).trim() : devices[idx].label,
+      telegramToken: null,
+      telegramTokenExpiresAt: null
+    };
+    const next = devices.map((d, i) => (i === idx ? updated : d));
+    await dataStore.saveTrustedDevices(next);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICE_APPROVED',
+      category: 'security',
+      targetId: updated.deviceId,
+      targetLabel: updated.shortCode,
+      details: { browser: updated.browser, os: updated.os, ip: updated.ip }
+    });
+    res.json({ success: true, device: updated, message: `تم اعتماد الجهاز ${updated.shortCode} بنجاح` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/devices/:deviceId/revoke', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.deviceId || '').trim();
+    const currentDeviceId = authSecurity.getRequestDeviceId(req);
+    if (currentDeviceId && targetId === currentDeviceId) {
+      return res.status(400).json({ success: false, error: 'لا يمكنك طرد جهازك الحالي الذي تستخدمه الآن' });
+    }
+    const devices = await dataStore.getTrustedDevicesAsync();
+    const idx = devices.findIndex(d => d.deviceId === targetId || d.id === targetId);
+    if (idx === -1) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+
+    const actor = authSecurity.getAuditActor(req);
+    const updated = {
+      ...devices[idx],
+      status: 'pending',
+      revokedAt: new Date().toISOString(),
+      revokedBy: actor.actorName
+    };
+    await dataStore.saveTrustedDevices(devices.map((d, i) => (i === idx ? updated : d)));
+    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICE_REVOKED',
+      category: 'security',
+      targetId: updated.deviceId,
+      targetLabel: updated.shortCode,
+      details: { sessionsTerminated: killed, ip: updated.ip }
+    });
+    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم طرد الجهاز ${updated.shortCode} وإلغاء جلساته فوراً` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/devices/:deviceId/block', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.deviceId || '').trim();
+    const currentDeviceId = authSecurity.getRequestDeviceId(req);
+    if (currentDeviceId && targetId === currentDeviceId) {
+      return res.status(400).json({ success: false, error: 'لا يمكنك حظر جهازك الحالي' });
+    }
+    const devices = await dataStore.getTrustedDevicesAsync();
+    const idx = devices.findIndex(d => d.deviceId === targetId || d.id === targetId);
+    if (idx === -1) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+
+    const actor = authSecurity.getAuditActor(req);
+    const updated = {
+      ...devices[idx],
+      status: 'blocked',
+      blockedAt: new Date().toISOString(),
+      blockedBy: actor.actorName,
+      telegramToken: null,
+      telegramTokenExpiresAt: null
+    };
+    await dataStore.saveTrustedDevices(devices.map((d, i) => (i === idx ? updated : d)));
+    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICE_BLOCKED',
+      category: 'security',
+      targetId: updated.deviceId,
+      targetLabel: updated.shortCode,
+      details: { sessionsTerminated: killed, ip: updated.ip }
+    });
+    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم حظر الجهاز ${updated.shortCode} وإيقافه نهائياً` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/devices/kick-others', requireAdmin, async (req, res) => {
+  try {
+    const currentDeviceId = authSecurity.getRequestDeviceId(req);
+    const currentToken = authSecurity.getRequestSessionToken(req);
+    const sessions = await dataStore.getAuthSessionsAsync();
+    const kept = sessions.filter(s => (currentToken && s.token === currentToken) || (currentDeviceId && s.deviceId === currentDeviceId));
+    const killedCount = sessions.length - kept.length;
+    await dataStore.saveAuthSessions(kept);
+
+    const actor = authSecurity.getAuditActor(req);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICES_KICK_OTHERS',
+      category: 'security',
+      details: { sessionsTerminated: killedCount }
+    });
+    res.json({ success: true, sessionsTerminated: killedCount, message: `تم إنهاء ${killedCount} جلسة على الأجهزة الأخرى` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/devices/:deviceId', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.deviceId || '').trim();
+    const currentDeviceId = authSecurity.getRequestDeviceId(req);
+    const devices = await dataStore.getTrustedDevicesAsync();
+    const target = devices.find(d => d.deviceId === targetId || d.id === targetId);
+    if (!target) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+    if (currentDeviceId && target.deviceId === currentDeviceId) {
+      return res.status(400).json({ success: false, error: 'لا يمكنك حذف جهازك الحالي' });
+    }
+    await dataStore.saveTrustedDevices(devices.filter(d => d.deviceId !== target.deviceId));
+    await authSecurity.revokeDeviceSessions(target.deviceId);
+    const actor = authSecurity.getAuditActor(req);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICE_DELETED',
+      category: 'security',
+      targetId: target.deviceId,
+      targetLabel: target.shortCode
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/users', requireAdmin, async (req, res) => {
+  try {
+    const settings = await dataStore.getSettingsAsync();
+    res.json({
+      success: true,
+      users: authSecurity.getConfiguredSecurityUsers(settings),
+      pinLockEnabled: settings.pinLockEnabled !== false,
+      deviceLockEnabled: settings.deviceLockEnabled !== false,
+      hideCostsFromCashier: settings.hideCostsFromCashier !== false
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/users', requireAdmin, async (req, res) => {
+  try {
+    const { users, pinLockEnabled, deviceLockEnabled, hideCostsFromCashier } = req.body || {};
+    if (!Array.isArray(users) || users.length === 0) {
+      return res.status(400).json({ success: false, error: 'يرجى تحديد مستخدم واحد على الأقل' });
+    }
+    const seenPins = new Set();
+    const normalized = [];
+    for (let i = 0; i < users.length; i++) {
+      const u = users[i];
+      const name = String(u.name || '').trim();
+      const pin = authSecurity.normalizePinDigits(u.pin);
+      const role = ['admin', 'cashier', 'inventory'].includes(u.role) ? u.role : 'cashier';
+      const active = u.active !== false;
+      if (!name) return res.status(400).json({ success: false, error: `يرجى كتابة اسم الموظف في السطر ${i + 1}` });
+      if (!/^\d{4,6}$/.test(pin)) {
+        return res.status(400).json({ success: false, error: `رمز PIN للموظف "${name}" يجب أن يتكون من 4 إلى 6 أرقام` });
+      }
+      if (seenPins.has(pin)) {
+        return res.status(400).json({ success: false, error: `الرمز (${pin}) مكرر — يجب أن يكون لكل موظف رمز PIN مختلف` });
+      }
+      seenPins.add(pin);
+      normalized.push({
+        id: String(u.id || `u-${role}-${Date.now()}-${i}`),
+        name,
+        pin,
+        role,
+        active,
+        hideCosts: role === 'admin' ? false : (u.hideCosts !== false),
+        createdAt: u.createdAt || new Date().toISOString()
+      });
+    }
+
+    if (!normalized.some(u => u.role === 'admin' && u.active)) {
+      return res.status(400).json({ success: false, error: 'يجب وجود حساب مدير عام (admin) نشط واحد على الأقل' });
+    }
+
+    const updated = await dataStore.saveSettings({
+      securityUsers: normalized,
+      pinLockEnabled: pinLockEnabled !== undefined ? Boolean(pinLockEnabled) : true,
+      deviceLockEnabled: deviceLockEnabled !== undefined ? Boolean(deviceLockEnabled) : true,
+      hideCostsFromCashier: hideCostsFromCashier !== undefined ? Boolean(hideCostsFromCashier) : true
+    });
+
+    const actor = authSecurity.getAuditActor(req);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'USERS_UPDATE',
+      category: 'security',
+      details: { usersCount: normalized.length, activeCount: normalized.filter(u => u.active).length, deviceLockEnabled: updated.deviceLockEnabled }
+    });
+
+    res.json({ success: true, users: normalized, pinLockEnabled: updated.pinLockEnabled, deviceLockEnabled: updated.deviceLockEnabled, hideCostsFromCashier: updated.hideCostsFromCashier });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/audit-logs', requireAdmin, async (req, res) => {
+  try {
+    const logs = await dataStore.getAuditLogsAsync(req.query.force === '1');
+    const cat = String(req.query.category || '').trim().toLowerCase();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const limit = Math.min(500, Math.max(10, parseInt(req.query.limit) || 150));
+
+    let filtered = logs;
+    if (cat && cat !== 'all') {
+      filtered = filtered.filter(l => String(l.category || '').toLowerCase() === cat);
+    }
+    if (q) {
+      filtered = filtered.filter(l =>
+        String(l.actorName || '').toLowerCase().includes(q) ||
+        String(l.action || '').toLowerCase().includes(q) ||
+        String(l.targetLabel || '').toLowerCase().includes(q) ||
+        String(l.deviceCode || '').toLowerCase().includes(q) ||
+        JSON.stringify(l.details || {}).toLowerCase().includes(q)
+      );
+    }
+    res.json({ success: true, total: filtered.length, logs: filtered.slice(0, limit) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/sync-monitor', requireAdmin, async (req, res) => {
+  try {
+    if (req.query.force === '1' && typeof dataStore.refreshFromCloud === 'function') {
+      await dataStore.refreshFromCloud();
+    }
+    res.json({ success: true, ...dataStore.getSyncMonitorSummary() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // -------------------------------------------------------------
 // APIs: Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª (Products)
 // -------------------------------------------------------------
@@ -234,6 +701,7 @@ app.get('/api/public/store-data', async (req, res) => {
           category: prodStoreCategory,
           sellPrice: sellPrice,
           image: p.image || (Array.isArray(p.images) && p.images[0]) || '',
+          thumb: p.thumb || dataStore.deriveProductThumbUrl(p.image || (Array.isArray(p.images) && p.images[0]) || ''),
           images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (p.image ? [p.image] : []),
           description: p.description || '',
           stock: stock,
@@ -442,11 +910,20 @@ app.get('/api/admin/orders', async (req, res) => {
 });
 
 // 4. Ø§Ø¹ØªÙ…Ø§Ø¯ Ø·Ù„Ø¨ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ ÙˆØ®ØµÙ… Ø§Ù„Ù…Ø®Ø²ÙˆÙ†
-app.post('/api/admin/orders/:id/approve', async (req, res) => {
+app.post('/api/admin/orders/:id/approve', requireAuth, async (req, res) => {
   try {
     const orderId = req.params.id;
-    const approvedBy = req.body.approvedBy || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©';
+    const actor = authSecurity.getAuditActor(req, req.body.approvedBy || 'Admin');
+    const approvedBy = req.body.approvedBy || actor.actorName;
     const result = await dataStore.approveOrder(orderId, approvedBy);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'ORDER_APPROVE',
+      category: 'orders',
+      targetId: orderId,
+      targetLabel: result.order?.customer?.name || orderId,
+      details: { updatedProductsCount: result.updatedProductsCount }
+    });
     res.json({
       success: true,
       order: result.order,
@@ -459,11 +936,20 @@ app.post('/api/admin/orders/:id/approve', async (req, res) => {
 });
 
 // 5. Ø¥Ù„ØºØ§Ø¡ Ø·Ù„Ø¨ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ
-app.post('/api/admin/orders/:id/cancel', async (req, res) => {
+app.post('/api/admin/orders/:id/cancel', requireAuth, async (req, res) => {
   try {
     const orderId = req.params.id;
-    const reason = req.body.reason || 'ØªÙ… Ø§Ù„Ø¥Ù„ØºØ§Ø¡ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©';
+    const reason = req.body.reason || 'Cancelled by admin';
     const result = await dataStore.cancelOrder(orderId, reason);
+    const actor = authSecurity.getAuditActor(req);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'ORDER_CANCEL',
+      category: 'orders',
+      targetId: orderId,
+      targetLabel: result.order?.customer?.name || orderId,
+      details: { reason }
+    });
     res.json({ success: true, order: result.order, message: 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø·Ù„Ø¨.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -473,7 +959,7 @@ app.post('/api/admin/orders/:id/cancel', async (req, res) => {
 // 6. ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ù…Ø®ØµØµ Ù„ØµÙ†Ù Ù„Ù„Ø¸Ù‡ÙˆØ± ÙÙŠ Ø§Ù„Ù…ØªØ¬Ø±
 
 // ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù‚Ø³Ù… Ø§Ù„Ù…Ø®ØµØµ Ù„ØµÙ†Ù ÙÙŠ Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† Ù…Ø¹ Ù…Ù†Ø¹ Ø§Ù„ØªÙƒØ±Ø§Ø±
-app.post('/api/admin/store/custom-category', async (req, res) => {
+app.post('/api/admin/store/custom-category', requireAdmin, async (req, res) => {
   try {
     const { productId, category } = req.body;
     if (!productId) return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ù…Ø·Ù„ÙˆØ¨' });
@@ -484,7 +970,7 @@ app.post('/api/admin/store/custom-category', async (req, res) => {
   }
 });
 
-app.post('/api/admin/store/custom-name', async (req, res) => {
+app.post('/api/admin/store/custom-name', requireAdmin, async (req, res) => {
   try {
     const { productId, customName } = req.body;
     if (!productId) return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ù…Ø·Ù„ÙˆØ¨' });
@@ -496,7 +982,7 @@ app.post('/api/admin/store/custom-name', async (req, res) => {
 });
 
 // 7. ØªÙØ¹ÙŠÙ„/ØªØ¹Ø·ÙŠÙ„ Ø¥Ø¸Ù‡Ø§Ø± ØµÙ†Ù ØºÙŠØ± Ù…ØªÙˆÙØ± Ø¨Ø§Ù„Ù…Ø®Ø²ÙˆÙ† ÙŠØ¯ÙˆÙŠØ§Ù‹
-app.post('/api/admin/store/toggle-manual-show', async (req, res) => {
+app.post('/api/admin/store/toggle-manual-show', requireAdmin, async (req, res) => {
   try {
     const { productId, forceShow } = req.body;
     if (!productId) return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ù…Ø·Ù„ÙˆØ¨' });
@@ -544,7 +1030,7 @@ app.get('/api/products', async (req, res) => {
 });
 
 // تنظيف وحذف جميع الأصناف المجمدة والملغية من قاعدة البيانات والسيرفر
-app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], async (req, res) => {
+app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], requireAdmin, async (req, res) => {
   try {
     const result = await dataStore.purgeSuspendedProducts();
     res.json(result);
@@ -554,12 +1040,16 @@ app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], async 
 });
 
 // Ø¥Ø¶Ø§ÙØ© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ù…Ù†ØªØ¬
-app.post('/api/products', async (req, res) => {
+app.post('/api/products', requireAuth, async (req, res) => {
   try {
-    const { id, code, barcode, name, brand, brandAr, mainCategory, category, costPrice, sellPrice, stock, image, images, description } = req.body;
+    const { id, code, barcode, name, brand, brandAr, mainCategory, category, costPrice, sellPrice, stock, image, thumb, images, description } = req.body;
     if (!name || name.trim() === '') {
       return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ù…Ù†ØªØ¬ Ù…Ø·Ù„ÙˆØ¨' });
     }
+
+    const prevProd = id ? dataStore.getProductById(id) : null;
+    const nextSell = parseFloat(sellPrice) || 0;
+    const nextCost = parseFloat(costPrice) || 0;
 
     const saved = await dataStore.saveProduct({
       id,
@@ -570,12 +1060,26 @@ app.post('/api/products', async (req, res) => {
       brandAr: (brandAr && brandAr.trim()) || (brand && brand.trim()) || 'Ø£Ø®Ø±Ù‰ / Ø¹Ø§Ù…',
       mainCategory: mainCategory || 'Ø£Ø¬Ù‡Ø²Ø© ÙƒÙ‡Ø±Ø¨Ø§Ø¦ÙŠØ© ÙƒØ¨ÙŠØ±Ø©',
       category: category || 'Ø¹Ø§Ù…',
-      costPrice: parseFloat(costPrice) || 0,
-      sellPrice: parseFloat(sellPrice) || 0,
+      costPrice: nextCost,
+      sellPrice: nextSell,
       stock: parseInt(stock) || 0,
       image,
+      thumb,
       images,
       description
+    });
+
+    const actor = authSecurity.getAuditActor(req);
+    const priceChanged = prevProd && (Number(prevProd.sellPrice) !== nextSell || Number(prevProd.costPrice) !== nextCost);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: priceChanged ? 'PRODUCT_PRICE_CHANGE' : 'PRODUCT_SAVE',
+      category: 'products',
+      targetId: saved.id,
+      targetLabel: saved.name,
+      details: prevProd
+        ? { code: saved.code, prevSell: prevProd.sellPrice, newSell: nextSell, prevCost: prevProd.costPrice, newCost: nextCost, newStock: saved.stock }
+        : { code: saved.code, sellPrice: nextSell, stock: saved.stock, created: true }
     });
 
     res.json({ success: true, product: saved });
@@ -585,7 +1089,7 @@ app.post('/api/products', async (req, res) => {
 });
 
 // ØªØ¹ÙŠÙŠÙ† Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù„ØµÙ†Ù Ù…Ø¹ ÙØ­Øµ ÙˆÙ…Ù†Ø¹ Ø§Ù„ØªÙƒØ±Ø§Ø±
-app.post('/api/products/:id/barcode', async (req, res) => {
+app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const { barcode } = req.body;
@@ -770,7 +1274,7 @@ app.get('/api/products/:id/barcodes', (req, res) => {
 });
 
 // Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø£Ùˆ Ù†Ù‚Ù„ Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ù† ØµÙ†Ù Ø¥Ù„Ù‰ ØµÙ†Ù Ø¢Ø®Ø± Ø¨ØµÙ„Ø§Ø­ÙŠØ© Ø¥Ø¯Ø§Ø±ÙŠØ© ØµØ±ÙŠØ­Ø©
-app.post('/api/barcodes/reassign', async (req, res) => {
+app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
   try {
     const { barcode, targetProductId, note } = req.body;
     const cleanBarcode = String(barcode || '').trim();
@@ -828,7 +1332,7 @@ app.post('/api/barcodes/reassign', async (req, res) => {
 });
 
 // Ø¥Ø²Ø§Ù„Ø© Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ù† ØµÙ†Ù
-app.delete('/api/products/:id/barcode', async (req, res) => {
+app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const products = dataStore.getProducts();
@@ -857,9 +1361,21 @@ app.delete('/api/products/:id/barcode', async (req, res) => {
 });
 
 // Ø­Ø°Ù Ù…Ù†ØªØ¬
-app.delete('/api/products/:id', async (req, res) => {
+app.delete('/api/products/:id', requireAdmin, async (req, res) => {
   try {
+    const target = dataStore.getProductById(req.params.id);
     const deleted = await dataStore.deleteProduct(req.params.id);
+    if (deleted) {
+      const actor = authSecurity.getAuditActor(req);
+      await dataStore.appendAuditLog({
+        ...actor,
+        action: 'PRODUCT_DELETE',
+        category: 'products',
+        targetId: req.params.id,
+        targetLabel: target ? target.name : req.params.id,
+        details: target ? { code: target.code } : null
+      });
+    }
     res.json({ success: true, deleted });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -883,33 +1399,97 @@ async function ensureProductImageBucket() {
 }
 
 // رفع صورة للمنتج (مع دعم التخزين السحابي الدائم في Supabase وبديل Base64 الآمن)
-app.post('/api/upload', upload.single('image'), async (req, res) => {
+app.post('/api/upload', requireAuth, upload.single('image'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, error: 'لم يتم اختيار أي صورة' });
     }
-    const localUrl = `/uploads/${req.file.filename}`;
+
+    const sb = supabaseClient.supabase;
+    const rawPath = req.file.path;
+    const isSvg = (req.file.mimetype === 'image/svg+xml') || path.extname(req.file.originalname).toLowerCase() === '.svg';
+
+    const stamp = `${Date.now()}-${Math.round(Math.random() * 1e5)}`;
+    let mainFilename = req.file.filename;
+    let thumbFilename = null;
+    let mainBuffer = fs.readFileSync(rawPath);
+    let thumbBuffer = null;
+    let mainMime = req.file.mimetype || 'image/jpeg';
+    let format = path.extname(mainFilename).replace('.', '').toLowerCase() || 'jpg';
+
+    // تحويل تلقائي إلى WebP + إنشاء صورة مصغّرة (Thumbnail) خفيفة للبطاقات
+    if (sharp && !isSvg) {
+      try {
+        mainFilename = `prod-wp-${stamp}.webp`;
+        thumbFilename = `prod-wp-${stamp}-thumb.webp`;
+
+        mainBuffer = await sharp(mainBuffer)
+          .rotate()
+          .resize(1400, 1400, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 84, effort: 4 })
+          .toBuffer();
+
+        thumbBuffer = await sharp(mainBuffer)
+          .resize(420, 420, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 76, effort: 4 })
+          .toBuffer();
+
+        mainMime = 'image/webp';
+        format = 'webp';
+
+        fs.writeFileSync(path.join(UPLOADS_DIR, mainFilename), mainBuffer);
+        fs.writeFileSync(path.join(UPLOADS_DIR, thumbFilename), thumbBuffer);
+        if (rawPath !== path.join(UPLOADS_DIR, mainFilename)) {
+          try { fs.unlinkSync(rawPath); } catch (_) {}
+        }
+      } catch (sharpErr) {
+        console.warn('⚠️ تعذر التحويل عبر sharp، استخدام الملف الأصلي:', sharpErr.message);
+        mainFilename = req.file.filename;
+        thumbFilename = null;
+        thumbBuffer = null;
+      }
+    }
+
+    const localUrl = `/uploads/${mainFilename}`;
+    const localThumbUrl = thumbFilename ? `/uploads/${thumbFilename}` : localUrl;
     let finalUrl = localUrl;
+    let finalThumbUrl = localThumbUrl;
     let uploadedToCloud = false;
 
-    // رفع دائم إلى Supabase Storage
-    if (supabase) {
+    // رفع دائم إلى Supabase Storage (الصورة الأساسية + المصغّرة)
+    if (sb) {
       try {
         await ensureProductImageBucket();
-        const fileContent = fs.readFileSync(req.file.path);
-        const remoteName = `prod-${Date.now()}-${Math.round(Math.random() * 1e5)}${path.extname(req.file.originalname).toLowerCase() || '.jpg'}`;
-        const { data: upData, error: upError } = await supabase.storage
+        const { data: upData, error: upError } = await sb.storage
           .from('product-images')
-          .upload(remoteName, fileContent, {
-            contentType: req.file.mimetype || 'image/jpeg',
+          .upload(mainFilename, mainBuffer, {
+            contentType: mainMime,
+            cacheControl: '31536000',
             upsert: true
           });
 
         if (!upError && upData) {
-          const { data: pUrl } = supabase.storage.from('product-images').getPublicUrl(remoteName);
+          const { data: pUrl } = sb.storage.from('product-images').getPublicUrl(mainFilename);
           if (pUrl && pUrl.publicUrl) {
             finalUrl = pUrl.publicUrl;
+            finalThumbUrl = pUrl.publicUrl;
             uploadedToCloud = true;
+          }
+
+          if (thumbFilename && thumbBuffer) {
+            const { data: thData, error: thErr } = await sb.storage
+              .from('product-images')
+              .upload(thumbFilename, thumbBuffer, {
+                contentType: 'image/webp',
+                cacheControl: '31536000',
+                upsert: true
+              });
+            if (!thErr && thData) {
+              const { data: tUrl } = sb.storage.from('product-images').getPublicUrl(thumbFilename);
+              if (tUrl && tUrl.publicUrl) {
+                finalThumbUrl = tUrl.publicUrl;
+              }
+            }
           }
         } else {
           console.warn('⚠️ تنبيه رفع الصورة إلى Supabase Storage:', upError ? upError.message : 'Unknown');
@@ -919,18 +1499,28 @@ app.post('/api/upload', upload.single('image'), async (req, res) => {
       }
     }
 
-    // إذا لم ينجح الرفع السحابي وكنا في بيئة Vercel أو بدون سيرفر محلي دائم، نحفظ الصورة كـ base64 لضمان عدم ضياعها أبداً
-    if (!uploadedToCloud && (process.env.VERCEL || !supabase)) {
+    // بديل آمن لبيئة Vercel أو بدون سيرفر محلي دائم
+    if (!uploadedToCloud && (process.env.VERCEL || !sb)) {
       try {
-        const fileContent = fs.readFileSync(req.file.path);
-        const mime = req.file.mimetype || 'image/jpeg';
-        finalUrl = `data:${mime};base64,${fileContent.toString('base64')}`;
+        finalUrl = `data:${mainMime};base64,${mainBuffer.toString('base64')}`;
+        finalThumbUrl = thumbBuffer
+          ? `data:image/webp;base64,${thumbBuffer.toString('base64')}`
+          : finalUrl;
       } catch (b64Err) {
         console.warn('⚠️ تعذر تحويل الصورة إلى base64:', b64Err.message);
       }
     }
 
-    res.json({ success: true, imageUrl: finalUrl, localUrl });
+    res.json({
+      success: true,
+      imageUrl: finalUrl,
+      thumbUrl: finalThumbUrl,
+      localUrl,
+      localThumbUrl,
+      format,
+      sizeBytes: mainBuffer.length,
+      thumbSizeBytes: thumbBuffer ? thumbBuffer.length : mainBuffer.length
+    });
   } catch (err) {
     console.error('Upload error:', err);
     res.status(500).json({ success: false, error: err.message });
@@ -1368,12 +1958,12 @@ app.get('/api/invoices/:id', async (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ ÙØ§ØªÙˆØ±Ø© Ø¬Ø¯ÙŠØ¯Ø© (Ù…Ø¨ÙŠØ¹Ø§Øª Ø£Ùˆ Ù…Ø´ØªØ±ÙŠØ§Øª)
-app.post('/api/invoices', async (req, res) => {
+app.post('/api/invoices', requireAuth, async (req, res) => {
   try {
     const {
       invoiceType, // 'sales' or 'purchase' or 'quotation'
       isQuotation,
-      employeeName,
+      employeeName: rawEmployeeName,
       customerName,
       customerPhone,
       customerAddress,
@@ -1383,8 +1973,13 @@ app.post('/api/invoices', async (req, res) => {
       items,
       paymentMethod,
       installmentDetails,
-      customTotalOverride  // Ø³Ø¹Ø± Ù…Ø¹Ø¯Ù‘Ù„ ÙŠØ¯ÙˆÙŠØ§Ù‹ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ)
+      customTotalOverride
     } = req.body;
+
+    // ربط الفاتورة بالموظف الحقيقي المسجل بالجلسة إن وجد
+    const employeeName = (req.authSession && req.authSession.role !== 'admin')
+      ? req.authSession.userName
+      : (rawEmployeeName || req.authSession?.userName || '');
 
     const isQuotationMode = (isQuotation === true || invoiceType === 'quotation');
     const isPurchase = !isQuotationMode && invoiceType === 'purchase';
@@ -1552,6 +2147,20 @@ app.post('/api/invoices', async (req, res) => {
       telegramNotification: telegramResult
     };
     resolveIdempotency(invoiceFingerprint, invoiceResponse);
+    const invActor = authSecurity.getAuditActor(req, employeeName);
+    await dataStore.appendAuditLog({
+      ...invActor,
+      action: customTotalOverride ? 'INVOICE_CUSTOM_PRICE' : 'INVOICE_CREATE',
+      category: 'invoices',
+      targetId: newInvoice.id,
+      targetLabel: `#${newInvoice.invoiceNumber} — ${customerName}`,
+      details: {
+        invoiceType: newInvoice.invoiceType,
+        totalAmount: effectiveTotalAmount,
+        customTotalOverride: customTotalOverride || null,
+        itemsCount: validatedItems.length
+      }
+    });
     res.json(invoiceResponse);
   } catch (err) {
     if (typeof invoiceFingerprint !== 'undefined') releaseIdempotency(invoiceFingerprint);
@@ -1581,7 +2190,7 @@ app.post('/api/invoices/:id/resend-telegram', async (req, res) => {
 });
 
 // ØªØ­ÙˆÙŠÙ„ ÙØ§ØªÙˆØ±Ø© Ø§Ù„Ø¹Ø±Ø¶ Ø¥Ù„Ù‰ ÙØ§ØªÙˆØ±Ø© Ù…Ø¨ÙŠØ¹Ø§Øª ÙØ¹Ù„ÙŠØ©
-app.post('/api/invoices/:id/convert-to-sales', async (req, res) => {
+app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => {
   try {
     const { employeeName } = req.body;
     const result = await dataStore.convertQuotationToSalesInvoice(req.params.id, employeeName || 'Ù…Ø³Ø¤ÙˆÙ„ Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª');
@@ -1634,7 +2243,7 @@ app.get('/api/warranties/:id', (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ ÙƒÙØ§Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ (Ø¨Ø¯ÙˆÙ† ÙØ§ØªÙˆØ±Ø©)
-app.post('/api/warranties/manual', async (req, res) => {
+app.post('/api/warranties/manual', requireAuth, async (req, res) => {
   try {
     const { customerName } = req.body;
     if (!customerName || !customerName.trim()) {
@@ -1649,7 +2258,7 @@ app.post('/api/warranties/manual', async (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ ÙƒÙØ§Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ Ù„ÙØ§ØªÙˆØ±Ø© Ù…ÙˆØ¬ÙˆØ¯Ø©
-app.post('/api/warranties/from-invoice/:invoiceId', async (req, res) => {
+app.post('/api/warranties/from-invoice/:invoiceId', requireAuth, async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.invoiceId);
     if (!invoice) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
@@ -1665,7 +2274,7 @@ app.post('/api/warranties/from-invoice/:invoiceId', async (req, res) => {
 });
 
 // ØªØ­Ø¯ÙŠØ« Ø¨ÙŠØ§Ù†Ø§Øª ÙƒÙØ§Ù„Ø© (Ù…Ø¯Ø© Ø§Ù„ÙƒÙØ§Ù„Ø©ØŒ Ø§Ù„Ø³ÙŠØ±ÙŠØ§Ù„ØŒ Ø§Ù„Ø¹Ù†ÙˆØ§Ù†)
-app.patch('/api/warranties/:id', async (req, res) => {
+app.patch('/api/warranties/:id', requireAuth, async (req, res) => {
   try {
     const updated = await dataStore.updateWarranty(req.params.id, req.body);
     if (!updated) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙƒÙØ§Ù„Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
@@ -1676,7 +2285,7 @@ app.patch('/api/warranties/:id', async (req, res) => {
 });
 
 // Ø­Ø°Ù ÙƒÙØ§Ù„Ø©
-app.delete('/api/warranties/:id', async (req, res) => {
+app.delete('/api/warranties/:id', requireAdmin, async (req, res) => {
   try {
     const deleted = await dataStore.deleteWarranty(req.params.id);
     res.json({ success: true, deleted });
@@ -1699,17 +2308,26 @@ app.get('/api/settings', async (req, res) => {
     const settings = typeof dataStore.getSettingsAsync === 'function'
       ? await dataStore.getSettingsAsync(force)
       : dataStore.getSettings();
-    res.json({ success: true, settings });
+    const auth = await authSecurity.resolveRequestAuth(req);
+    const isAdmin = Boolean(auth.valid && auth.session && auth.session.role === 'admin');
+    res.json({ success: true, settings: authSecurity.sanitizeSettingsForCaller(settings, isAdmin) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // Ø­ÙØ¸ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª
-app.post('/api/settings', async (req, res) => {
+app.post('/api/settings', requireAdmin, async (req, res) => {
   try {
     const updated = await dataStore.saveSettings(req.body);
-    res.json({ success: true, settings: updated });
+    const actor = authSecurity.getAuditActor(req);
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'SETTINGS_UPDATE',
+      category: 'settings',
+      details: { keys: Object.keys(req.body || {}) }
+    });
+    res.json({ success: true, settings: authSecurity.sanitizeSettingsForCaller(updated, true) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1764,13 +2382,28 @@ app.get('/api/dashboard', async (req, res) => {
 });
 
 // ØªØ­Ø¯ÙŠØ« ÙƒÙ…ÙŠØ§Øª Ø§Ù„Ø¬Ø±Ø¯ Ø¯ÙØ¹Ø©Ù‹ ÙˆØ§Ø­Ø¯Ø©
-app.post('/api/inventory/update', async (req, res) => {
+app.post('/api/inventory/update', requireAuth, async (req, res) => {
   try {
-    const { updates, editorName } = req.body;
+    const { updates, editorName: rawEditorName } = req.body;
+    const editorName = (req.authSession && req.authSession.role !== 'admin')
+      ? req.authSession.userName
+      : (rawEditorName || req.authSession?.userName || 'موظف الجرد');
     if (!Array.isArray(updates) || updates.length === 0) {
-      return res.status(400).json({ success: false, error: 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¨ÙŠØ§Ù†Ø§Øª Ù„Ù„ØªØ­Ø¯ÙŠØ«' });
+      return res.status(400).json({ success: false, error: 'لا توجد بيانات للتحديث' });
     }
     const result = await dataStore.updateInventoryBulk(updates, editorName);
+    const invActor = authSecurity.getAuditActor(req, editorName);
+    if (result.changedCount > 0) {
+      await dataStore.appendAuditLog({
+        ...invActor,
+        action: 'INVENTORY_BULK_UPDATE',
+        category: 'inventory',
+        details: {
+          changedCount: result.changedCount,
+          sample: (result.changes || []).slice(0, 8).map(c => ({ name: c.name, from: c.oldStock, to: c.newStock }))
+        }
+      });
+    }
 
     // Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¥Ø¬Ø±Ø§Ø¡ Ø§Ù„Ø¬Ø±Ø¯ Ù…Ø¹ ØªÙØ§ØµÙŠÙ„ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª Ø§Ù„ØªÙŠ Ø­ØµÙ„Øª Ø¨ØªÙ†Ø³ÙŠÙ‚ HTML ÙˆØ§Ø¶Ø­
     const settings = dataStore.getSettings();
@@ -2067,10 +2700,10 @@ app.get('/api/receipts', async (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ Ø¬Ø¯ÙŠØ¯
-app.post('/api/receipts', async (req, res) => {
+app.post('/api/receipts', requireAuth, async (req, res) => {
   try {
     const {
-      employeeName,
+      employeeName: rawEmployeeName,
       customerName,
       customerPhone,
       customerId,
@@ -2084,6 +2717,10 @@ app.post('/api/receipts', async (req, res) => {
       notes,
       paymentMethod
     } = req.body;
+
+    const employeeName = (req.authSession && req.authSession.role !== 'admin')
+      ? req.authSession.userName
+      : (rawEmployeeName || req.authSession?.userName || '');
 
     if (!employeeName || !employeeName.trim()) {
       return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ù…ÙˆØ¸Ù Ù…Ø·Ù„ÙˆØ¨' });
@@ -2129,6 +2766,15 @@ app.post('/api/receipts', async (req, res) => {
     }
 
     resolveIdempotency(receiptFingerprint, { success: true, receipt });
+    const rcpActor = authSecurity.getAuditActor(req, employeeName);
+    await dataStore.appendAuditLog({
+      ...rcpActor,
+      action: 'RECEIPT_CREATE',
+      category: 'vouchers',
+      targetId: receipt.id,
+      targetLabel: `#${receipt.receiptNumber} — ${customerName}`,
+      details: { amount, paymentMethod, isSupplier: Boolean(isSupplier || accountType === 'supplier') }
+    });
     res.json({ success: true, receipt });
   } catch (err) {
     if (typeof receiptFingerprint !== 'undefined') releaseIdempotency(receiptFingerprint);
@@ -2255,7 +2901,7 @@ app.get('/api/suppliers', async (req, res) => {
 });
 
 // Ø¥Ø¶Ø§ÙØ© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ø²Ø¨ÙˆÙ†
-app.post('/api/customers', async (req, res) => {
+app.post('/api/customers', requireAuth, async (req, res) => {
   try {
     const { id, systemNumber, name, phone, balance, notes } = req.body;
     if (!name || !name.trim()) {
@@ -2269,7 +2915,7 @@ app.post('/api/customers', async (req, res) => {
 });
 
 // Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ø¬Ù…Ø§Ø¹ÙŠ Ù…Ù† CSV
-app.post('/api/customers/bulk', async (req, res) => {
+app.post('/api/customers/bulk', requireAdmin, async (req, res) => {
   try {
     const { customers } = req.body;
     if (!Array.isArray(customers) || customers.length === 0) {
@@ -2283,7 +2929,7 @@ app.post('/api/customers/bulk', async (req, res) => {
 });
 
 // Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ù…Ù„Ù Excel Ø£Ùˆ CSV Ù„Ù„Ø²Ø¨Ø§Ø¦Ù†
-app.post('/api/customers/upload-excel', pdfUpload.single('file'), async (req, res) => {
+app.post('/api/customers/upload-excel', requireAdmin, pdfUpload.single('file'), async (req, res) => {
   try {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ø£ÙŠ Ù…Ù„Ù' });
@@ -2337,6 +2983,31 @@ app.get('/api/customers/download-template', (req, res) => {
 });
 
 // Ø¬Ù„Ø¨ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ø²Ø¨ÙˆÙ† ØªÙØµÙŠÙ„ÙŠ
+// جلب كشف حساب مورد تفصيلي
+app.get('/api/suppliers/:id/statement', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    if (dataStore.getSuppliers().length === 0 && typeof dataStore.getSuppliersAsync === 'function') {
+      await Promise.allSettled([
+        dataStore.getSuppliersAsync(),
+        typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(),
+        typeof dataStore.getReceiptsAsync === 'function' ? dataStore.getReceiptsAsync() : Promise.resolve()
+      ]);
+    }
+    const fromDate = req.query.from || null;
+    const toDate = req.query.to || null;
+    const sortOrder = req.query.sort || 'desc';
+    const filterType = req.query.type || 'all';
+    const statement = dataStore.getSupplierStatement(req.params.id, { fromDate, toDate, sortOrder, filterType });
+    if (!statement) {
+      return res.status(404).json({ success: false, error: 'المورد غير موجود' });
+    }
+    res.json({ success: true, statement });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.get('/api/customers/:id/statement', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
@@ -2589,9 +3260,17 @@ ${remText}
 });
 
 // Ø­Ø°Ù Ø²Ø¨ÙˆÙ†
-app.delete('/api/customers/:id', async (req, res) => {
+app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
   try {
     const deleted = await dataStore.deleteCustomer(req.params.id);
+    if (deleted) {
+      await dataStore.appendAuditLog({
+        ...authSecurity.getAuditActor(req),
+        action: 'CUSTOMER_DELETE',
+        category: 'customers',
+        targetId: req.params.id
+      });
+    }
     res.json({ success: true, deleted });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2678,9 +3357,17 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
 
 
 // Ø­Ø°Ù Ø³Ù†Ø¯ Ù‚Ø¨Ø¶
-app.delete('/api/receipts/:id', async (req, res) => {
+app.delete('/api/receipts/:id', requireAdmin, async (req, res) => {
   try {
     const deleted = await dataStore.deleteReceipt(req.params.id);
+    if (deleted) {
+      await dataStore.appendAuditLog({
+        ...authSecurity.getAuditActor(req),
+        action: 'RECEIPT_DELETE',
+        category: 'vouchers',
+        targetId: req.params.id
+      });
+    }
     res.json({ success: true, deleted });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2692,7 +3379,7 @@ app.delete('/api/receipts/:id', async (req, res) => {
 // -------------------------------------------------------------
 
 // Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙÙˆØ§ØªÙŠØ± ÙˆØ³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ (Ù…Ø¹ Ø§Ù„Ø§Ø­ØªÙØ§Ø¸ Ø¨Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª)
-app.post('/api/reset-sales', async (req, res) => {
+app.post('/api/reset-sales', requireAdmin, async (req, res) => {
   try {
     const { confirmPhrase } = req.body;
     if (confirmPhrase !== '\u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062d\u0630\u0641') {
@@ -2772,7 +3459,7 @@ app.get('/api/backups', (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¬Ø¯ÙŠØ¯Ø©
-app.post('/api/backups/create', (req, res) => {
+app.post('/api/backups/create', requireAdmin, (req, res) => {
   try {
     const label = req.body?.label || req.query?.label || 'manual';
     const result = dataStore.createBackup(label);
@@ -2840,7 +3527,7 @@ app.post('/api/backups/send-telegram', async (req, res) => {
 });
 
 // Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ©
-app.post('/api/backups/restore', pdfUpload.single('backupFile'), async (req, res) => {
+app.post('/api/backups/restore', requireAdmin, pdfUpload.single('backupFile'), async (req, res) => {
   try {
     let payload = null;
 
@@ -2862,6 +3549,12 @@ app.post('/api/backups/restore', pdfUpload.single('backupFile'), async (req, res
     }
 
     const restoreResult = await dataStore.restoreBackup(payload);
+    await dataStore.appendAuditLog({
+      ...authSecurity.getAuditActor(req),
+      action: 'BACKUP_RESTORE',
+      category: 'settings',
+      details: { counts: restoreResult.counts }
+    });
     console.log(`âœ… ØªÙ… Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¨Ù†Ø¬Ø§Ø­ ÙÙŠ: ${formatServerDateTime(new Date())}`);
 
     res.json({
@@ -2915,7 +3608,7 @@ app.post('/api/brands-classification/check-conflict', async (req, res) => {
 });
 
 // ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„ØªØºÙŠÙŠØ±Ø§Øª Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø© Ø¹Ù„Ù‰ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.post('/api/brands-classification/apply', async (req, res) => {
+app.post('/api/brands-classification/apply', requireAdmin, async (req, res) => {
   try {
     const { items, allHighConfidence, editorName } = req.body;
     let itemsToUpdate = [];
@@ -2958,7 +3651,7 @@ app.post('/api/brands-classification/apply', async (req, res) => {
 });
 
 // Ø§Ù„ØªØ±Ø§Ø¬Ø¹ Ø¹Ù† Ø¢Ø®Ø± Ø¹Ù…Ù„ÙŠØ© ØªØ¹Ø¯ÙŠÙ„ Ù„Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.post('/api/brands-classification/rollback', async (req, res) => {
+app.post('/api/brands-classification/rollback', requireAdmin, async (req, res) => {
   try {
     const result = await brandClassifier.rollbackLastChange(dataStore);
     if (!result.success) {
@@ -2982,7 +3675,7 @@ app.get('/api/brands-classification/dictionary', async (req, res) => {
 });
 
 // Ø­ÙØ¸ / ØªØ¹Ø¯ÙŠÙ„ Ù‚Ø§Ù…ÙˆØ³ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
-app.post('/api/brands-classification/dictionary', async (req, res) => {
+app.post('/api/brands-classification/dictionary', requireAdmin, async (req, res) => {
   try {
     const { dictionary } = req.body;
     if (!Array.isArray(dictionary)) {

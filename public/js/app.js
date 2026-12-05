@@ -1400,26 +1400,43 @@ function closeSettingsPasswordModal() {
   if (modal) modal.style.display = 'none';
 }
 
-function verifySettingsPassword() {
+async function verifySettingsPassword() {
   const input = document.getElementById('settingsPasswordInput');
   const err = document.getElementById('settingsPasswordError');
   if (!input) return;
 
   const entered = input.value.trim();
-  const adminPin = (typeof appSecurityUsers !== 'undefined' && Array.isArray(appSecurityUsers) && appSecurityUsers.find(u => u.role === 'admin')?.pin) || '';
-  const configuredPassword = (state.settings && state.settings.settingsPassword) || adminPin;
-
-  if ((configuredPassword && entered === configuredPassword) || (window.currentUser && window.currentUser.role === 'admin')) {
+  if (window.currentUser && window.currentUser.role === 'admin') {
     state.settingsUnlocked = true;
     closeSettingsPasswordModal();
     actuallySwitchTab('settings');
     showToast('تم التحقق بنجاح! مرحباً بك في الإعدادات 🔓', 'success');
-  } else {
-    if (err) err.style.display = 'flex';
-    input.classList.add('pin-shake');
-    setTimeout(() => input.classList.remove('pin-shake'), 600);
-    input.select();
+    return;
   }
+
+  try {
+    const devId = (typeof getClientDeviceId === 'function') ? getClientDeviceId() : '';
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: entered, deviceId: devId })
+    });
+    const data = await res.json();
+    if (data.success && data.user && data.user.role === 'admin') {
+      if (typeof setSessionToken === 'function' && data.token) setSessionToken(data.token);
+      if (typeof applyUserRole === 'function') applyUserRole(data.user);
+      state.settingsUnlocked = true;
+      closeSettingsPasswordModal();
+      actuallySwitchTab('settings');
+      showToast('تم التحقق بنجاح! مرحباً بك في الإعدادات 🔓', 'success');
+      return;
+    }
+  } catch (_) {}
+
+  if (err) err.style.display = 'flex';
+  input.classList.add('pin-shake');
+  setTimeout(() => input.classList.remove('pin-shake'), 600);
+  input.select();
 }
 
 function lockSettings() {
@@ -1526,6 +1543,10 @@ function actuallySwitchTab(tabId, updateUrl = true) {
     if (lastEmp && auditEmp && !auditEmp.value) auditEmp.value = lastEmp;
   } else if (tabId === 'settings') {
     loadBackupsList();
+    if (typeof loadSecuritySettingsTab === 'function') loadSecuritySettingsTab();
+    if (typeof loadSyncMonitor === 'function') loadSyncMonitor();
+    if (typeof loadTrustedDevices === 'function') loadTrustedDevices();
+    if (typeof loadAuditLogs === 'function') loadAuditLogs();
   } else if (tabId === 'brands-audit') {
     if (typeof runBrandAudit === 'function') {
       runBrandAudit();
@@ -3166,8 +3187,8 @@ function calcProductModalProfit() {
   }
 }
 
-// ضغط وتصغير الصور ذات الدقة العالية (أجهزة الأندرويد والكاميرات) قبل الرفع
-function compressImageForUpload(file, maxWidth = 1600, maxHeight = 1600, quality = 0.85) {
+// ضغط وتصغير الصور وتحويلها إلى WebP الخفيف قبل الرفع
+function compressImageForUpload(file, maxWidth = 1400, maxHeight = 1400, quality = 0.84) {
   return new Promise((resolve) => {
     if (!file || !file.type || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
       return resolve(file);
@@ -3181,10 +3202,6 @@ function compressImageForUpload(file, maxWidth = 1600, maxHeight = 1600, quality
       img.onload = () => {
         let width = img.width;
         let height = img.height;
-
-        if (width <= maxWidth && height <= maxHeight && file.size < 700 * 1024) {
-          return resolve(file);
-        }
 
         if (width > height) {
           if (width > maxWidth) {
@@ -3204,19 +3221,21 @@ function compressImageForUpload(file, maxWidth = 1600, maxHeight = 1600, quality
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
 
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) return resolve(file);
-            const ext = file.type === 'image/png' ? '.png' : '.jpg';
-            const compressedFile = new File([blob], file.name.replace(/\.[^/.]+$/, '') + ext, {
-              type: blob.type || 'image/jpeg',
-              lastModified: Date.now()
-            });
-            resolve(compressedFile);
-          },
-          'image/jpeg',
-          quality
-        );
+        const tryWebp = (mime, ext) => new Promise(res => {
+          canvas.toBlob((blob) => res(blob ? { blob, ext, mime } : null), mime, quality);
+        });
+
+        tryWebp('image/webp', '.webp').then(async (out) => {
+          const chosen = out && out.blob && out.blob.type === 'image/webp'
+            ? out
+            : await tryWebp('image/jpeg', '.jpg');
+          if (!chosen || !chosen.blob) return resolve(file);
+          const compressedFile = new File([chosen.blob], file.name.replace(/\.[^/.]+$/, '') + chosen.ext, {
+            type: chosen.blob.type || chosen.mime,
+            lastModified: Date.now()
+          });
+          resolve(compressedFile);
+        });
       };
       img.src = e.target.result;
     };
@@ -5305,11 +5324,9 @@ function renderDashboardSuppliersTable() {
             <button type="button" class="btn btn-xs btn-primary" onclick="navigateToSupplierPurchases(decodeURIComponent('${safeNameAttr}'), decodeURIComponent('${safeCodeAttr}'))" title="الانتقال إلى فواتير المشتريات الخاصة بهذا المورد">
               <span>🧾 فواتير المورد</span>
             </button>
-            ${s.supplierId ? `
-              <button type="button" class="btn btn-xs btn-secondary" onclick="openCustomerStatementModal('${escapeHtml(s.supplierId)}')" title="فتح كشف حساب المورد التفصيلي">
-                <span>📑 كشف حساب</span>
-              </button>
-            ` : ''}
+            <button type="button" class="btn btn-xs btn-secondary" onclick="openCustomerStatementModal('${escapeHtml(s.supplierId || s.supplierCode || s.supplierName)}')" title="فتح كشف حساب المورد التفصيلي">
+              <span>📑 كشف حساب المورد</span>
+            </button>
           </div>
         </td>
       </tr>
@@ -9988,12 +10005,31 @@ function renderCustomerStatementHtml(st) {
   const cur = state.settings.currency || 'شيكل';
   const c = st.customer;
   const s = st.summary;
+  const isSupp = Boolean(st.isSupplier || c.isSupplier || c.accountType === 'supplier');
   const bal = parseFloat(c.balance) || 0;
-  const hasDebt = bal > 0;
-  const isCredit = bal < 0;
+  const hasDebt = isSupp ? false : (bal > 0);
+  const isOwedToSupplier = isSupp && (bal > 0);
+  const isCredit = isSupp ? (bal < 0) : (bal < 0);
 
-  const balText = hasDebt ? `دين عليه: ${bal.toLocaleString('en-US')} ${cur}` :
-                  (isCredit ? `رصيد لصالحه: ${Math.abs(bal).toLocaleString('en-US')} ${cur}` : `رصيد مسدد (خالص)`);
+  let balText = 'رصيد مسدد (خالص)';
+  let balColor = '#16a34a';
+  if (isSupp) {
+    if (bal > 0) {
+      balText = `مستحق للمورد (بذمتنا): ${bal.toLocaleString('en-US')} ${cur}`;
+      balColor = '#b45309';
+    } else if (bal < 0) {
+      balText = `رصيد لصالح المعرض: ${Math.abs(bal).toLocaleString('en-US')} ${cur}`;
+      balColor = '#2563eb';
+    }
+  } else {
+    if (bal > 0) {
+      balText = `دين عليه: ${bal.toLocaleString('en-US')} ${cur}`;
+      balColor = '#dc2626';
+    } else if (bal < 0) {
+      balText = `رصيد لصالحه: ${Math.abs(bal).toLocaleString('en-US')} ${cur}`;
+      balColor = '#2563eb';
+    }
+  }
 
   let movementsHtml = '';
   if (st.movements && st.movements.length > 0) {
@@ -10073,8 +10109,8 @@ function renderCustomerStatementHtml(st) {
           </div>
         </div>
         <div style="text-align: left;">
-          <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.4rem 0.85rem; font-weight: 800; font-size: 1.05rem; color: #0f172a;">
-            كشف حساب زبون تفصيلي
+          <div style="background: ${isSupp ? '#fef3c7' : '#f1f5f9'}; border: 1px solid ${isSupp ? '#fde68a' : '#cbd5e1'}; border-radius: 6px; padding: 0.4rem 0.85rem; font-weight: 800; font-size: 1.05rem; color: ${isSupp ? '#92400e' : '#0f172a'};">
+            ${isSupp ? '🏢 كشف حساب مورد تفصيلي' : 'كشف حساب زبون تفصيلي'}
           </div>
           <div style="font-size: 0.8rem; color: #64748b; margin-top: 0.25rem;">تاريخ الإصدار: ${formatAppDateTime(new Date())}</div>
           ${(st.appliedFilters && (st.appliedFilters.fromDate || st.appliedFilters.toDate || st.appliedFilters.filterType !== 'all')) ? `
@@ -10086,19 +10122,19 @@ function renderCustomerStatementHtml(st) {
         </div>
       </div>
 
-      <!-- Customer Info Card -->
+      <!-- Customer / Supplier Info Card -->
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 1rem; margin-bottom: 1.25rem;">
         <div>
-          <div style="font-size: 0.85rem; color: #64748b;">السيد / الزبون:</div>
+          <div style="font-size: 0.85rem; color: #64748b;">${isSupp ? 'الشركة / المورد:' : 'السيد / الزبون:'}</div>
           <div style="font-size: 1.2rem; font-weight: 900; color: #0f172a;">${escapeHtml(c.name)}</div>
           ${c.phone ? `<div style="font-size: 0.85rem; color: #475569; margin-top: 0.2rem;">رقم الهاتف: <span style="direction: ltr; font-weight: 700;">${escapeHtml(c.phone)}</span></div>` : ''}
           ${c.notes ? `<div style="font-size: 0.82rem; color: #64748b; margin-top: 0.2rem;">ملاحظات: ${escapeHtml(c.notes)}</div>` : ''}
         </div>
         <div style="text-align: left;">
-          <div style="font-size: 0.85rem; color: #64748b;">رقم الحساب بالنظام: <strong style="font-family: monospace; font-size: 1rem;">#${escapeHtml(c.systemNumber || '--')}</strong></div>
+          <div style="font-size: 0.85rem; color: #64748b;">رقم الحساب بالنظام: <strong style="font-family: monospace; font-size: 1rem;">#${escapeHtml(c.systemNumber || c.shamelCode || '--')}</strong></div>
           <div style="margin-top: 0.4rem;">
             <span style="font-size: 0.85rem; color: #64748b;">الرصيد المالي الحالي:</span>
-            <div style="font-size: 1.35rem; font-weight: 900; color: ${hasDebt ? '#dc2626' : (isCredit ? '#2563eb' : '#16a34a')};">
+            <div style="font-size: 1.35rem; font-weight: 900; color: ${balColor};">
               ${balText}
             </div>
             ${c.lastBalanceDiffDate || c.lastBalanceChangeDate ? `
@@ -10113,24 +10149,24 @@ function renderCustomerStatementHtml(st) {
       <!-- Summary KPI Strip -->
       <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; margin-bottom: 1.25rem;">
         <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.65rem 0.85rem;">
-          <div style="font-size: 0.75rem; color: #64748b;">إجمالي المشتريات (الفواتير):</div>
+          <div style="font-size: 0.75rem; color: #64748b;">${isSupp ? 'إجمالي التوريدات (فواتير الشراء):' : 'إجمالي المشتريات (الفواتير):'}</div>
           <div style="font-size: 1.1rem; font-weight: 800; color: #0f172a; margin-top: 0.2rem;">${(s.totalInvoiced || 0).toLocaleString('en-US')} ${cur}</div>
           <div style="font-size: 0.7rem; color: #64748b;">${s.invoicesCount || 0} فاتورة</div>
         </div>
         <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.65rem 0.85rem;">
-          <div style="font-size: 0.75rem; color: #166534;">إجمالي المسدد (سندات القبض):</div>
+          <div style="font-size: 0.75rem; color: #166534;">${isSupp ? 'إجمالي المدفوع (سندات الصرف):' : 'إجمالي المسدد (سندات القبض):'}</div>
           <div style="font-size: 1.1rem; font-weight: 800; color: #15803d; margin-top: 0.2rem;">${(s.totalPaid || 0).toLocaleString('en-US')} ${cur}</div>
-          <div style="font-size: 0.7rem; color: #166534;">${s.receiptsCount || 0} سند قبض</div>
+          <div style="font-size: 0.7rem; color: #166534;">${isSupp ? `${s.paymentsCount || 0} سند صرف` : `${s.receiptsCount || 0} سند قبض`}</div>
         </div>
-        <div style="background: ${hasDebt ? '#fef2f2' : '#f8fafc'}; border: 1px solid ${hasDebt ? '#fecaca' : '#cbd5e1'}; border-radius: 6px; padding: 0.65rem 0.85rem;">
-          <div style="font-size: 0.75rem; color: ${hasDebt ? '#991b1b' : '#64748b'};">الرصيد المستحق النهائي:</div>
-          <div style="font-size: 1.1rem; font-weight: 900; color: ${hasDebt ? '#dc2626' : (isCredit ? '#2563eb' : '#16a34a')}; margin-top: 0.2rem;">
+        <div style="background: ${isOwedToSupplier ? '#fffbeb' : (hasDebt ? '#fef2f2' : '#f8fafc')}; border: 1px solid ${isOwedToSupplier ? '#fde68a' : (hasDebt ? '#fecaca' : '#cbd5e1')}; border-radius: 6px; padding: 0.65rem 0.85rem;">
+          <div style="font-size: 0.75rem; color: ${isOwedToSupplier ? '#92400e' : (hasDebt ? '#991b1b' : '#64748b')};">${isSupp ? 'الرصيد النهائي للمورد:' : 'الرصيد المستحق النهائي:'}</div>
+          <div style="font-size: 1.1rem; font-weight: 900; color: ${balColor}; margin-top: 0.2rem;">
             ${(c.balance || 0).toLocaleString('en-US')} ${cur}
           </div>
-          <div style="font-size: 0.7rem; color: #64748b;">${hasDebt ? 'مطلوب سداده' : (isCredit ? 'رصيد لصالحه' : 'رصيد خالص')}</div>
+          <div style="font-size: 0.7rem; color: #64748b;">${isSupp ? (bal > 0 ? 'له بذمتنا' : (bal < 0 ? 'رصيد لصالح المعرض' : 'خالص')) : (hasDebt ? 'مطلوب سداده' : (isCredit ? 'رصيد لصالحه' : 'رصيد خالص'))}</div>
         </div>
         <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 0.65rem 0.85rem;">
-          <div style="font-size: 0.75rem; color: #1e40af;">آخر دفعة مسددة:</div>
+          <div style="font-size: 0.75rem; color: #1e40af;">${isSupp ? 'آخر سند صرف للمورد:' : 'آخر دفعة مسددة:'}</div>
           <div style="font-size: 0.95rem; font-weight: 800; color: #1d4ed8; margin-top: 0.2rem;">
             ${s.lastReceiptDate ? formatAppDateTime(s.lastReceiptDate).split(' ')[0] : 'لا يوجد سداد'}
           </div>
@@ -12460,7 +12496,8 @@ async function saveStoreConfigToServer(config) {
 
 async function uploadStoreImage(inputEl, targetFieldId) {
   if (!inputEl.files || inputEl.files.length === 0) return;
-  const file = inputEl.files[0];
+  const rawFile = inputEl.files[0];
+  const file = await compressImageForUpload(rawFile);
   const formData = new FormData();
   formData.append('image', file);
 

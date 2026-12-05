@@ -264,6 +264,21 @@
         <button type="button" class="pin-key pin-key-del" onclick="pinKeyDelete()" title="حذف الرقم الأخير" aria-label="حذف الرقم الأخير">⌫</button>
       </div>
 
+      <!-- لوحة قفل الجهاز غير المعتمد / المحظور -->
+      <div id="pinDeviceBlockedPanel" style="display:none; text-align:center; background:rgba(15,23,42,0.85); border:1.5px solid rgba(251,191,36,0.45); border-radius:16px; padding:1.25rem; margin-top:0.5rem; color:#f8fafc;">
+        <div id="pinDeviceBlockedIcon" style="font-size:2.4rem; margin-bottom:0.4rem;">🛡️</div>
+        <h3 id="pinDeviceBlockedTitle" style="font-size:1.05rem; font-weight:800; color:#fbbf24; margin-bottom:0.4rem;">جهاز غير معتمد — بانتظار موافقة المدير</h3>
+        <p id="pinDeviceBlockedDesc" style="font-size:0.82rem; color:#cbd5e1; line-height:1.6; margin-bottom:0.85rem;">
+          تم إرسال إشعار فوري إلى تيليجرام الإدارة لتوثيق هذا الجهاز. بعد ضغط المدير على "اعتماد الجهاز" سيتم فتح شاشة الدخول تلقائياً.
+        </p>
+        <div id="pinDeviceBlockedMeta" style="background:rgba(30,41,59,0.9); border:1px solid rgba(148,163,184,0.25); border-radius:10px; padding:0.65rem 0.85rem; font-size:0.78rem; text-align:right; color:#e2e8f0; margin-bottom:0.9rem; line-height:1.7;">
+          —
+        </div>
+        <button type="button" id="btnCheckDeviceApproval" onclick="checkDeviceApprovalNow()" style="width:100%; padding:0.7rem 1rem; border-radius:10px; border:none; background:linear-gradient(135deg,#2563eb,#1d4ed8); color:#fff; font-weight:800; font-size:0.88rem; cursor:pointer; font-family:inherit;">
+          🔄 التحقق من الموافقة الآن
+        </button>
+      </div>
+
       <div class="pin-sync-status" id="pinSyncStatusPill">
         <span class="pin-status-dot"></span>
         <span>أدخل رمز الدخول المعتمد (أو استخدم لوحة المفاتيح)</span>
@@ -2825,7 +2840,7 @@
 
           <div style="padding:1.25rem;">
             <!-- تفعيل / تعطيل القفل العام -->
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 1.25rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 0.75rem;">
               <div>
                 <strong>طلب رمز PIN عند فتح الموقع</strong>
                 <div style="font-size: 0.8rem; color: var(--text-muted);">يقفل الشاشة عند الفتح لحماية بيانات المعرض</div>
@@ -2836,62 +2851,49 @@
               </label>
             </div>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.25rem;">
-              <!-- مستخدم 1: المدير العام -->
-              <div class="user-role-card admin" style="background: #ffffff; border: 2px solid #2563eb; border-radius: 12px; padding: 1rem; box-shadow: 0 2px 8px rgba(37,99,235,0.08);">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-                  <div style="display:flex; align-items:center; gap:0.4rem;">
-                    <span style="font-size:1.4rem;">👑</span>
-                    <strong>المدير العام (أبو رامز)</strong>
-                  </div>
-                  <span class="badge badge-primary">أدمن</span>
-                </div>
-                <div style="font-size:0.8rem; color:#64748b; margin-bottom:0.75rem;">
-                  صلاحيات كاملة: الأرباح، التكلفة، الإحصائيات، الإعدادات، تعديل وحذف الأصناف.
-                </div>
-                <div class="form-group" style="margin-bottom:0.5rem;">
-                  <label class="form-label" style="font-size:0.82rem;">الرمز السري (PIN):</label>
-                  <div style="position:relative;">
-                    <input type="password" id="adminPinInput" class="form-control" value="1234" maxlength="4" inputmode="numeric" style="letter-spacing: 4px; font-weight:800; font-size:1.1rem;">
-                    <button type="button" class="btn-toggle-eye" onclick="toggleInputVisibility('adminPinInput', this)" style="position:absolute; left:8px; top:50%; transform:translateY(-50%); border:none; background:none; cursor:pointer;">👁️</button>
-                  </div>
-                </div>
+            <!-- تفعيل / تعطيل قفل الأجهزة المعتمدة -->
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #fefce8; border: 1.5px solid #fde047; border-radius: 10px; margin-bottom: 1.25rem;">
+              <div>
+                <strong>🛡️ منع تسجيل دخول أي جهاز جديد إلا بموافقة المدير</strong>
+                <div style="font-size: 0.8rem; color: #854d0e;">عند دخول جهاز جديد يُقفل فوراً ويصلك تنبيه تيليجرام مع إمكانية اعتماده أو حظره أو طرد أي جهاز لحظياً</div>
               </div>
-
-              <!-- مستخدم 2: موظف مبيعات / كاشير -->
-              <div class="user-role-card cashier" style="background: #ffffff; border: 2px solid #059669; border-radius: 12px; padding: 1rem; box-shadow: 0 2px 8px rgba(5,150,105,0.08);">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-                  <div style="display:flex; align-items:center; gap:0.4rem;">
-                    <span style="font-size:1.4rem;">💼</span>
-                    <strong>موظف مبيعات / كاشير</strong>
-                  </div>
-                  <span class="badge badge-success">كاشير</span>
-                </div>
-                <div style="font-size:0.8rem; color:#64748b; margin-bottom:0.75rem;">
-                  صلاحيات بيع فقط: فواتير وسندات. <strong>محجوب عنه:</strong> أسعار التكلفة والأرباح والإحصائيات والإعدادات.
-                </div>
-                <div class="form-group" style="margin-bottom:0.5rem;">
-                  <label class="form-label" style="font-size:0.82rem;">الرمز السري (PIN):</label>
-                  <div style="position:relative;">
-                    <input type="password" id="cashierPinInput" class="form-control" value="1111" maxlength="4" inputmode="numeric" style="letter-spacing: 4px; font-weight:800; font-size:1.1rem;">
-                    <button type="button" class="btn-toggle-eye" onclick="toggleInputVisibility('cashierPinInput', this)" style="position:absolute; left:8px; top:50%; transform:translateY(-50%); border:none; background:none; cursor:pointer;">👁️</button>
-                  </div>
-                </div>
-              </div>
+              <label class="switch-toggle-wrap">
+                <input type="checkbox" id="chkDeviceLockEnabled" checked>
+                <span class="toggle-slider"></span>
+              </label>
             </div>
+
+            <!-- إدارة حسابات الموظفين المتعددة -->
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+              <div>
+                <h4 style="margin:0; font-size:0.95rem; font-weight:800;">👥 حسابات ورموز الموظفين (Multi-Employee PINs)</h4>
+                <div style="font-size:0.78rem; color:#64748b;">لكل موظف رمز PIN خاص (4 إلى 6 أرقام) وتُسجّل الفواتير والسندات والجرد باسمه تلقائياً</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-success" onclick="addSecurityUserRow()">
+                ➕ إضافة موظف جديد
+              </button>
+            </div>
+
+            <div id="securityUsersListContainer" style="display:flex; flex-direction:column; gap:0.65rem; margin-bottom:1.1rem;">
+              <!-- يتم رسم بطاقات الموظفين ديناميكياً -->
+            </div>
+
+            <!-- حقول مخفية للتوافق -->
+            <input type="hidden" id="adminPinInput">
+            <input type="hidden" id="cashierPinInput">
 
             <!-- خيار إخفاء الأرباح عن الكاشير -->
             <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; background: #eff6ff; padding: 0.75rem 1rem; border-radius: 10px; border: 1px solid #bfdbfe;">
               <input type="checkbox" id="chkHideCostsFromCashier" checked style="width: 18px; height: 18px;">
               <label for="chkHideCostsFromCashier" style="margin: 0; font-size: 0.88rem; font-weight: 700; color: #1e40af; cursor: pointer;">
-                إخفاء رأس المال وأسعار التكلفة وصافي الأرباح والإحصائيات تلقائياً عند دخول الموظف (1111)
+                إخفاء رأس المال وأسعار التكلفة وصافي الأرباح والإحصائيات تلقائياً عن الكاشير وموظف الجرد
               </label>
             </div>
 
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
               <button type="button" class="btn btn-primary" onclick="saveUserSecuritySettings()">
                 <span>💾</span>
-                <span>حفظ الرموز وإعدادات الصلاحيات</span>
+                <span>حفظ حسابات الموظفين والصلاحيات</span>
               </button>
               <button type="button" class="btn btn-secondary" onclick="lockAppScreen()">
                 <span>🔒</span>
@@ -2899,6 +2901,97 @@
               </button>
             </div>
             <div id="pinSettingsAlertMsg" style="display:none; margin-top:0.85rem; padding:0.65rem 1rem; border-radius:8px; font-size:0.86rem; font-weight:700;"></div>
+          </div>
+        </div>
+
+        <!-- ======================================================= -->
+        <!-- بطاقة: الأجهزة المعتمدة وطلبات الدخول الجديدة (Trusted Devices) -->
+        <!-- ======================================================= -->
+        <div class="card" id="trustedDevicesCard" style="grid-column: 1 / -1; border: 2px solid #0f172a;">
+          <div class="card-header" style="background: linear-gradient(135deg, #0f172a, #1e293b); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
+              <h2 class="card-title" style="color:#fff; margin:0;">
+                <span>💻</span>
+                <span>الأجهزة المعتمدة وطلبات الدخول الجديدة</span>
+              </h2>
+              <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                <button type="button" class="btn btn-xs" style="background:#ef4444; color:#fff; font-weight:800;" onclick="kickAllOtherDevicesNow()">
+                  🚫 طرد جميع الأجهزة الأخرى الآن
+                </button>
+                <button type="button" class="btn btn-xs btn-secondary" onclick="loadTrustedDevices(true)">
+                  🔄 تحديث الأجهزة
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="trustedDevicesListContainer">
+            <div style="text-align:center; padding:1.25rem; color:#64748b;">جاري تحميل قائمة الأجهزة المعتمدة...</div>
+          </div>
+        </div>
+
+        <!-- ======================================================= -->
+        <!-- بطاقة: لوحة مراقبة حالة المزامنة مع ShamelSyncPro -->
+        <!-- ======================================================= -->
+        <div class="card" id="syncMonitorCard" style="grid-column: 1 / -1; border: 2px solid #059669;">
+          <div class="card-header" style="background: linear-gradient(135deg, #047857, #059669); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
+              <h2 class="card-title" style="color:#fff; margin:0;">
+                <span>📡</span>
+                <span>لوحة مراقبة حالة المزامنة مع ShamelSyncPro</span>
+              </h2>
+              <button type="button" class="btn btn-xs" style="background:#fff; color:#047857; font-weight:800;" onclick="loadSyncMonitor(true)">
+                🔄 فحص المزامنة من السحابة
+              </button>
+            </div>
+          </div>
+          <div id="syncMonitorGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
+            <div style="text-align:center; padding:1.25rem; color:#64748b; grid-column:1/-1;">جاري قراءة حالة المزامنة...</div>
+          </div>
+        </div>
+
+        <!-- ======================================================= -->
+        <!-- بطاقة: سجل التدقيق والرقابة الشامل (Audit Log) -->
+        <!-- ======================================================= -->
+        <div class="card" id="auditLogsCard" style="grid-column: 1 / -1; border: 2px solid #4f46e5;">
+          <div class="card-header" style="background: linear-gradient(135deg, #3730a3, #4f46e5); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
+            <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
+              <h2 class="card-title" style="color:#fff; margin:0;">
+                <span>📜</span>
+                <span>سجل التدقيق والرقابة على الحركات (Audit Log)</span>
+              </h2>
+              <button type="button" class="btn btn-xs" style="background:#fff; color:#3730a3; font-weight:800;" onclick="loadAuditLogs(true)">
+                🔄 تحديث السجل
+              </button>
+            </div>
+          </div>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.9rem;">
+            <input type="text" id="auditLogSearchInput" class="form-control" style="flex:1; min-width:200px;" placeholder="🔍 ابحث باسم الموظف، الجهاز، العملية، أو الصنف..." oninput="loadAuditLogs(false)">
+            <select id="auditLogCategoryFilter" class="form-control" style="width:auto; min-width:170px;" onchange="loadAuditLogs(false)">
+              <option value="all">جميع الحركات</option>
+              <option value="security">الأمان والأجهزة والدخول</option>
+              <option value="products">الأصناف وتغيير الأسعار</option>
+              <option value="invoices">الفواتير</option>
+              <option value="vouchers">السندات</option>
+              <option value="inventory">تعديلات الجرد</option>
+              <option value="orders">طلبات المتجر</option>
+              <option value="settings">الإعدادات والنسخ</option>
+            </select>
+          </div>
+          <div class="table-responsive" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+            <table class="table" style="margin:0; font-size:0.82rem;">
+              <thead>
+                <tr style="background:var(--bg-alt);">
+                  <th>الوقت</th>
+                  <th>الموظف</th>
+                  <th>الجهاز / IP</th>
+                  <th>العملية</th>
+                  <th>التفاصيل</th>
+                </tr>
+              </thead>
+              <tbody id="auditLogsTableBody">
+                <tr><td colspan="5" style="text-align:center; padding:1.5rem; color:#64748b;">جاري تحميل سجل التدقيق...</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -4996,11 +5089,11 @@
   <script src="/js/warranties.js?v=12.4.0" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.4.0" defer></script>
+  <script src="/js/app.js?v=12.5.0" defer></script>
   <script src="/js/pwa.js?v=12.4.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
-  <script src="/js/pin-barcode.js?v=12.2.0" defer></script>
+  <script src="/js/pin-barcode.js?v=12.5.0" defer></script>
   <script src="/js/admin-ui.js?v=12.4.0" defer></script>
 
 

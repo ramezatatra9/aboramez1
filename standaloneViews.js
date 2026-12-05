@@ -607,11 +607,20 @@ function renderStatementPreviewHtml(statement, settings, req) {
   const cleanPhone = companyPhone.replace(/[^\d+]/g, '');
   const waPhone = cleanPhone.startsWith('0') ? '970' + cleanPhone.slice(1) : cleanPhone;
   const c = statement.customer;
+  const isSupplier = Boolean(statement.isSupplier || c.isSupplier || c.accountType === 'supplier');
   const movements = statement.movements || [];
 
   const bal = parseFloat(c.balance) || 0;
-  const balText = bal > 0 ? `دين مستحق: ${bal.toLocaleString('en-US')} ${currency}` :
-                  (bal < 0 ? `رصيد لصالحه: ${Math.abs(bal).toLocaleString('en-US')} ${currency}` : `رصيد خالص (مسدد)`);
+  let balText = 'رصيد خالص (مسدد)';
+  if (isSupplier) {
+    balText = bal > 0
+      ? `مستحق للمورد (بذمتنا): ${bal.toLocaleString('en-US')} ${currency}`
+      : (bal < 0 ? `رصيد لصالح المعرض: ${Math.abs(bal).toLocaleString('en-US')} ${currency}` : 'رصيد خالص (مسدد)');
+  } else {
+    balText = bal > 0
+      ? `دين مستحق: ${bal.toLocaleString('en-US')} ${currency}`
+      : (bal < 0 ? `رصيد لصالحه: ${Math.abs(bal).toLocaleString('en-US')} ${currency}` : 'رصيد خالص (مسدد)');
+  }
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -662,14 +671,14 @@ function renderStatementPreviewHtml(statement, settings, req) {
         <div style="font-size: 0.82rem; color: #64748b; margin-top: 0.2rem;">هاتف: ${escapeHtml(companyPhone)}</div>
       </div>
       <div style="text-align: left;">
-        <div class="badge">كشف حساب مالي تفصيلي</div>
+        <div class="badge">${isSupplier ? 'كشف حساب مورد تفصيلي' : 'كشف حساب مالي تفصيلي'}</div>
         <div style="font-size: 0.8rem; color: #64748b; margin-top: 0.3rem;">تاريخ الإصدار: ${formatDateTime(new Date())}</div>
       </div>
     </div>
 
     <div class="cust-card">
       <div>
-        <div style="font-size: 0.8rem; color: #64748b;">السيد / الزبون:</div>
+        <div style="font-size: 0.8rem; color: #64748b;">${isSupplier ? 'الشركة / المورد:' : 'السيد / الزبون:'}</div>
         <div style="font-size: 1.25rem; font-weight: 900;">${escapeHtml(c.name)}</div>
       </div>
       <div style="text-align: left;">
