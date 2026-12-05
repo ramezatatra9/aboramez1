@@ -312,7 +312,7 @@ app.post('/api/public/orders', async (req, res) => {
     }
 
     // Ø­ÙØ¸ Ø§Ù„Ø·Ù„Ø¨ ÙÙŠ Ø§Ù„Ù†Ø¸Ø§Ù…
-    const newOrder = dataStore.createOrder({ customer, items });
+    const newOrder = await dataStore.createOrder({ customer, items });
 
     // Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
     const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
@@ -322,10 +322,18 @@ app.post('/api/public/orders', async (req, res) => {
     if (telegramBotToken && telegramChatId) {
       try {
         telegramResult = await telegramService.sendStoreOrderNotification(newOrder, { ...settings, telegramBotToken, telegramChatId });
-        dataStore.updateOrderTelegramStatus(newOrder.id, telegramResult.ok, telegramResult.error);
+        try {
+          await dataStore.updateOrderTelegramStatus(newOrder.id, telegramResult.ok, telegramResult.error);
+        } catch (dbErr) {
+          console.warn('Order saved, failed persisting telegram status:', dbErr.message);
+        }
       } catch (telErr) {
         console.error('Telegram notification on store order error:', telErr.message);
-        dataStore.updateOrderTelegramStatus(newOrder.id, false, telErr.message);
+        try {
+          await dataStore.updateOrderTelegramStatus(newOrder.id, false, telErr.message);
+        } catch (dbErr) {
+          console.warn('Order saved, failed persisting telegram failure:', dbErr.message);
+        }
       }
     }
 
@@ -434,11 +442,11 @@ app.get('/api/admin/orders', async (req, res) => {
 });
 
 // 4. Ø§Ø¹ØªÙ…Ø§Ø¯ Ø·Ù„Ø¨ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ ÙˆØ®ØµÙ… Ø§Ù„Ù…Ø®Ø²ÙˆÙ†
-app.post('/api/admin/orders/:id/approve', (req, res) => {
+app.post('/api/admin/orders/:id/approve', async (req, res) => {
   try {
     const orderId = req.params.id;
     const approvedBy = req.body.approvedBy || 'Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©';
-    const result = dataStore.approveOrder(orderId, approvedBy);
+    const result = await dataStore.approveOrder(orderId, approvedBy);
     res.json({
       success: true,
       order: result.order,
@@ -451,11 +459,11 @@ app.post('/api/admin/orders/:id/approve', (req, res) => {
 });
 
 // 5. Ø¥Ù„ØºØ§Ø¡ Ø·Ù„Ø¨ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ
-app.post('/api/admin/orders/:id/cancel', (req, res) => {
+app.post('/api/admin/orders/:id/cancel', async (req, res) => {
   try {
     const orderId = req.params.id;
     const reason = req.body.reason || 'ØªÙ… Ø§Ù„Ø¥Ù„ØºØ§Ø¡ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©';
-    const result = dataStore.cancelOrder(orderId, reason);
+    const result = await dataStore.cancelOrder(orderId, reason);
     res.json({ success: true, order: result.order, message: 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø·Ù„Ø¨.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -618,10 +626,13 @@ app.post('/api/products/:id/barcode', async (req, res) => {
     }
 
     // ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯
-    target.barcode = cleanBarcode;
-    target.updatedAt = new Date().toISOString();
+    const updatedTarget = {
+      ...target,
+      barcode: cleanBarcode,
+      updatedAt: new Date().toISOString()
+    };
 
-    const saved = await dataStore.saveProduct(target);
+    const saved = await dataStore.saveProduct(updatedTarget);
     res.json({ 
       success: true, 
       product: saved,
@@ -786,15 +797,21 @@ app.post('/api/barcodes/reassign', async (req, res) => {
         name: currentOwner.name,
         code: currentOwner.code
       };
-      currentOwner.barcode = '';
-      currentOwner.updatedAt = new Date().toISOString();
-      await dataStore.saveProduct(currentOwner);
+      const clearedOwner = {
+        ...currentOwner,
+        barcode: '',
+        updatedAt: new Date().toISOString()
+      };
+      await dataStore.saveProduct(clearedOwner);
     }
 
     // Ø±Ø¨Ø· Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ø¨Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù
-    targetProduct.barcode = cleanBarcode;
-    targetProduct.updatedAt = new Date().toISOString();
-    const saved = await dataStore.saveProduct(targetProduct);
+    const updatedTargetProduct = {
+      ...targetProduct,
+      barcode: cleanBarcode,
+      updatedAt: new Date().toISOString()
+    };
+    const saved = await dataStore.saveProduct(updatedTargetProduct);
 
     console.log(`[Barcode Reassign] Barcode '${cleanBarcode}' reassigned to '${targetProduct.name}' (${targetProduct.id}) from '${previousOwnerInfo ? previousOwnerInfo.name : 'none'}'`);
 
@@ -822,9 +839,12 @@ app.delete('/api/products/:id/barcode', async (req, res) => {
     }
 
     const oldBarcode = target.barcode;
-    target.barcode = '';
-    target.updatedAt = new Date().toISOString();
-    const saved = await dataStore.saveProduct(target);
+    const updatedTarget = {
+      ...target,
+      barcode: '',
+      updatedAt: new Date().toISOString()
+    };
+    const saved = await dataStore.saveProduct(updatedTarget);
 
     res.json({
       success: true,
@@ -1499,7 +1519,11 @@ app.post('/api/invoices', async (req, res) => {
         } else {
           telegramResult = await telegramService.sendInvoiceNotification(newInvoice, settings);
         }
-        dataStore.updateInvoiceTelegramStatus(newInvoice.id, telegramResult.ok, telegramResult.error);
+        try {
+          await dataStore.updateInvoiceTelegramStatus(newInvoice.id, telegramResult.ok, telegramResult.error);
+        } catch (dbErr) {
+          console.warn('Invoice saved, failed persisting telegram status:', dbErr.message);
+        }
         newInvoice.telegramStatus = {
           sent: telegramResult.ok,
           sentAt: telegramResult.ok ? new Date().toISOString() : null,
@@ -1507,7 +1531,11 @@ app.post('/api/invoices', async (req, res) => {
         };
       } catch (telErr) {
         console.error('Telegram notification error:', telErr);
-        dataStore.updateInvoiceTelegramStatus(newInvoice.id, false, telErr.message);
+        try {
+          await dataStore.updateInvoiceTelegramStatus(newInvoice.id, false, telErr.message);
+        } catch (dbErr) {
+          console.warn('Invoice saved, failed persisting telegram error:', dbErr.message);
+        }
         newInvoice.telegramStatus = { sent: false, sentAt: null, error: telErr.message };
       }
     } else {
@@ -1544,7 +1572,7 @@ app.post('/api/invoices/:id/resend-telegram', async (req, res) => {
     const result = invoice.invoiceType === 'purchase'
       ? await telegramService.sendPurchaseInvoiceNotification(invoice, settings)
       : await telegramService.sendInvoiceNotification(invoice, settings);
-    dataStore.updateInvoiceTelegramStatus(invoice.id, result.ok, result.error);
+    await dataStore.updateInvoiceTelegramStatus(invoice.id, result.ok, result.error);
 
     res.json({ success: true, result });
   } catch (err) {
@@ -1564,7 +1592,7 @@ app.post('/api/invoices/:id/convert-to-sales', async (req, res) => {
     if (settings.telegramBotToken && settings.telegramChatId) {
       try {
         const telegramResult = await telegramService.sendInvoiceNotification(invoice, settings);
-        dataStore.updateInvoiceTelegramStatus(invoice.id, telegramResult.ok, telegramResult.error);
+        await dataStore.updateInvoiceTelegramStatus(invoice.id, telegramResult.ok, telegramResult.error);
       } catch (e) {
         console.error('Telegram on quotation convert error:', e.message);
       }
@@ -1586,7 +1614,7 @@ app.get('/api/warranties', async (req, res) => {
     if (typeof dataStore.getWarrantiesAsync === 'function') {
       await dataStore.getWarrantiesAsync();
     }
-    dataStore.checkWarrantyStatuses();
+    await dataStore.checkWarrantyStatuses();
     const warranties = dataStore.getWarranties();
     res.json({ success: true, warranties });
   } catch (err) {
@@ -1606,13 +1634,13 @@ app.get('/api/warranties/:id', (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ ÙƒÙØ§Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ (Ø¨Ø¯ÙˆÙ† ÙØ§ØªÙˆØ±Ø©)
-app.post('/api/warranties/manual', (req, res) => {
+app.post('/api/warranties/manual', async (req, res) => {
   try {
     const { customerName } = req.body;
     if (!customerName || !customerName.trim()) {
       return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø²Ø¨ÙˆÙ† Ù…Ø·Ù„ÙˆØ¨' });
     }
-    const warranty = dataStore.createManualWarranty(req.body);
+    const warranty = await dataStore.createManualWarranty(req.body);
     res.json({ success: true, warranty });
   } catch (err) {
     console.error('Manual warranty error:', err);
@@ -1621,12 +1649,12 @@ app.post('/api/warranties/manual', (req, res) => {
 });
 
 // Ø¥Ù†Ø´Ø§Ø¡ ÙƒÙØ§Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ Ù„ÙØ§ØªÙˆØ±Ø© Ù…ÙˆØ¬ÙˆØ¯Ø©
-app.post('/api/warranties/from-invoice/:invoiceId', (req, res) => {
+app.post('/api/warranties/from-invoice/:invoiceId', async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.invoiceId);
     if (!invoice) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
     const { durationMonths, customerAddress } = req.body;
-    const warranty = dataStore.createWarrantyFromInvoice(invoice, {
+    const warranty = await dataStore.createWarrantyFromInvoice(invoice, {
       durationMonths: durationMonths || 12,
       customerAddress: customerAddress || invoice.customerAddress || ''
     });
@@ -1637,9 +1665,9 @@ app.post('/api/warranties/from-invoice/:invoiceId', (req, res) => {
 });
 
 // ØªØ­Ø¯ÙŠØ« Ø¨ÙŠØ§Ù†Ø§Øª ÙƒÙØ§Ù„Ø© (Ù…Ø¯Ø© Ø§Ù„ÙƒÙØ§Ù„Ø©ØŒ Ø§Ù„Ø³ÙŠØ±ÙŠØ§Ù„ØŒ Ø§Ù„Ø¹Ù†ÙˆØ§Ù†)
-app.patch('/api/warranties/:id', (req, res) => {
+app.patch('/api/warranties/:id', async (req, res) => {
   try {
-    const updated = dataStore.updateWarranty(req.params.id, req.body);
+    const updated = await dataStore.updateWarranty(req.params.id, req.body);
     if (!updated) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙƒÙØ§Ù„Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
     res.json({ success: true, warranty: updated });
   } catch (err) {
@@ -2241,13 +2269,13 @@ app.post('/api/customers', async (req, res) => {
 });
 
 // Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ø¬Ù…Ø§Ø¹ÙŠ Ù…Ù† CSV
-app.post('/api/customers/bulk', (req, res) => {
+app.post('/api/customers/bulk', async (req, res) => {
   try {
     const { customers } = req.body;
     if (!Array.isArray(customers) || customers.length === 0) {
       return res.status(400).json({ success: false, error: 'Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙØ§Ø±ØºØ©' });
     }
-    const result = dataStore.importCustomersBulk(customers);
+    const result = await dataStore.importCustomersBulk(customers);
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2255,7 +2283,7 @@ app.post('/api/customers/bulk', (req, res) => {
 });
 
 // Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ù…Ù„Ù Excel Ø£Ùˆ CSV Ù„Ù„Ø²Ø¨Ø§Ø¦Ù†
-app.post('/api/customers/upload-excel', pdfUpload.single('file'), (req, res) => {
+app.post('/api/customers/upload-excel', pdfUpload.single('file'), async (req, res) => {
   try {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ø£ÙŠ Ù…Ù„Ù' });
@@ -2277,7 +2305,7 @@ app.post('/api/customers/upload-excel', pdfUpload.single('file'), (req, res) => 
       });
     }
 
-    const result = dataStore.importCustomersBulk(parsed.customers);
+    const result = await dataStore.importCustomersBulk(parsed.customers);
 
     res.json({
       success: true,
@@ -2812,7 +2840,7 @@ app.post('/api/backups/send-telegram', async (req, res) => {
 });
 
 // Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ©
-app.post('/api/backups/restore', pdfUpload.single('backupFile'), (req, res) => {
+app.post('/api/backups/restore', pdfUpload.single('backupFile'), async (req, res) => {
   try {
     let payload = null;
 
@@ -2833,7 +2861,7 @@ app.post('/api/backups/restore', pdfUpload.single('backupFile'), (req, res) => {
       return res.status(400).json({ success: false, error: 'Ù…Ù„Ù Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ØªØ§Ù„Ù' });
     }
 
-    const restoreResult = dataStore.restoreBackup(payload);
+    const restoreResult = await dataStore.restoreBackup(payload);
     console.log(`âœ… ØªÙ… Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¨Ù†Ø¬Ø§Ø­ ÙÙŠ: ${formatServerDateTime(new Date())}`);
 
     res.json({
@@ -2907,7 +2935,7 @@ app.post('/api/brands-classification/apply', async (req, res) => {
       return res.json({ success: true, updatedCount: 0, message: 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£ØµÙ†Ø§Ù Ù…Ø¤Ù‡Ù„Ø© Ù„Ù„ØªØ­Ø¯ÙŠØ«' });
     }
 
-    const products = dataStore.getProducts();
+    const products = dataStore.getProducts().map(p => ({ ...p }));
     const result = await brandClassifier.applyBrandChanges(products, itemsToUpdate, editorName || 'مدير النظام');
 
     // Ø­ÙØ¸ Ø³Ø­Ø§Ø¨ÙŠ Ø¯Ø§Ø¦Ù… ÙˆÙ…Ø¨Ø§Ø´Ø± ÙÙŠ Supabase Ø¹Ø¨Ø± dataStore
@@ -2960,7 +2988,10 @@ app.post('/api/brands-classification/dictionary', async (req, res) => {
     if (!Array.isArray(dictionary)) {
       return res.status(400).json({ success: false, error: 'ØµÙŠØºØ© Ø§Ù„Ù‚Ø§Ù…ÙˆØ³ ØºÙŠØ± ØµØ§Ù„Ø­Ø©' });
     }
-    await brandClassifier.saveDictionary(dictionary);
+    const saved = await brandClassifier.saveDictionary(dictionary);
+    if (!saved) {
+      return res.status(500).json({ success: false, error: 'Failed to persist brands dictionary to Supabase' });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -3107,8 +3138,8 @@ app.get(['/p/:id', '/product/:id', '/products/:id', '/view/product/:id', '/previ
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
     <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Ø§Ù„ØµÙ†Ù ØºÙŠØ± Ù…ØªÙˆÙØ±</title>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&display=swap" rel="stylesheet">
-    <body style="font-family:'Cairo',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
+    <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
+    <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
     <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ù‡Ø°Ø§ Ø§Ù„ØµÙ†Ù ØºÙŠØ± Ù…ØªÙˆÙØ± Ø£Ùˆ ØªÙ… Ø­Ø°ÙÙ‡ Ù…Ù† Ø§Ù„Ù†Ø¸Ø§Ù….</h2>
     <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
     </body></html>
@@ -3137,8 +3168,8 @@ app.get(['/v/invoice/:id', '/view/invoice/:id', '/preview/invoice/:id', '/invoic
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
     <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©</title>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&display=swap" rel="stylesheet">
-    <body style="font-family:'Cairo',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
+    <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
+    <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
     <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø© Ø£Ùˆ ØªÙ… Ø­Ø°ÙÙ‡Ø§.</h2>
     <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
     </body></html>
@@ -3167,8 +3198,8 @@ app.get(['/v/receipt/:id', '/view/receipt/:id', '/preview/receipt/:id', '/receip
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
     <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Ø§Ù„Ø³Ù†Ø¯ Ø§Ù„Ù…Ø§Ù„ÙŠ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯</title>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&display=swap" rel="stylesheet">
-    <body style="font-family:'Cairo',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
+    <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
+    <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
     <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø§Ù„Ø³Ù†Ø¯ Ø§Ù„Ù…Ø§Ù„ÙŠ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ ØªÙ… Ø­Ø°ÙÙ‡.</h2>
     <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
     </body></html>
@@ -3192,8 +3223,8 @@ app.get(['/v/statement/:id', '/view/statement/:id', '/preview/statement/:id', '/
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
     <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>ÙƒØ´Ù Ø§Ù„Ø­Ø³Ø§Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯</title>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700&display=swap" rel="stylesheet">
-    <body style="font-family:'Cairo',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
+    <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
+    <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
     <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø­Ø³Ø§Ø¨ Ø§Ù„Ø²Ø¨ÙˆÙ† ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ Ù„Ø§ ÙŠØ­ØªÙˆÙŠ Ø¹Ù„Ù‰ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ù…Ø³Ø¬Ù„.</h2>
     <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
     </body></html>

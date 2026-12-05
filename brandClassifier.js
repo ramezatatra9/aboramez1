@@ -12,7 +12,8 @@
  * 7. سجل تاريخ التعديلات (Audit Log) والنسخ الاحتياطي التلقائي مع دعم التراجع (Rollback)
  */
 
-const { supabase } = require('./supabaseClient');
+const supabaseClient = require('./supabaseClient');
+const getSb = () => supabaseClient.supabase;
 
 let _dictionaryCache = null;
 let _auditLogCache = null;
@@ -628,9 +629,10 @@ async function loadDictionaryAsync() {
   if (Array.isArray(_dictionaryCache) && _dictionaryCache.length > 0) {
     return _dictionaryCache;
   }
-  if (supabase) {
+  const sb = getSb();
+  if (sb) {
     try {
-      const { data, error } = await supabase.from('settings').select('data').eq('id', 'brands_dictionary').maybeSingle();
+      const { data, error } = await sb.from('settings').select('data').eq('id', 'brands_dictionary').maybeSingle();
       if (!error && data && Array.isArray(data.data) && data.data.length > 0) {
         _dictionaryCache = data.data;
         return _dictionaryCache;
@@ -643,14 +645,15 @@ async function loadDictionaryAsync() {
 }
 
 async function saveDictionary(dict) {
-  _dictionaryCache = dict;
-  if (!supabase) return false;
+  const sb = getSb();
+  if (!sb) return false;
   try {
-    const { error } = await supabase.from('settings').upsert({ id: 'brands_dictionary', data: dict }, { onConflict: 'id' });
+    const { error } = await sb.from('settings').upsert({ id: 'brands_dictionary', data: dict }, { onConflict: 'id' });
     if (error) {
       console.error('Error saving brands dictionary to Supabase:', error.message);
       return false;
     }
+    _dictionaryCache = dict;
     return true;
   } catch (err) {
     console.error('Error saving brands dictionary:', err.message);
@@ -660,9 +663,10 @@ async function saveDictionary(dict) {
 
 async function loadAuditLogsAsync() {
   if (Array.isArray(_auditLogCache)) return _auditLogCache;
-  if (supabase) {
+  const sb = getSb();
+  if (sb) {
     try {
-      const { data, error } = await supabase.from('settings').select('data').eq('id', 'brand_changes_log').maybeSingle();
+      const { data, error } = await sb.from('settings').select('data').eq('id', 'brand_changes_log').maybeSingle();
       if (!error && data && Array.isArray(data.data)) {
         _auditLogCache = data.data;
         return _auditLogCache;
@@ -676,10 +680,15 @@ async function loadAuditLogsAsync() {
 
 async function saveAuditLogs(logs) {
   const trimmed = Array.isArray(logs) ? logs.slice(0, 500) : [];
-  _auditLogCache = trimmed;
-  if (!supabase) return false;
+  const sb = getSb();
+  if (!sb) return false;
   try {
-    await supabase.from('settings').upsert({ id: 'brand_changes_log', data: trimmed }, { onConflict: 'id' });
+    const { error } = await sb.from('settings').upsert({ id: 'brand_changes_log', data: trimmed }, { onConflict: 'id' });
+    if (error) {
+      console.error('Error saving brand audit logs to Supabase:', error.message);
+      return false;
+    }
+    _auditLogCache = trimmed;
     return true;
   } catch (err) {
     console.error('Error saving brand audit logs to Supabase:', err.message);
@@ -1005,8 +1014,14 @@ async function applyBrandChanges(products, itemsToUpdate, editorName = 'مدير
 
   if (backupSnapshot.length > 0) {
     _lastBrandBackup = { createdAt: now, items: backupSnapshot };
-    if (supabase) {
-      await supabase.from('settings').upsert({ id: 'brands_last_backup', data: _lastBrandBackup }, { onConflict: 'id' }).catch(() => {});
+    const sb = getSb();
+    if (sb) {
+      try {
+        const { error: bkErr } = await sb.from('settings').upsert({ id: 'brands_last_backup', data: _lastBrandBackup }, { onConflict: 'id' });
+        if (bkErr) console.warn('⚠️ تعذر حفظ brands_last_backup في Supabase:', bkErr.message);
+      } catch (bkEx) {
+        console.warn('⚠️ استثناء حفظ brands_last_backup:', bkEx.message);
+      }
     }
     await saveAuditLogs(auditLogs);
   }
@@ -1024,9 +1039,10 @@ async function applyBrandChanges(products, itemsToUpdate, editorName = 'مدير
  */
 async function rollbackLastChange(dataStore) {
   let backup = _lastBrandBackup;
-  if ((!backup || !Array.isArray(backup.items) || backup.items.length === 0) && supabase) {
+  const sb = getSb();
+  if ((!backup || !Array.isArray(backup.items) || backup.items.length === 0) && sb) {
     try {
-      const { data, error } = await supabase.from('settings').select('data').eq('id', 'brands_last_backup').maybeSingle();
+      const { data, error } = await sb.from('settings').select('data').eq('id', 'brands_last_backup').maybeSingle();
       if (!error && data && data.data && Array.isArray(data.data.items)) {
         backup = data.data;
       }

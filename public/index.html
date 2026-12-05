@@ -74,11 +74,12 @@
       pointer-events: none !important;
     }
   </style>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=12.2.0">
-  <link rel="stylesheet" href="/css/admin-modern.css?v=12.2.0">
+  <link rel="preload" href="/fonts/thmanyah-sans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/thmanyah-sans-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/InterVariable.woff2?v=4.1" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
+  <link rel="stylesheet" href="/css/style.css?v=12.4.0">
+  <link rel="stylesheet" href="/css/admin-modern.css?v=12.4.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -3944,7 +3945,7 @@
       </div>
 
       <div class="modal-body" style="padding: 0;">
-        <div id="printableCustomerStatementArea" class="printable-statement" style="padding: 1.75rem; direction: rtl; font-family: 'Cairo', sans-serif;">
+        <div id="printableCustomerStatementArea" class="printable-statement" style="padding: 1.75rem; direction: rtl; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif;">
           <!-- ديناميكي بواسطة JavaScript -->
         </div>
       </div>
@@ -4194,7 +4195,7 @@
         </div>
 
         <!-- ورقة الكفالة للمعاينة والطباعة -->
-        <div id="warrantyPrintArea" style="background: white; border: 2.5px solid #1e40af; border-radius: 12px; padding: 1.75rem; font-family: 'Cairo', sans-serif; direction: rtl; box-shadow: 0 4px 15px rgba(0,0,0,0.06);">
+        <div id="warrantyPrintArea" style="background: white; border: 2.5px solid #1e40af; border-radius: 12px; padding: 1.75rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; box-shadow: 0 4px 15px rgba(0,0,0,0.06);">
           <!-- Header -->
           <div style="text-align: center; border-bottom: 2.5px solid #1e40af; padding-bottom: 1rem; margin-bottom: 1.25rem;">
             <div style="font-size: 1.6rem; font-weight: 900; color: #1e40af;" id="warPrintCompany">شركة أبو رامز للأجهزة الكهربائية</div>
@@ -4611,7 +4612,7 @@
       <!-- Filter & Quick Action Bar -->
       <div style="padding:1rem 1.5rem; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; flex-wrap:wrap; gap:0.75rem; justify-content:space-between; align-items:center;">
         <div style="position:relative; flex:1; min-width:250px;">
-          <input type="text" id="catProdSearchInput" oninput="filterCatProductsList()" placeholder="🔍 ابحث في الكتالوج بالاسم أو الكود أو الماركة..." style="width:100%; padding:0.55rem 0.85rem; border-radius:8px; border:1px solid #cbd5e1; font-family:'Cairo'; font-size:0.88rem; box-sizing:border-box;">
+          <input type="text" id="catProdSearchInput" oninput="filterCatProductsList()" placeholder="🔍 ابحث في الكتالوج بالاسم أو الكود أو الماركة..." style="width:100%; padding:0.55rem 0.85rem; border-radius:8px; border:1px solid #cbd5e1; font-family: inherit; font-size:0.88rem; box-sizing:border-box;">
         </div>
         <div style="display:flex; gap:0.5rem; align-items:center;">
           <button type="button" class="btn btn-sm btn-secondary" onclick="autoSelectDefaultMatchingCategoryProducts()" style="font-weight:700;">
@@ -4992,15 +4993,15 @@
 
   <!-- JavaScript -->
   <script src="/js/html2pdf.bundle.min.js?v=11.0.8" defer></script>
-  <script src="/js/warranties.js?v=11.0.8" defer></script>
+  <script src="/js/warranties.js?v=12.4.0" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.2.0" defer></script>
-  <script src="/js/pwa.js?v=12.2.0" defer></script>
+  <script src="/js/app.js?v=12.4.0" defer></script>
+  <script src="/js/pwa.js?v=12.4.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
   <script src="/js/pin-barcode.js?v=12.2.0" defer></script>
-  <script src="/js/admin-ui.js?v=12.2.0" defer></script>
+  <script src="/js/admin-ui.js?v=12.4.0" defer></script>
 
 
 
@@ -5141,7 +5142,7 @@
       <!-- Search Input Header -->
       <div style="display: flex; align-items: center; gap: 0.75rem; padding: 1rem 1.25rem; border-bottom: 1.5px solid #e2e8f0; background: #f8fafc;">
         <span style="font-size: 1.35rem; color: #2563eb;">🔍</span>
-        <input type="text" id="globalSearchInput" placeholder="ابحث عن صنف، زبون، مورد، رقم فاتورة، أو سند... (Esc للإغلاق)" style="flex: 1; border: none; outline: none; background: transparent; font-size: 1.05rem; font-weight: 600; font-family: 'Cairo', sans-serif; color: #0f172a;" autocomplete="off" oninput="doGlobalSearch(this.value)">
+        <input type="text" id="globalSearchInput" placeholder="ابحث عن صنف، زبون، مورد، رقم فاتورة، أو سند... (Esc للإغلاق)" style="flex: 1; border: none; outline: none; background: transparent; font-size: 1.05rem; font-weight: 600; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; color: #0f172a;" autocomplete="off" oninput="doGlobalSearch(this.value)">
         <kbd style="background: #e2e8f0; border: 1px solid #cbd5e1; border-radius: 5px; padding: 2px 7px; font-size: 0.75rem; color: #64748b; font-family: monospace;">ESC</kbd>
         <button type="button" onclick="closeGlobalSearchModal()" style="border: none; background: transparent; font-size: 1.2rem; cursor: pointer; color: #94a3b8; padding: 0 4px;">✕</button>
       </div>

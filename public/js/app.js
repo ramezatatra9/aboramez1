@@ -256,7 +256,7 @@ async function generatePdfBlobFromHtml(htmlContent, fileName = 'document.pdf', o
   wrapper.style.left = '0';
   wrapper.style.zIndex = '999999';
   wrapper.style.pointerEvents = 'none';
-  wrapper.style.fontFamily = "'Cairo', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif";
+  wrapper.style.fontFamily = "'Inter Variable', 'Thmanyah Sans', sans-serif";
   wrapper.innerHTML = resolvedHtml;
   document.body.appendChild(wrapper);
 
@@ -563,7 +563,7 @@ function buildPrintableInvoiceHtml(inv) {
   }
 
   return `
-    <div style="padding: 24px; font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; direction: rtl; color: #0f172a; line-height: 1.5; background: #ffffff;">
+    <div style="padding: 24px; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.5; background: #ffffff;">
       <!-- Header -->
       <table style="width: 100%; border-collapse: collapse; border-bottom: 2.5px solid #0f172a; padding-bottom: 16px; margin-bottom: 16px;">
         <tr>
@@ -680,7 +680,7 @@ function buildPrintableReceiptHtml(receipt) {
   const remBal = parseFloat(receipt.remainingBalance) || 0;
 
   return `
-    <div style="padding: 24px; font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6; border: 2px solid #0f172a; border-radius: 8px; background: #ffffff;">
+    <div style="padding: 24px; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6; border: 2px solid #0f172a; border-radius: 8px; background: #ffffff;">
       <!-- Header -->
       <table style="width: 100%; border-collapse: collapse; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 18px;">
         <tr>
@@ -797,7 +797,7 @@ function buildInventoryAuditHtml(modifiedItems, editorName) {
   }).join('');
 
   return `
-    <div style="padding: 2rem; font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6;">
+    <div style="padding: 2rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #0f172a; padding-bottom: 1.25rem; margin-bottom: 1.5rem;">
         <div>
           <h1 style="font-size: 1.6rem; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
@@ -847,7 +847,7 @@ function buildFinancialReportHtml(stats, periodTitle) {
   const nowStr = formatAppDateTime(new Date());
 
   return `
-    <div style="padding: 2rem; font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6;">
+    <div style="padding: 2rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #0f172a; padding-bottom: 1.25rem; margin-bottom: 1.5rem;">
         <div>
           <h1 style="font-size: 1.6rem; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
@@ -8697,7 +8697,7 @@ function updateStocktakeSheetPreview() {
   }).join('');
 
   area.innerHTML = `
-    <div style="padding: 0.5rem 0.75rem; font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; direction: rtl; color: #0f172a;">
+    <div style="padding: 0.5rem 0.75rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a;">
       <!-- ترويسة الاستمارة -->
       <div class="stocktake-doc-header">
         <div>
@@ -8863,7 +8863,7 @@ function buildSingleStocktakePageHtml(chunk, pageInfo, globalInfo) {
   }).join('');
 
   return `
-    <div class="stocktake-pdf-single-page" style="width: 794px; min-width: 794px; max-width: 794px; height: 1122px; min-height: 1122px; max-height: 1122px; box-sizing: border-box; padding: 12px 14px; background: #ffffff; color: #0f172a; font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; direction: rtl; display: flex; flex-direction: column; justify-content: space-between; margin: 0; overflow: hidden;">
+    <div class="stocktake-pdf-single-page" style="width: 794px; min-width: 794px; max-width: 794px; height: 1122px; min-height: 1122px; max-height: 1122px; box-sizing: border-box; padding: 12px 14px; background: #ffffff; color: #0f172a; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; display: flex; flex-direction: column; justify-content: space-between; margin: 0; overflow: hidden;">
       <div>
         ${isFirstPage ? `
           <!-- ترويسة الصفحة الأولى كاملة -->
@@ -9581,7 +9581,7 @@ function buildPrintableFinancialReportHtml() {
   ` : '';
 
   return `
-    <div style="padding: 2rem; font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6; border: 2px solid #0f172a; border-radius: 8px;">
+    <div style="padding: 2rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.6; border: 2px solid #0f172a; border-radius: 8px;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 1rem; margin-bottom: 1.5rem;">
         <div>
           <h1 style="font-size: 1.6rem; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
@@ -10063,7 +10063,7 @@ function renderCustomerStatementHtml(st) {
   }
 
   container.innerHTML = `
-    <div style="padding: 1.5rem; font-family: 'Cairo', sans-serif; direction: rtl; color: #0f172a; line-height: 1.5;">
+    <div style="padding: 1.5rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.5;">
       <!-- Header -->
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #0f172a; padding-bottom: 1rem; margin-bottom: 1.25rem;">
         <div>
@@ -10277,7 +10277,7 @@ function buildPrintableCustomerDebtsHtml() {
   }).join('');
 
   return `
-    <div style="padding: 1.75rem; font-family: 'Cairo', sans-serif; direction: rtl; color: #0f172a; line-height: 1.5;">
+    <div style="padding: 1.75rem; font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; direction: rtl; color: #0f172a; line-height: 1.5;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #0f172a; padding-bottom: 1rem; margin-bottom: 1.25rem;">
         <div>
           <h2 style="margin: 0; font-size: 1.5rem; font-weight: 900; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h2>

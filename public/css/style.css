@@ -3,7 +3,7 @@
    Modern, Sleek, Arabic RTL Design System
    ========================================================= */
 
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import url('/css/fonts.css?v=12.4.0');
 
 :root {
   --primary: #2563eb;
@@ -52,7 +52,8 @@
   --shadow-lg: 0 10px 25px -4px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
   --shadow-xl: 0 20px 30px -6px rgba(0, 0, 0, 0.12);
 
-  --font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-family: 'Inter Variable', 'Thmanyah Sans', system-ui, -apple-system, sans-serif;
+  --font-num: 'Inter Variable', 'Thmanyah Sans', sans-serif;
 }
 
 * {
@@ -1174,7 +1175,7 @@ textarea.form-control {
   padding: 2.5rem;
   border-radius: var(--radius-lg);
   color: #1e293b;
-  font-family: 'Cairo', sans-serif;
+  font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif;
   line-height: 1.5;
 }
 
@@ -5175,7 +5176,7 @@ textarea.form-control {
   overflow-y: auto;
   border: 1px solid var(--border-color);
   padding: 1.25rem;
-  font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
+  font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif;
   direction: rtl;
 }
 
@@ -8030,7 +8031,7 @@ body.role-cashier #pdsProfitBox {
   font-weight: 800;
   letter-spacing: 1px;
   color: #38bdf8;
-  font-family: 'IBM Plex Sans Arabic', monospace;
+  font-family: 'Inter Variable', 'Thmanyah Sans', monospace;
   word-break: break-all;
 }
 .detected-hint {

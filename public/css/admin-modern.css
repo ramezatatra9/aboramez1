@@ -81,7 +81,7 @@ html[data-theme="dark"] {
 body:not(.auth-locked):not(.public-view-mode) {
   background-color: var(--adm-bg-app) !important;
   color: var(--adm-text);
-  font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter Variable', 'Thmanyah Sans', system-ui, -apple-system, sans-serif;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 

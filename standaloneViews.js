@@ -133,14 +133,12 @@ function renderProductPreviewHtml(product, settings, req) {
   <meta name="twitter:description" content="الماركة: ${escapeHtml(product.brand || 'عام')} — ${escapeHtml(companyName)}">
   <meta name="twitter:image" content="${escapeHtml(mainImg)}">
   
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: 'Inter Variable', 'Thmanyah Sans', -apple-system, BlinkMacSystemFont, sans-serif;
       background: #f8fafc;
       color: #0f172a;
       line-height: 1.6;
@@ -417,14 +415,12 @@ function renderInvoicePreviewHtml(invoice, settings, req) {
   <meta property="og:title" content="🧾 فاتورة مبيعات #${escapeHtml(invNumber)} - ${escapeHtml(companyName)}">
   <meta property="og:description" content="الزبون: ${escapeHtml(custName)} | الإجمالي: ${total.toLocaleString('en-US')} ${currency}">
   
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: 'Cairo', sans-serif;
+      font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif;
       background: #f8fafc;
       color: #0f172a;
       padding: 1.5rem 1rem;
@@ -627,13 +623,11 @@ function renderStatementPreviewHtml(statement, settings, req) {
   <meta property="og:title" content="📄 كشف حساب معتمد - ${escapeHtml(c.name)}">
   <meta property="og:description" content="الرصيد المالي الحالي: ${escapeHtml(balText)} — ${escapeHtml(companyName)}">
   
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Cairo', sans-serif; background: #f8fafc; color: #0f172a; padding: 1.5rem 1rem; direction: rtl; }
+    body { font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; background: #f8fafc; color: #0f172a; padding: 1.5rem 1rem; direction: rtl; }
     .card { max-width: 900px; margin: 0 auto; background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 2rem; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
     .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #0f172a; padding-bottom: 1.25rem; margin-bottom: 1.5rem; }
     .company-title { font-size: 1.55rem; font-weight: 900; }
@@ -756,14 +750,12 @@ function renderReceiptPreviewHtml(receipt, settings, req) {
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="${escapeHtml(companyName)}">
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: 'Cairo', sans-serif;
+      font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif;
       background: #f8fafc;
       color: #0f172a;
       padding: 1.5rem 1rem;
@@ -1000,12 +992,10 @@ function renderPreviewBlockedHtml(settings) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>بوابة المعاينة الرسمية | ${escapeHtml(companyName)}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Cairo', sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; }
+    body { font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; }
     .card { background: #1e293b; border: 1.5px solid #334155; border-radius: 18px; padding: 2.5rem 2rem; max-width: 520px; width: 100%; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
     .icon { font-size: 3.5rem; margin-bottom: 1rem; }
     h1 { font-size: 1.45rem; font-weight: 800; margin-bottom: 0.75rem; color: #fff; }
@@ -1047,13 +1037,11 @@ function renderPublicCatalogHtml(products, settings, req) {
   <meta property="og:title" content="🛍️ معرض الأصناف والمنتجات - ${escapeHtml(companyName)}">
   <meta property="og:description" content="تصفح أحدث الأصناف والمنتجات المتاحة واطلبها مباشرة عبر واتساب — ${escapeHtml(companyName)}">
   
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Cairo', sans-serif; background: #f8fafc; color: #0f172a; direction: rtl; padding-bottom: 3rem; }
+    body { font-family: 'Inter Variable', 'Thmanyah Sans', sans-serif; background: #f8fafc; color: #0f172a; direction: rtl; padding-bottom: 3rem; }
     .header { background: #fff; border-bottom: 1.5px solid #e2e8f0; padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 50; }
     .brand-title { font-size: 1.4rem; font-weight: 900; color: #0f172a; }
     .search-bar-wrap { max-width: 900px; margin: 1.5rem auto 1rem; padding: 0 1rem; }
