@@ -816,11 +816,12 @@ async function syncSettingsToSupabase(settings) {
 // مزامنة إعدادات المتجر (store_config) مع Supabase لمشاركتها بين عدة سيرفرات
 // إشعار خادم متجر الزبائن فوراً لسحب التعديلات من Supabase دون انتظار
 function notifyStoreServers() {
-  const currentHost = (process.env.RENDER_EXTERNAL_HOSTNAME || '').toLowerCase();
+  const storeDomain = (process.env.STORE_DOMAIN || 'aboramez.ramez.pro').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const currentHost = (process.env.RENDER_EXTERNAL_HOSTNAME || process.env.VERCEL_URL || '').toLowerCase();
   const targets = [
     process.env.STORE_REFRESH_URL,
-    'https://www.aboramez.store/api/refresh-from-cloud',
-    'https://aboramez.store/api/refresh-from-cloud'
+    `https://${storeDomain}/api/refresh-from-cloud`,
+    `https://www.${storeDomain}/api/refresh-from-cloud`
   ].filter(Boolean);
 
   return Promise.allSettled(targets.map(urlStr => new Promise(resolve => {
@@ -926,8 +927,9 @@ async function syncOrdersToSupabase(orders) {
 }
 
 async function notifyAdminServerNewOrder(order) {
-  const adminUrl = process.env.ADMIN_URL || 'https://admin.aboramez.store';
-  const currentHost = (process.env.RENDER_EXTERNAL_HOSTNAME || '').toLowerCase();
+  const adminDomain = (process.env.ADMIN_DOMAIN || 'admin-aboramez.ramez.pro').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const adminUrl = process.env.ADMIN_URL || `https://${adminDomain}`;
+  const currentHost = (process.env.RENDER_EXTERNAL_HOSTNAME || process.env.VERCEL_URL || '').toLowerCase();
   try {
     const u = new URL(adminUrl);
     if (currentHost && u.hostname.toLowerCase() === currentHost) return;

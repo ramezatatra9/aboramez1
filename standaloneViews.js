@@ -79,6 +79,8 @@ function tafqeetArabic(number, currency = 'شيكل') {
   return result ? `${result} ${currency} فقط لا غير` : '';
 }
 
+const PUBLIC_STORE_DOMAIN = (process.env.STORE_DOMAIN || 'aboramez.ramez.pro').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+
 // 1. صفحة معاينة الصنف المستقلة المخصصة للزبائن (Product Showcase)
 function renderProductPreviewHtml(product, settings, req) {
   const companyName = settings.companyName || 'رامز عطاطرة';
@@ -88,8 +90,8 @@ function renderProductPreviewHtml(product, settings, req) {
   const waPhone = cleanPhone.startsWith('0') ? '970' + cleanPhone.slice(1) : cleanPhone;
 
   const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-  let host = req.headers['x-forwarded-host'] || req.get('host') || 'aboramez.store';
-  if (host.includes('admin') || host.includes('onrender')) host = 'aboramez.store';
+  let host = req.headers['x-forwarded-host'] || req.get('host') || PUBLIC_STORE_DOMAIN;
+  if (host.includes('admin') || host.includes('onrender')) host = PUBLIC_STORE_DOMAIN;
   const currentUrl = `${protocol}://${host}${req.originalUrl}`;
 
   let imgs = [];
@@ -1031,8 +1033,8 @@ function renderPublicCatalogHtml(products, settings, req) {
   const cleanPhone = companyPhone.replace(/[^\d+]/g, '');
 
   const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-  let host = req.headers['x-forwarded-host'] || req.get('host') || 'aboramez.store';
-  if (host.includes('admin') || host.includes('onrender')) host = 'aboramez.store';
+  let host = req.headers['x-forwarded-host'] || req.get('host') || PUBLIC_STORE_DOMAIN;
+  if (host.includes('admin') || host.includes('onrender')) host = PUBLIC_STORE_DOMAIN;
 
   const prods = (products || []).filter(p => p && p.name && (parseFloat(p.sellPrice) > 0 || p.image));
 

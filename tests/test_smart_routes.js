@@ -101,6 +101,57 @@ async function runTests() {
       throw new Error('switchStoreSubtab missing dynamic URL pushState');
     }
 
+    // 8. Customer domain (aboramez.ramez.pro) serves storefront and blocks admin routes
+    const storeRoot = await request('/', { headers: { host: 'aboramez.ramez.pro' } });
+    if (storeRoot.statusCode === 200 && storeRoot.data.includes('أقسام المعرض') && !storeRoot.data.includes('pinLockScreen') && !storeRoot.data.includes('app.js')) {
+      console.log('✅ aboramez.ramez.pro / serves customer storefront without admin UI');
+    } else {
+      throw new Error(`aboramez.ramez.pro / failed: status=${storeRoot.statusCode}`);
+    }
+
+    const storePath = await request('/store', { headers: { host: 'aboramez.ramez.pro' } });
+    if (storePath.statusCode === 200 && storePath.data.includes('أقسام المعرض') && !storePath.data.includes('pinLockScreen') && !storePath.data.includes('app.js')) {
+      console.log('✅ aboramez.ramez.pro /store serves customer storefront (no redirect to /admin)');
+    } else {
+      throw new Error(`aboramez.ramez.pro /store failed: status=${storePath.statusCode} loc=${storePath.headers.location}`);
+    }
+
+    const storeAdminBlocked = await request('/admin', { headers: { host: 'aboramez.ramez.pro' } });
+    if (storeAdminBlocked.statusCode === 404 && !storeAdminBlocked.data.includes('pinLockScreen')) {
+      console.log('✅ aboramez.ramez.pro /admin blocked with 404');
+    } else {
+      throw new Error(`aboramez.ramez.pro /admin not blocked: status=${storeAdminBlocked.statusCode}`);
+    }
+
+    const storeLegacyBlocked = await request('/store-manager', { headers: { host: 'aboramez.ramez.pro' } });
+    if (storeLegacyBlocked.statusCode === 404 && !storeLegacyBlocked.data.includes('pinLockScreen')) {
+      console.log('✅ aboramez.ramez.pro /store-manager blocked with 404');
+    } else {
+      throw new Error(`aboramez.ramez.pro /store-manager not blocked: status=${storeLegacyBlocked.statusCode}`);
+    }
+
+    const storeLoginBlocked = await request('/api/auth/login', { method: 'POST', headers: { host: 'aboramez.ramez.pro' } });
+    if (storeLoginBlocked.statusCode === 403) {
+      console.log('✅ aboramez.ramez.pro POST /api/auth/login blocked with 403');
+    } else {
+      throw new Error(`aboramez.ramez.pro POST /api/auth/login expected 403, got ${storeLoginBlocked.statusCode}`);
+    }
+
+    // 9. Admin domain (admin-aboramez.ramez.pro) serves admin panel on / and via x-forwarded-host
+    const adminRoot = await request('/', { headers: { host: 'admin-aboramez.ramez.pro' } });
+    if (adminRoot.statusCode === 200 && adminRoot.data.includes('pinLockScreen') && adminRoot.data.includes('tab-store-manager')) {
+      console.log('✅ admin-aboramez.ramez.pro / serves admin panel');
+    } else {
+      throw new Error(`admin-aboramez.ramez.pro / failed: status=${adminRoot.statusCode}`);
+    }
+
+    const adminForwarded = await request('/', { headers: { host: 'internal-vercel.local', 'x-forwarded-host': 'admin-aboramez.ramez.pro' } });
+    if (adminForwarded.statusCode === 200 && adminForwarded.data.includes('pinLockScreen')) {
+      console.log('✅ x-forwarded-host admin-aboramez.ramez.pro / serves admin panel');
+    } else {
+      throw new Error(`x-forwarded-host admin-aboramez.ramez.pro / failed: status=${adminForwarded.statusCode}`);
+    }
+
     console.log('\n🎉 ALL SMART ROUTES & STORE MANAGER TESTS PASSED! 🚀');
     process.exit(0);
   } catch (e) {

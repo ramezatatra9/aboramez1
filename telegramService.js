@@ -931,7 +931,7 @@ ${balDesc}${diffText}
         modeEmoji + ' <b>وضع التشغيل:</b> ' + modeText,
         statusLine,
         sep,
-        '<i>🌐 https://aboramez.store</i>'
+        '<i>🌐 https://' + (process.env.STORE_DOMAIN || 'aboramez.ramez.pro') + '</i>'
       ].join('\n');
     } else {
       message = [

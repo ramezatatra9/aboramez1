@@ -11006,11 +11006,11 @@ function playSoundWarning() {
 // =============================================================
 function getPublicPreviewBaseUrl() {
   const custom = (state.settings && state.settings.previewBaseUrl) ? state.settings.previewBaseUrl.trim() : '';
-  if (custom && !custom.includes('admin') && !custom.includes('onrender')) {
+  if (custom && !custom.includes('admin') && !custom.includes('onrender') && !custom.includes('aboramez.store')) {
     return custom.replace(/\/+$/, '');
   }
   // حماية صارمة 100%: منع ظهور رابط الأدمن السري للزبائن في أي رابط معاينة
-  return 'https://aboramez.store';
+  return 'https://aboramez.ramez.pro';
 }
 
 function shareCurrentProductWhatsApp() {

@@ -117,6 +117,47 @@ app.use(async (req, res, next) => {
   next();
 });
 
+const PUBLIC_STORE_DOMAIN = (process.env.STORE_DOMAIN || 'aboramez.ramez.pro').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || 'admin-aboramez.ramez.pro').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+const APP_MODE = (process.env.APP_MODE || 'full').toLowerCase(); // 'full' | 'admin_only' | 'store_only'
+
+function getRequestHost(req) {
+  const raw = req.headers['x-forwarded-host'] || req.hostname || req.headers.host || '';
+  return String(raw).split(',')[0].trim().split(':')[0].toLowerCase();
+}
+
+function isAdminHost(req) {
+  const host = getRequestHost(req);
+  if (!host) return false;
+  if (host === ADMIN_DOMAIN) return true;
+  return host.startsWith('admin.') || host.startsWith('admin-') || host.includes('-admin.');
+}
+
+function isStoreHost(req) {
+  const host = getRequestHost(req);
+  if (!host || isAdminHost(req)) return false;
+  return (
+    host === PUBLIC_STORE_DOMAIN ||
+    host === `www.${PUBLIC_STORE_DOMAIN}` ||
+    host === 'aboramez.store' ||
+    host === 'www.aboramez.store'
+  );
+}
+
+function isStoreOnlyRequest(req) {
+  return APP_MODE === 'store_only' || isStoreHost(req);
+}
+
+app.use((req, res, next) => {
+  if (req.path === '/api/auth/login' && isStoreOnlyRequest(req)) {
+    return res.status(403).json({
+      success: false,
+      error: 'تسجيل دخول الإدارة متاح فقط عبر نطاق لوحة التحكم'
+    });
+  }
+  next();
+});
+
 app.use(systemMode.requireWritePermission);
 
 // â”€â”€â”€ endpoints Ù„Ù„ØµØ­Ø© ÙˆØ§Ù„Ø¬Ø§Ù‡Ø²ÙŠØ© â”€â”€â”€
@@ -3970,7 +4011,23 @@ const ADMIN_LEGACY_REDIRECT_MAP = {
 
 app.use((req, res, next) => {
   const cleanPath = req.path.toLowerCase().replace(/\/+$/, '');
-  
+
+  // On the public customer store domain (or store_only mode), never redirect /store to /admin
+  // and block legacy admin shortcuts from exposing the admin panel.
+  if (isStoreOnlyRequest(req)) {
+    if (cleanPath === '/store' || cleanPath === '/shop') {
+      return next();
+    }
+    if (
+      cleanPath === '/store-manager' ||
+      cleanPath.startsWith('/store-manager/') ||
+      ADMIN_LEGACY_REDIRECT_MAP[cleanPath]
+    ) {
+      return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
+    }
+    return next();
+  }
+
   if (cleanPath === '/store-manager' || cleanPath === '/store') {
     return res.redirect(302, '/admin/store-manager');
   }
@@ -3985,13 +4042,6 @@ app.use((req, res, next) => {
   next();
 });
 
-function isAdminHost(req) {
-  const host = (req.hostname || req.headers.host || '').toLowerCase();
-  return host.startsWith('admin.') || host.includes('-admin.');
-}
-
-const APP_MODE = (process.env.APP_MODE || 'full').toLowerCase(); // 'full' | 'admin_only' | 'store_only'
-
 app.get(['/', '/store', '/shop'], (req, res) => {
   if (APP_MODE === 'admin_only' || isAdminHost(req)) {
     return res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -4002,13 +4052,13 @@ app.get(['/', '/store', '/shop'], (req, res) => {
 // 6. ÙˆØ§Ø¬Ù‡Ø© Ù†Ø¸Ø§Ù… Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØ§Ù„ÙƒØ§Ø´ÙŠØ± Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠ Ø§Ù„Ù…Ø­Ù…ÙŠ (Protected Admin System)
 // Ù…Ø³Ø§Ø±Ø§Øª Ù†Ø¸Ø§Ù… Ø§Ù„Ø£Ø¯Ù…Ù† - ÙƒÙ„ Ø´ÙŠØ¡ ØªØ­Øª /admin
 app.get('/admin', (req, res) => {
-  if (APP_MODE === 'store_only') {
+  if (isStoreOnlyRequest(req)) {
     return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
   }
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 app.get('/admin/*', (req, res, next) => {
-  if (APP_MODE === 'store_only') {
+  if (isStoreOnlyRequest(req)) {
     return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
   }
   // Ø¥Ø°Ø§ ÙƒØ§Ù† Ø§Ù„Ø·Ù„Ø¨ Ù„Ù…Ù„Ù Ø«Ø§Ø¨Øª (Ù…Ø«Ù„ /admin/js/... Ø£Ùˆ /admin/css/...) ÙŠØªÙ… ØªÙ‚Ø¯ÙŠÙ…Ù‡ Ù…Ù† Ù…Ø¬Ù„Ø¯ public Ø¨Ø¯Ù„Ø§Ù‹ Ù…Ù† Ø¥Ø¹Ø§Ø¯Ø© index.html
@@ -4032,7 +4082,7 @@ app.get('*', (req, res, next) => {
     return res.sendFile(path.join(__dirname, 'public', 'index.html'));
   }
   if (req.path.startsWith('/admin')) {
-    if (APP_MODE === 'store_only') return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
+    if (isStoreOnlyRequest(req)) return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
     return res.sendFile(path.join(__dirname, 'public', 'index.html'));
   }
   res.sendFile(path.join(__dirname, 'public', 'store.html'));
