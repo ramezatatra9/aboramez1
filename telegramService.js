@@ -44,44 +44,57 @@ function formatPhoneDisplay(phone) {
 }
 
 const telegramService = {
-  /**
-   * إرسال رسالة HTML مع آلية أمان ذكية (Fallback) للإرسال كنص مجرد عند أي خطأ في الوسوم
-   */
-  async sendHtmlWithFallback(botToken, chatId, htmlMessage) {
-    const cleanToken = String(botToken || '').trim();
-    const cleanChatId = String(chatId || '').trim();
-    if (!cleanToken || !cleanChatId) {
-      return { ok: false, error: 'لم يتم ضبط Bot Token أو Chat ID' };
-    }
+  async _postMessageWithPlainFallback(cleanToken, cleanChatId, htmlMessage) {
     const url = `https://api.telegram.org/bot${cleanToken}/sendMessage`;
-    try {
-      let response = await fetch(url, {
+    let response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: cleanChatId,
+        text: htmlMessage,
+        parse_mode: 'HTML'
+      })
+    });
+
+    let result = await response.json();
+
+    // إذا رفض تيليجرام وسوم HTML بسبب Parse error، إعادة المحاولة فوراً بنص نظيف مع الحفاظ على الروابط
+    if (!result.ok && result.description && result.description.toLowerCase().includes('parse')) {
+      console.warn('Telegram HTML parse failed, retrying with stripped text:', result.description);
+      const plainText = String(htmlMessage || '')
+        .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '$2: $1')
+        .replace(/<[^>]*>/g, '');
+      response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: cleanChatId,
-          text: htmlMessage,
-          parse_mode: 'HTML'
+          text: plainText
         })
       });
+      result = await response.json();
+    }
 
-      let result = await response.json();
+    return result;
+  },
 
-      // إذا رفض تيليجرام وسوم HTML بسبب Parse error، إعادة المحاولة فوراً بنص نظيف مع الحفاظ على الروابط
-      if (!result.ok && result.description && result.description.toLowerCase().includes('parse')) {
-        console.warn('Telegram HTML parse failed, retrying with stripped text:', result.description);
-        const plainText = String(htmlMessage || '')
-          .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '$2: $1')
-          .replace(/<[^>]*>/g, '');
-        response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: cleanChatId,
-            text: plainText
-          })
-        });
-        result = await response.json();
+  /**
+   * إرسال رسالة HTML مع آلية أمان ذكية (Fallback) للإرسال كنص مجرد عند أي خطأ في الوسوم
+   */
+  async sendHtmlWithFallback(botToken, chatId, htmlMessage) {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const cleanChatId = String(chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+    if (!cleanToken || !cleanChatId) {
+      return { ok: false, error: 'لم يتم ضبط Bot Token أو Chat ID' };
+    }
+    try {
+      let result = await this._postMessageWithPlainFallback(cleanToken, cleanChatId, htmlMessage);
+
+      // إذا فشل التوكن المحفوظ (مثلاً Unauthorized) وتتوفر قيم صالحة في متغيرات البيئة على السيرفر، استخدمها كاحتياط
+      const envToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      const envChatId = String(process.env.TELEGRAM_CHAT_ID || cleanChatId).trim();
+      if (!result.ok && envToken && envChatId && (envToken !== cleanToken || envChatId !== cleanChatId)) {
+        result = await this._postMessageWithPlainFallback(envToken, envChatId, htmlMessage);
       }
 
       if (!result.ok) {
