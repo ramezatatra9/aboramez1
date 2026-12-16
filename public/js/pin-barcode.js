@@ -481,8 +481,8 @@ function applyUserRole(user, silentRestore = false) {
 
   try { updateRoleRestrictedNavigation(user.role); } catch (e) {}
 
-  if (!silentRestore && user.role === 'admin' && typeof loadSettings === 'function') {
-    loadSettings();
+  if (user.role === 'admin' && typeof loadSettings === 'function') {
+    loadSettings(true);
   }
 
   const screen = document.getElementById('pinLockScreen');

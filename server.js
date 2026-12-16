@@ -163,6 +163,18 @@ app.use(systemMode.requireWritePermission);
 // â”€â”€â”€ endpoints Ù„Ù„ØµØ­Ø© ÙˆØ§Ù„Ø¬Ø§Ù‡Ø²ÙŠØ© â”€â”€â”€
 const { getSafeKeyMetadata } = require('./supabaseClient');
 
+async function getServerSettingsWithTelegram(forceCloud = false) {
+  const raw = typeof dataStore.getSettingsAsync === 'function'
+    ? await dataStore.getSettingsAsync(forceCloud)
+    : dataStore.getSettings();
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    ...s,
+    telegramBotToken: String(s.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim(),
+    telegramChatId: String(s.telegramChatId || process.env.TELEGRAM_CHAT_ID || '').trim()
+  };
+}
+
 app.get('/api/health', async (req, res) => {
   if (systemMode.getStatus().mode !== 'read-write') {
     try {
@@ -2161,8 +2173,8 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
     }
 
     // Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… ÙÙˆØ±Ø§Ù‹ (Ù„ÙÙˆØ§ØªÙŠØ± Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ§Ù„ØªÙˆØ±ÙŠØ¯ Ø§Ù„ÙØ¹Ù„ÙŠØ© ÙÙ‚Ø·)
-    const settings = dataStore.getSettings();
-    let telegramResult = { ok: false, error: 'ØºÙŠØ± Ù…Ù‡ÙŠØ£' };
+    const settings = await getServerSettingsWithTelegram();
+    let telegramResult = { ok: false, error: 'غير مهيأ' };
 
     if (!isQuotationMode && settings.telegramBotToken && settings.telegramChatId) {
       try {
@@ -2234,7 +2246,7 @@ app.post('/api/invoices/:id/resend-telegram', async (req, res) => {
       return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
     }
 
-    const settings = dataStore.getSettings();
+    const settings = await getServerSettingsWithTelegram();
     const result = invoice.invoiceType === 'purchase'
       ? await telegramService.sendPurchaseInvoiceNotification(invoice, settings)
       : await telegramService.sendInvoiceNotification(invoice, settings);
@@ -2254,7 +2266,7 @@ app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => 
     const { invoice, warranty } = result;
 
     // Ø¥Ø±Ø³Ø§Ù„ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯ ØªØ­ÙˆÙŠÙ„ Ø§Ù„Ø¹Ø±Ø¶ Ù„ÙØ§ØªÙˆØ±Ø© ÙØ¹Ù„ÙŠØ©
-    const settings = dataStore.getSettings();
+    const settings = await getServerSettingsWithTelegram();
     if (settings.telegramBotToken && settings.telegramChatId) {
       try {
         const telegramResult = await telegramService.sendInvoiceNotification(invoice, settings);
@@ -2393,7 +2405,21 @@ app.post('/api/settings', requireAdmin, async (req, res) => {
 // ÙØ­Øµ Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ø¹ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
 app.post('/api/telegram/test', async (req, res) => {
   try {
-    const { telegramBotToken, telegramChatId, companyName } = req.body;
+    const body = req.body || {};
+    let telegramBotToken = typeof body.telegramBotToken === 'string' ? body.telegramBotToken.trim() : '';
+    let telegramChatId = typeof body.telegramChatId === 'string' ? body.telegramChatId.trim() : '';
+    let companyName = typeof body.companyName === 'string' ? body.companyName.trim() : '';
+
+    if (!telegramBotToken || !telegramChatId) {
+      const auth = await authSecurity.resolveRequestAuth(req);
+      if (auth.valid && auth.session && auth.session.role === 'admin') {
+        const saved = await getServerSettingsWithTelegram(true);
+        if (!telegramBotToken) telegramBotToken = saved.telegramBotToken;
+        if (!telegramChatId) telegramChatId = saved.telegramChatId;
+        if (!companyName) companyName = String(saved.companyName || '').trim();
+      }
+    }
+
     const result = await telegramService.testConnection(
       telegramBotToken,
       telegramChatId,
@@ -2813,7 +2839,7 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
     });
 
     // Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ù„Ù„Ø³Ù†Ø¯ Ø¨ØªÙ†Ø³ÙŠÙ‚ ÙˆØ§Ø¶Ø­
-    const settings = dataStore.getSettings();
+    const settings = await getServerSettingsWithTelegram();
     if (settings.telegramBotToken && settings.telegramChatId) {
       try {
         await telegramService.sendReceiptNotification(receipt, settings);
@@ -3249,7 +3275,7 @@ app.post('/api/financial-report/send-pdf-telegram', pdfUpload.single('pdfFile'),
 // Ø¥Ø±Ø³Ø§Ù„ Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ Ù…Ø¹ Ù…Ù„Ù PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
 app.post('/api/receipts/:id/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
-    const settings = dataStore.getSettings();
+    const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
       return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
     }
@@ -3337,7 +3363,7 @@ app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
 // Ø¥Ø±Ø³Ø§Ù„ ØªØ°ÙƒÙŠØ± Ø§Ø³ØªØ­Ù‚Ø§Ù‚ Ø¯ÙØ¹Ø© Ù…Ø§Ù„ÙŠØ© Ù„Ø²Ø¨ÙˆÙ† Ø¹Ø¨Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ù…Ø¹ Ù…Ø±ÙÙ‚ PDF Ø§Ø®ØªÙŠØ§Ø±ÙŠ
 app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
-    const settings = dataStore.getSettings();
+    const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
       return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… (Bot Token Ø£Ùˆ Chat ID) Ø¨Ø¹Ø¯' });
     }
@@ -3543,7 +3569,7 @@ app.get('/api/backups/download/:filename', (req, res) => {
 // Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© ÙÙˆØ±Ø§Ù‹ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
 app.post('/api/backups/send-telegram', async (req, res) => {
   try {
-    const settings = dataStore.getSettings();
+    const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
       return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
     }

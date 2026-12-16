@@ -3445,10 +3445,27 @@ const dataStore = {
   },
 
   async saveSettings(newSettings) {
-    const current = await this.getSettingsAsync();
+    const current = (await this.getSettingsAsync(true)) || {};
+    const incoming = newSettings && typeof newSettings === 'object' ? { ...newSettings } : {};
+    const allowClearTelegram = Boolean(incoming.clearTelegram);
+    delete incoming.clearTelegram;
+
+    if (typeof incoming.telegramBotToken === 'string') {
+      incoming.telegramBotToken = incoming.telegramBotToken.trim();
+      if (!incoming.telegramBotToken && !allowClearTelegram && current.telegramBotToken) {
+        delete incoming.telegramBotToken;
+      }
+    }
+    if (typeof incoming.telegramChatId === 'string') {
+      incoming.telegramChatId = incoming.telegramChatId.trim();
+      if (!incoming.telegramChatId && !allowClearTelegram && current.telegramChatId) {
+        delete incoming.telegramChatId;
+      }
+    }
+
     const updated = {
       ...current,
-      ...newSettings
+      ...incoming
     };
     if (getSb()) {
       const res = await syncSettingsToSupabase(updated);
@@ -3583,6 +3600,15 @@ const dataStore = {
         if (!res.success) throw new Error('فشل استعادة السندات إلى Supabase: ' + res.error);
       }
       if (settings && typeof settings === 'object') {
+        const currentSettings = (await this.getSettingsAsync(true).catch(() => this.getSettings())) || {};
+        const mergedSettings = { ...settings };
+        if (!mergedSettings.telegramBotToken && currentSettings.telegramBotToken) {
+          mergedSettings.telegramBotToken = currentSettings.telegramBotToken;
+        }
+        if (!mergedSettings.telegramChatId && currentSettings.telegramChatId) {
+          mergedSettings.telegramChatId = currentSettings.telegramChatId;
+        }
+        settings = mergedSettings;
         const res = await syncSettingsToSupabase(settings);
         if (!res || !res.success) throw new Error('فشل استعادة الإعدادات إلى Supabase: ' + (res?.error || 'خطأ غير معروف'));
       }

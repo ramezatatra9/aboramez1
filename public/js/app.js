@@ -1598,12 +1598,13 @@ function updateDateTimeDisplay() {
 // -------------------------------------------------------------
 // إدارة الإعدادات والربط
 // -------------------------------------------------------------
-async function loadSettings() {
+async function loadSettings(force = false) {
   try {
-    const res = await fetch('/api/settings');
+    const res = await fetch('/api/settings' + (force ? '?force=1' : ''), { cache: 'no-store' });
     const data = await res.json();
     if (data.success && data.settings) {
       state.settings = data.settings;
+      state._telegramTokenLoaded = Boolean(data.settings.telegramBotToken);
       applySettingsToUI();
     }
   } catch (err) {
@@ -1635,7 +1636,7 @@ function applySettingsToUI() {
   const tgText = document.getElementById('telegramStatusText');
   const tgBanner = document.getElementById('telegramAlertBanner');
 
-  const isTgConfigured = !!(telegramBotToken && telegramChatId);
+  const isTgConfigured = Boolean((telegramBotToken && telegramChatId) || state.settings.telegramConfigured);
 
   if (isTgConfigured) {
     if (tgBadge) tgBadge.className = 'header-info-badge badge-telegram';
@@ -1656,7 +1657,12 @@ function applySettingsToUI() {
   const currSelect = document.getElementById('cfgCurrency');
   const footerInput = document.getElementById('cfgInvoiceFooter');
 
-  if (botInput) botInput.value = telegramBotToken || '';
+  if (botInput) {
+    botInput.value = telegramBotToken || '';
+    botInput.placeholder = (!telegramBotToken && state.settings.telegramConfigured)
+      ? '•••••• (محفوظ ومثبت في قاعدة البيانات)'
+      : 'مثال: 7123456789:AAH...';
+  }
   if (chatInput) chatInput.value = telegramChatId || '';
   if (compInput) compInput.value = companyName || '';
   if (phoneInput) phoneInput.value = companyPhone || '';
@@ -1680,21 +1686,24 @@ async function saveCompanySettings() {
   const logoInput = document.getElementById('cfgCompanyLogo');
   const companyLogo = logoInput ? logoInput.value.trim() : '';
 
+  const payload = {
+    companyName,
+    companyPhone,
+    companyAddress,
+    currency,
+    invoiceFooterText,
+    previewBaseUrl,
+    companyLogo
+  };
+  // لا ترسل قيماً فارغة لتيليجرام حتى لا تمسح الإعدادات المثبتة في قاعدة البيانات بالخطأ
+  if (telegramBotToken) payload.telegramBotToken = telegramBotToken;
+  if (telegramChatId) payload.telegramChatId = telegramChatId;
+
   try {
     const res = await fetch('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        companyName,
-        companyPhone,
-        companyAddress,
-        currency,
-        invoiceFooterText,
-        telegramBotToken,
-        telegramChatId,
-        previewBaseUrl,
-        companyLogo
-      })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (data.success) {
@@ -1716,7 +1725,7 @@ async function testTelegramConnection() {
   const telegramChatId = document.getElementById('cfgTelegramChatId').value.trim();
   const companyName = document.getElementById('cfgCompanyName').value.trim();
 
-  if (!telegramBotToken || !telegramChatId) {
+  if ((!telegramBotToken || !telegramChatId) && !(state.settings && state.settings.telegramConfigured)) {
     showToast('يرجى ملء رمز البوت (Token) ومعرف المحادثة (Chat ID)', 'error');
     return;
   }
