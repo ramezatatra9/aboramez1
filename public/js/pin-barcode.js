@@ -267,7 +267,7 @@ function handleForcedLockout(code, devStatus, message) {
   }
 }
 
-function showDeviceBlockedState(status, devInfo, wasKicked = false) {
+function showDeviceBlockedState(status, devInfo, wasKicked = false, tgMeta = null) {
   currentDeviceStatus = status;
   const keypad = document.getElementById('pinKeypad');
   const dots = document.getElementById('pinDots');
@@ -304,9 +304,15 @@ function showDeviceBlockedState(status, devInfo, wasKicked = false) {
       titleEl.style.color = '#fbbf24';
     }
     if (descEl) {
-      descEl.textContent = wasKicked
-        ? 'تم طرد هذا الجهاز أو إلغاء اعتماده. يرجى انتظار إعادة اعتماد المدير للدخول مجدداً.'
-        : 'تم إرسال إشعار فوري إلى تيليجرام الإدارة لتوثيق هذا الجهاز. بعد ضغط المدير على "اعتماد الجهاز" سيتم فتح شاشة الدخول تلقائياً.';
+      if (wasKicked) {
+        descEl.textContent = 'تم طرد هذا الجهاز أو إلغاء اعتماده. يرجى انتظار إعادة اعتماد المدير للدخول مجدداً.';
+      } else if (tgMeta && tgMeta.telegramAlertError && !tgMeta.telegramAlertSent) {
+        descEl.innerHTML =
+          `<span style="color:#fca5a5; font-weight:700;">⚠️ تعذر إرسال طلب الموافقة إلى تيليجرام: ${escSecHtml(tgMeta.telegramAlertError)}</span><br>` +
+          `تحقق من رمز بوت تيليجرام (Bot Token) ومعرف المحادثة (Chat ID) من جهاز معتمد ← الإعدادات، أو اعتمد الجهاز من لوحة «الأجهزة المعتمدة».`;
+      } else {
+        descEl.textContent = 'تم إرسال إشعار فوري إلى تيليجرام الإدارة لتوثيق هذا الجهاز. بعد ضغط المدير على "اعتماد الجهاز" سيتم فتح شاشة الدخول تلقائياً.';
+      }
     }
     if (checkBtn) checkBtn.style.display = 'block';
     updatePinSyncStatusPill('بانتظار موافقة المدير العام على الجهاز...', 'loading');
@@ -393,7 +399,10 @@ async function loadSecuritySettings(force = false, notifyIfPending = true, force
           return;
         }
         if (isDeviceLockActive && currentDeviceStatus === 'pending') {
-          showDeviceBlockedState('pending', currentDeviceInfo);
+          showDeviceBlockedState('pending', currentDeviceInfo, false, {
+            telegramAlertSent: Boolean(data.telegramAlertSent),
+            telegramAlertError: data.telegramAlertError || null
+          });
           return;
         }
 
