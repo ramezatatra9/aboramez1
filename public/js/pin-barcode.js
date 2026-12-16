@@ -361,10 +361,11 @@ function startSessionHeartbeat() {
 }
 
 async function checkDeviceApprovalNow() {
-  await loadSecuritySettings(true, false);
+  const isPending = currentDeviceStatus === 'pending';
+  await loadSecuritySettings(true, isPending, isPending);
 }
 
-async function loadSecuritySettings(force = false, notifyIfPending = true) {
+async function loadSecuritySettings(force = false, notifyIfPending = true, forceResend = false) {
   if (securitySettingsPromise && !force) return securitySettingsPromise;
   securitySettingsPromise = (async () => {
     try {
@@ -372,7 +373,7 @@ async function loadSecuritySettings(force = false, notifyIfPending = true) {
         updatePinSyncStatusPill('جاري التحقق من أمان الجهاز والرموز...', 'loading');
       }
       const devId = encodeURIComponent(getClientDeviceId());
-      const notifyQ = notifyIfPending ? '&notify=1' : '';
+      const notifyQ = notifyIfPending ? ('&notify=1' + (forceResend ? '&resend=1' : '')) : '';
       const res = await fetch(`/api/auth/device-status?deviceId=${devId}${notifyQ}`, { cache: 'no-store' });
       const data = res.ok ? await res.json() : null;
 

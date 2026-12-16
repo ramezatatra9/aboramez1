@@ -4,7 +4,31 @@ const telegramService = require('./telegramService');
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 ساعة
 const TELEGRAM_ACTION_TTL_MS = 30 * 60 * 1000; // 30 دقيقة
-const TELEGRAM_NOTIFY_COOLDOWN_MS = 5 * 60 * 1000; // 5 دقائق لمنع تكرار الإشعار لنفس الجهاز قيد الانتظار
+const TELEGRAM_NOTIFY_COOLDOWN_MS = 2 * 60 * 1000; // دقيقتان لمنع تكرار الإشعار التلقائي لنفس الجهاز قيد الانتظار
+const TELEGRAM_RESEND_COOLDOWN_MS = 20 * 1000; // 20 ثانية عند طلب إعادة الإرسال يدوياً
+
+function escTelegramHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function resolveAuthTelegramSettings(initialSettings) {
+  let s = initialSettings && typeof initialSettings === 'object' ? initialSettings : {};
+  let botToken = String(s.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  let chatId = String(s.telegramChatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+  if ((!botToken || !chatId) && typeof dataStore.getSettingsAsync === 'function') {
+    const fresh = await dataStore.getSettingsAsync(true).catch(() => null);
+    if (fresh && typeof fresh === 'object') {
+      s = fresh;
+      botToken = String(fresh.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      chatId = String(fresh.telegramChatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+    }
+  }
+  return { settings: s, botToken, chatId };
+}
 
 function normalizePinDigits(input) {
   return String(input || '')
@@ -167,6 +191,7 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false) {
     telegramBotToken,
     settingsPassword,
     securityUsers,
+    shareLinkSecret,
     ...publicSafe
   } = s;
 
@@ -181,6 +206,63 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false) {
   };
 }
 
+let _ephemeralShareSecret = null;
+function getShareSigningKey() {
+  if (process.env.SHARE_LINK_SECRET && process.env.SHARE_LINK_SECRET.trim()) {
+    return process.env.SHARE_LINK_SECRET.trim();
+  }
+  const settings = (typeof dataStore.getSettings === 'function' ? dataStore.getSettings() : {}) || {};
+  const seedMaterial = [
+    settings.shareLinkSecret || '',
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || '',
+    settings.telegramBotToken || '',
+    settings.settingsPassword || ''
+  ].filter(Boolean).join('|');
+  if (seedMaterial) {
+    return crypto.createHash('sha256').update('aboramez-share-v1:' + seedMaterial).digest('hex');
+  }
+  if (!_ephemeralShareSecret) {
+    _ephemeralShareSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return _ephemeralShareSecret;
+}
+
+function signShareToken(type, id) {
+  const cleanType = String(type || '').trim().toLowerCase();
+  const cleanId = String(id || '').trim().toLowerCase();
+  if (!cleanType || !cleanId) return '';
+  return crypto.createHmac('sha256', getShareSigningKey())
+    .update(`${cleanType}:${cleanId}`)
+    .digest('hex')
+    .slice(0, 24);
+}
+
+function verifyShareToken(type, candidateIds, token) {
+  const cleanToken = String(token || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{16,64}$/.test(cleanToken)) return false;
+  const list = Array.isArray(candidateIds) ? candidateIds : [candidateIds];
+  for (let i = 0; i < list.length; i++) {
+    const cand = String(list[i] || '').trim().toLowerCase();
+    if (!cand) continue;
+    const expected = signShareToken(type, cand);
+    if (expected && expected.length === cleanToken.length) {
+      try {
+        if (crypto.timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(cleanToken, 'utf8'))) {
+          return true;
+        }
+      } catch (_) {}
+    }
+  }
+  return false;
+}
+
+function renderProtectedShareLinkHtml(docLabel = 'المستند', settings = {}) {
+  const company = String((settings && settings.companyName) || 'شركة أبو رامز للأجهزة الكهربائية')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const cleanDoc = String(docLabel || 'المستند').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رابط محمي | ${company}</title><link rel="stylesheet" href="/css/fonts.css?v=12.4.0"></head><body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif;text-align:center;padding:3rem 1.25rem;background:#f8fafc;color:#0f172a;"><div style="max-width:460px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:2rem;box-shadow:0 8px 24px rgba(15,23,42,0.06);"><div style="font-size:2.4rem;margin-bottom:0.75rem;">🔒</div><h2 style="font-size:1.15rem;margin:0 0 0.65rem;">هذا ${cleanDoc} محمي برمز تحقق</h2><p style="font-size:0.9rem;color:#475569;line-height:1.7;margin:0 0 1.25rem;">لحماية خصوصية الزبائن والحسابات، لا يمكن فتح ${cleanDoc} مباشرة دون الرابط الرسمي الكامل المرسل من المعرض أو تسجيل دخول الموظفين.</p><a href="/" style="display:inline-block;padding:0.65rem 1.4rem;background:#2563eb;color:#fff;border-radius:10px;text-decoration:none;font-weight:700;font-size:0.88rem;">العودة إلى المتجر</a></div></body></html>`;
+}
+
 function buildBaseUrl(req) {
   if (!req) return '';
   const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
@@ -189,13 +271,17 @@ function buildBaseUrl(req) {
   return `${proto}://${host}`;
 }
 
-async function sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel }) {
+async function sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel, resend = false }) {
   try {
-    if (!settings || !settings.telegramBotToken || !settings.telegramChatId) return;
+    const { botToken, chatId } = await resolveAuthTelegramSettings(settings);
+    if (!botToken || !chatId) {
+      return { sent: false, error: 'إعدادات تيليجرام غير مضبوطة' };
+    }
     const nowMs = Date.now();
     const lastNotifiedMs = device.lastNotifiedAt ? new Date(device.lastNotifiedAt).getTime() : 0;
-    if (lastNotifiedMs && (nowMs - lastNotifiedMs) < TELEGRAM_NOTIFY_COOLDOWN_MS) {
-      return;
+    const cooldownMs = resend ? TELEGRAM_RESEND_COOLDOWN_MS : TELEGRAM_NOTIFY_COOLDOWN_MS;
+    if (lastNotifiedMs && (nowMs - lastNotifiedMs) < cooldownMs) {
+      return { sent: false, skipped: true, reason: 'cooldown' };
     }
 
     const baseUrl = buildBaseUrl(req);
@@ -210,26 +296,33 @@ async function sendPendingDeviceTelegramAlert({ req, device, settings, attemptUs
     const msg =
       `🚨 <b>محاولة دخول من جهاز جديد غير معتمد!</b>\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
-      `🔑 <b>رمز الجهاز:</b> <code>${device.shortCode}</code>\n` +
-      `💻 <b>المتصفح والنظام:</b> ${device.browser} — ${device.os}\n` +
-      `🌐 <b>عنوان IP:</b> <code>${device.ip}</code>\n` +
-      `🕒 <b>الوقت:</b> ${timeStr}\n` +
-      (attemptUserLabel ? `👤 <b>محاولة الدخول باسم:</b> ${attemptUserLabel}\n` : '') +
+      `🔑 <b>رمز الجهاز:</b> <code>${escTelegramHtml(device.shortCode)}</code>\n` +
+      `💻 <b>المتصفح والنظام:</b> ${escTelegramHtml(device.browser)} — ${escTelegramHtml(device.os)}\n` +
+      `🌐 <b>عنوان IP:</b> <code>${escTelegramHtml(device.ip)}</code>\n` +
+      `🕒 <b>الوقت:</b> ${escTelegramHtml(timeStr)}\n` +
+      (attemptUserLabel ? `👤 <b>محاولة الدخول باسم:</b> ${escTelegramHtml(attemptUserLabel)}\n` : '') +
       `━━━━━━━━━━━━━━━━━━\n` +
       `🔒 تم إيقاف دخول الجهاز وإظهار شاشة الانتظار.\n` +
       (approveUrl
-        ? `\n✅ <a href="${approveUrl}">اضغط هنا لاعتماد الجهاز فوراً</a>\n⛔ <a href="${blockUrl}">اضغط هنا لحظر الجهاز نهائياً</a>\n`
+        ? `\n✅ <a href="${escTelegramHtml(approveUrl)}">اضغط هنا لاعتماد الجهاز فوراً</a>\n⛔ <a href="${escTelegramHtml(blockUrl)}">اضغط هنا لحظر الجهاز نهائياً</a>\n`
         : '') +
       `\n<i>أو افتح الإعدادات ← الأجهزة المعتمدة لاعتماد أو حظر الجهاز.</i>`;
 
-    device.lastNotifiedAt = new Date().toISOString();
-    await telegramService.sendHtmlWithFallback(settings.telegramBotToken, settings.telegramChatId, msg);
+    const tgRes = await telegramService.sendHtmlWithFallback(botToken, chatId, msg);
+    if (tgRes && tgRes.ok) {
+      device.lastNotifiedAt = new Date().toISOString();
+      return { sent: true };
+    }
+    const errMsg = (tgRes && tgRes.error) || 'فشل إرسال الرسالة إلى تيليجرام';
+    console.warn('⚠️ فشل إرسال تنبيه الجهاز الجديد لتيليجرام:', errMsg);
+    return { sent: false, error: errMsg };
   } catch (err) {
     console.warn('⚠️ تعذر إرسال تنبيه الجهاز الجديد لتيليجرام:', err.message);
+    return { sent: false, error: err.message };
   }
 }
 
-async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sendAlert = true }) {
+async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sendAlert = true, resend = false }) {
   const settings = await dataStore.getSettingsAsync();
   const deviceLockEnabled = settings.deviceLockEnabled !== false;
   const devices = await dataStore.getTrustedDevicesAsync(true);
@@ -274,9 +367,13 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
     const initialNext = [device, ...devices.filter(d => d.deviceId !== effectiveDeviceId)];
     await dataStore.saveTrustedDevices(initialNext);
 
+    let telegramAlertSent = false;
+    let telegramAlertError = null;
     if (sendAlert) {
       const prevNotify = device.lastNotifiedAt;
-      await sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel });
+      const alertRes = await sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel, resend });
+      telegramAlertSent = Boolean(alertRes && alertRes.sent);
+      telegramAlertError = (alertRes && alertRes.error) || null;
       if (device.lastNotifiedAt !== prevNotify) {
         const latestDevices = await dataStore.getTrustedDevicesAsync(true);
         const mergedDevices = latestDevices.map(d => (d.deviceId === effectiveDeviceId ? {
@@ -299,10 +396,10 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
       category: 'security',
       targetId: device.deviceId,
       targetLabel: device.shortCode,
-      details: { browser: device.browser, os: device.os, ip }
+      details: { browser: device.browser, os: device.os, ip, telegramAlertSent, telegramAlertError }
     });
     const finalDevices = await dataStore.getTrustedDevicesAsync();
-    return { deviceLockEnabled, hasAnyApproved, device, devices: finalDevices, effectiveDeviceId };
+    return { deviceLockEnabled, hasAnyApproved, device, devices: finalDevices, effectiveDeviceId, telegramAlertSent, telegramAlertError };
   }
 
   // تحديث آخر ظهور وعنوان IP دون استبدال حالة الاعتماد/الحظر إذا تغيرت بالتوازي
@@ -319,9 +416,11 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
     metaUpdates.lastAttemptUser = attemptUserLabel;
     dirty = true;
   }
+  let telegramAlertSent = false;
+  let telegramAlertError = null;
   if (device.status === 'pending' && sendAlert) {
     const expired = !device.telegramTokenExpiresAt || new Date(device.telegramTokenExpiresAt).getTime() < Date.now();
-    if (expired) {
+    if (expired || !device.telegramToken) {
       device.telegramToken = crypto.randomBytes(24).toString('hex');
       device.telegramTokenExpiresAt = new Date(Date.now() + TELEGRAM_ACTION_TTL_MS).toISOString();
       metaUpdates.telegramToken = device.telegramToken;
@@ -329,7 +428,9 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
       dirty = true;
     }
     const prevNotify = device.lastNotifiedAt;
-    await sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel });
+    const alertRes = await sendPendingDeviceTelegramAlert({ req, device, settings, attemptUserLabel, resend });
+    telegramAlertSent = Boolean(alertRes && alertRes.sent);
+    telegramAlertError = (alertRes && alertRes.error) || null;
     if (device.lastNotifiedAt !== prevNotify) {
       metaUpdates.lastNotifiedAt = device.lastNotifiedAt;
       dirty = true;
@@ -358,7 +459,7 @@ async function ensureOrCheckDevice({ req, deviceId, attemptUserLabel = null, sen
     }
   }
 
-  return { deviceLockEnabled, hasAnyApproved, device, devices, effectiveDeviceId };
+  return { deviceLockEnabled, hasAnyApproved, device, devices, effectiveDeviceId, telegramAlertSent, telegramAlertError };
 }
 
 async function resolveRequestAuth(req) {
@@ -653,12 +754,14 @@ async function requireTrustedSession({ adminOnly = false } = {}, req, res, next)
     }
 
     // عند وجود جهاز معتمد واحد على الأقل، أو على مسارات الإدارة الحساسة دائماً: يجب تسجيل الدخول
+    const pinLockEnabled = settings.pinLockEnabled !== false;
     const forceAlways = req.path.startsWith('/api/admin/devices') ||
       req.path.startsWith('/api/admin/audit-logs') ||
       req.path.startsWith('/api/admin/users') ||
-      req.path.startsWith('/api/admin/sync-monitor');
+      req.path.startsWith('/api/admin/sync-monitor') ||
+      req.path === '/api/auth/share-link';
 
-    if (forceAlways || (deviceLockEnabled && hasAnyApproved)) {
+    if (forceAlways || (hasAnyApproved && (deviceLockEnabled || pinLockEnabled))) {
       return res.status(401).json({
         success: false,
         code: 'AUTH_REQUIRED',
@@ -712,5 +815,8 @@ module.exports = {
   revokeDeviceSessions,
   requireTrustedSession,
   getAuditActor,
+  signShareToken,
+  verifyShareToken,
+  renderProtectedShareLinkHtml,
   SESSION_TTL_MS
 };

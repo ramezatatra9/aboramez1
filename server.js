@@ -214,7 +214,12 @@ app.get('/api/auth/device-status', async (req, res) => {
       : dataStore.getSettings();
     const safeSettings = authSecurity.sanitizeSettingsForCaller(settings, false);
     const devCheck = rawCandidateId
-      ? await authSecurity.ensureOrCheckDevice({ req, deviceId: rawCandidateId, sendAlert: req.query.notify === '1' })
+      ? await authSecurity.ensureOrCheckDevice({
+          req,
+          deviceId: rawCandidateId,
+          sendAlert: req.query.notify === '1',
+          resend: req.query.resend === '1'
+        })
       : { deviceLockEnabled: safeSettings.deviceLockEnabled, hasAnyApproved: ((await dataStore.getTrustedDevicesAsync(true)) || []).some(d => d.status === 'approved'), device: null, effectiveDeviceId: null };
     const effectiveDeviceId = devCheck.effectiveDeviceId || rawCandidateId;
     const auth = await authSecurity.resolveRequestAuth(req);
@@ -267,6 +272,8 @@ app.get('/api/auth/device-status', async (req, res) => {
       } : null),
       sessionValid: Boolean(auth.valid),
       revoked: Boolean(auth.revoked),
+      telegramAlertSent: Boolean(devCheck.telegramAlertSent),
+      telegramAlertError: devCheck.telegramAlertError || null,
       currentUser: auth.valid ? {
         id: auth.session.userId,
         name: auth.session.userName,
