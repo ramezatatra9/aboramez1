@@ -1,0 +1,27 @@
+{
+  "appId": "pro.ramez.aboramez.admin",
+  "appName": "أبو رامز",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#0f172a",
+  "server": {
+    "url": "https://admin-aboramez.ramez.pro",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "admin-aboramez.ramez.pro"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0f172a"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false,
+    "backgroundColor": "#0f172a",
+    "preferredContentMode": "mobile"
+  }
+}

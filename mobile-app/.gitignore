@@ -1,0 +1,13 @@
+node_modules/
+*.apk
+*.ipa
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+ios/App/Pods/
+ios/App/build/
+ios/App/ipa_out/
+ios/App/App.xcworkspace/xcuserdata/
+ios/App/App.xcodeproj/xcuserdata/
+.DS_Store

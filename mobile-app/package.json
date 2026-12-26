@@ -1,0 +1,21 @@
+{
+  "name": "aboramez-admin-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "تطبيق لوحة إدارة شركة أبو رامز (Android APK & iOS IPA) مبني بـ Capacitor",
+  "scripts": {
+    "cap:sync": "cap sync",
+    "cap:sync:android": "cap sync android",
+    "cap:sync:ios": "cap sync ios",
+    "build:android:debug": "cd android && ./gradlew assembleDebug",
+    "build:android:release": "cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}

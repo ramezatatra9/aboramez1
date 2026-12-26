@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">أبو رامز</string>
+    <string name="title_activity_main">أبو رامز</string>
+    <string name="package_name">pro.ramez.aboramez.admin</string>
+    <string name="custom_url_scheme">pro.ramez.aboramez.admin</string>
+</resources>
