@@ -3604,13 +3604,113 @@ a {
 }
 
 /* ==========================================================================
-   Product Comparison — Tool Button, Floating Bar & Side-by-Side Modal
+   Product Comparison — Labeled Buttons, Toolbar Trigger, Floating Bar & Modal
    ========================================================================== */
 .cmp-btn.cmp-active {
   background: var(--royal) !important;
   border-color: var(--royal) !important;
   color: #ffffff !important;
   box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
+}
+
+.btn-card-compare {
+  width: 100%;
+  height: 36px;
+  padding-inline: 12px;
+  border-radius: var(--r-sm);
+  background: #f0f5ff;
+  border: 1.5px solid #bfd3f8;
+  color: var(--royal-900);
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease), color 0.18s var(--ease), transform 0.14s var(--ease);
+}
+
+.btn-card-compare:hover {
+  background: #e0ecff;
+  border-color: var(--royal);
+  color: var(--royal);
+}
+
+.btn-card-compare:active {
+  transform: scale(0.97);
+}
+
+.btn-pd-compare {
+  width: 100%;
+  height: 44px;
+  padding-inline: 14px;
+  border-radius: var(--r-md);
+  background: #f0f5ff;
+  border: 1.5px solid #bfd3f8;
+  color: var(--royal-900);
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+.btn-pd-compare:hover {
+  background: #e0ecff;
+  border-color: var(--royal);
+  color: var(--royal);
+}
+
+.toolbar-compare-btn {
+  height: 42px;
+  padding-inline: 14px;
+  border-radius: var(--r-pill);
+  background: #f0f5ff;
+  border: 1.5px solid #bfd3f8;
+  color: var(--royal-900);
+  font-size: 0.84rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+.toolbar-compare-btn:hover {
+  background: #e0ecff;
+  border-color: var(--royal);
+  color: var(--royal);
+}
+
+.toolbar-compare-btn.has-items {
+  background: var(--royal-900);
+  border-color: var(--royal-900);
+  color: #ffffff;
+}
+
+.toolbar-compare-badge {
+  min-width: 22px;
+  height: 22px;
+  padding-inline: 6px;
+  border-radius: 99px;
+  background: var(--gold);
+  color: #ffffff;
+  font-family: var(--font-latin);
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+
+.toolbar-compare-badge.empty {
+  background: rgba(10, 25, 49, 0.12);
+  color: var(--royal-900);
 }
 
 .compare-bar {

@@ -926,9 +926,6 @@
             <button type="button" class="tool-btn wish-btn ${wishActive ? 'wish-active' : ''}" data-id="${escapeAttr(p.id)}" onclick="toggleWishlist(this.dataset.id)" aria-label="${wishActive ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}" aria-pressed="${wishActive}">
               ${svgIcon('i-heart', 'icon icon-sm')}
             </button>
-            <button type="button" class="tool-btn cmp-btn ${cmpActive ? 'cmp-active' : ''}" data-id="${escapeAttr(p.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="${cmpActive ? 'إزالة من المقارنة' : 'إضافة للمقارنة'}" title="${cmpActive ? 'إزالة من المقارنة' : 'مقارنة مع جهاز آخر'}" aria-pressed="${cmpActive}">
-              ${svgIcon('i-compare', 'icon icon-sm')}
-            </button>
             <button type="button" class="tool-btn qv-btn" data-id="${escapeAttr(p.id)}" onclick="openQuickView(this.dataset.id)" aria-label="معاينة سريعة">
               ${svgIcon('i-eye', 'icon icon-sm')}
             </button>
@@ -962,6 +959,10 @@
                 ${svgIcon('i-wa', 'icon icon-md')}
               </a>
             </div>
+            <button type="button" class="btn-card-compare cmp-btn ${cmpActive ? 'cmp-active' : ''}" data-id="${escapeAttr(p.id)}" data-label-mode="card" onclick="toggleCompare(this.dataset.id)" aria-pressed="${cmpActive}">
+              ${svgIcon(cmpActive ? 'i-check' : 'i-compare', 'icon icon-sm')}
+              <span class="cmp-btn-label">${cmpActive ? 'مُضاف للمقارنة' : 'مقارنة'}</span>
+            </button>
           </div>
         </div>
       </article>
@@ -1132,6 +1133,35 @@
     return compareList.some(itemId => String(itemId) === String(id));
   }
 
+  function syncCompareButtonUI(strId, active) {
+    document.querySelectorAll(`.cmp-btn[data-id="${CSS.escape(strId)}"]`).forEach(btn => {
+      btn.classList.toggle('cmp-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      const mode = btn.dataset.labelMode || 'card';
+      const labelEl = btn.querySelector('.cmp-btn-label');
+      const useEl = btn.querySelector('use');
+      if (useEl) useEl.setAttribute('href', active ? '#i-check' : '#i-compare');
+      if (labelEl) {
+        if (mode === 'detail') {
+          labelEl.textContent = active ? 'مُضاف للمقارنة (اضغط للإزالة)' : 'مقارنة هذا الجهاز مع جهاز آخر';
+        } else {
+          labelEl.textContent = active ? 'مُضاف للمقارنة' : 'مقارنة';
+        }
+      }
+    });
+  }
+
+  function handleToolbarCompareClick() {
+    const products = getCompareProducts();
+    if (products.length >= 2) {
+      openCompareModal();
+    } else if (products.length === 1) {
+      showToast('اختر جهازاً ثانياً بالضغط على زر «مقارنة» لبدء المقارنة');
+    } else {
+      showToast('اضغط على زر «مقارنة» أسفل أي جهازين للبدء');
+    }
+  }
+
   function toggleCompare(id) {
     const strId = String(id);
     const idx = compareList.findIndex(x => String(x) === strId);
@@ -1156,11 +1186,7 @@
 
     saveStorage(COMPARE_KEY, compareList);
 
-    document.querySelectorAll(`.cmp-btn[data-id="${CSS.escape(strId)}"]`).forEach(btn => {
-      btn.classList.toggle('cmp-active', added);
-      btn.setAttribute('aria-pressed', String(added));
-      btn.setAttribute('aria-label', added ? 'إزالة من المقارنة' : 'إضافة للمقارنة');
-    });
+    syncCompareButtonUI(strId, added);
 
     renderCompareBar();
     if (document.getElementById('compareModal')?.classList.contains('active')) {
@@ -1176,13 +1202,7 @@
     const prev = [...compareList];
     compareList = [];
     saveStorage(COMPARE_KEY, compareList);
-    prev.forEach(strId => {
-      document.querySelectorAll(`.cmp-btn[data-id="${CSS.escape(String(strId))}"]`).forEach(btn => {
-        btn.classList.remove('cmp-active');
-        btn.setAttribute('aria-pressed', 'false');
-        btn.setAttribute('aria-label', 'إضافة للمقارنة');
-      });
-    });
+    prev.forEach(strId => syncCompareButtonUI(String(strId), false));
     renderCompareBar();
     closeCompareModal();
   }
@@ -1199,9 +1219,17 @@
     const hint = document.getElementById('compareBarHint');
     const countNum = document.getElementById('compareCountNum');
     const goBtn = document.getElementById('btnOpenCompareModal');
-    if (!bar || !itemsWrap) return;
-
     const products = getCompareProducts();
+    const tbBtn = document.getElementById('toolbarCompareBtn');
+    const tbCount = document.getElementById('toolbarCompareCount');
+    if (tbCount) {
+      tbCount.textContent = String(products.length);
+      tbCount.classList.toggle('empty', products.length === 0);
+    }
+    if (tbBtn) {
+      tbBtn.classList.toggle('has-items', products.length > 0);
+    }
+    if (!bar || !itemsWrap) return;
     if (!products.length) {
       bar.style.display = 'none';
       document.body.classList.remove('has-compare-bar');
@@ -1763,13 +1791,15 @@
               ${svgIcon('i-cart', 'icon icon-md')}
               <span>إضافة إلى السلة والطلب</span>
             </button>
-            <button type="button" class="icon-action-btn cmp-btn ${cmpActive ? 'cmp-active' : ''}" style="width:48px;height:48px" data-id="${escapeAttr(prod.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="مقارنة مع جهاز آخر" title="مقارنة مع جهاز آخر" aria-pressed="${cmpActive}">
-              ${svgIcon('i-compare', 'icon icon-md')}
-            </button>
             <button type="button" class="icon-action-btn wish-btn ${wishActive ? 'wish-active' : ''}" style="width:48px;height:48px" data-id="${escapeAttr(prod.id)}" onclick="toggleWishlist(this.dataset.id)" aria-label="المفضلة">
               ${svgIcon('i-heart', 'icon icon-md')}
             </button>
           </div>
+
+          <button type="button" class="btn-pd-compare cmp-btn ${cmpActive ? 'cmp-active' : ''}" data-id="${escapeAttr(prod.id)}" data-label-mode="detail" onclick="toggleCompare(this.dataset.id)" aria-pressed="${cmpActive}">
+            ${svgIcon(cmpActive ? 'i-check' : 'i-compare', 'icon icon-md')}
+            <span class="cmp-btn-label">${cmpActive ? 'مُضاف للمقارنة (اضغط للإزالة)' : 'مقارنة هذا الجهاز مع جهاز آخر'}</span>
+          </button>
 
           <a href="${escapeAttr(waUrl)}" target="_blank" rel="noopener" class="btn-wa-full">
             ${svgIcon('i-wa', 'icon icon-md')}
@@ -2026,6 +2056,7 @@
     openWishlistDrawer,
     closeWishlistDrawer,
     toggleCompare,
+    handleToolbarCompareClick,
     clearCompare,
     openCompareModal,
     closeCompareModal,

@@ -23,7 +23,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.0.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.1.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -507,6 +507,12 @@
           </div>
 
           <div class="toolbar-controls">
+            <button type="button" class="toolbar-compare-btn" id="toolbarCompareBtn" onclick="handleToolbarCompareClick()" aria-label="مقارنة الأجهزة">
+              <svg class="icon icon-sm"><use href="#i-compare"/></svg>
+              <span>مقارنة الأجهزة</span>
+              <span class="toolbar-compare-badge empty" id="toolbarCompareCount">0</span>
+            </button>
+
             <label for="sortSelect" class="sr-only">ترتيب المنتجات</label>
             <select class="sort-select" id="sortSelect" onchange="applyFiltersAndSort()">
               <option value="default">الترتيب: المميز الافتراضي</option>
@@ -782,6 +788,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.0.0" defer></script>
+  <script src="/js/store.js?v=2.1.0" defer></script>
 </body>
 </html>
