@@ -12506,7 +12506,11 @@ function openAddOfferModal() {
   document.getElementById('editOfferImage').value = '';
   document.getElementById('editOfferVisible').checked = true;
   populateOfferCategorySelect('');
-  document.getElementById('adminOfferEditorModal').style.display = 'flex';
+  const m = document.getElementById('adminOfferEditorModal');
+  if (m) {
+    m.style.display = 'flex';
+    m.classList.add('active');
+  }
 }
 
 function openEditOfferModal(offerId) {
@@ -12520,12 +12524,19 @@ function openEditOfferModal(offerId) {
   document.getElementById('editOfferImage').value = o.image || '';
   document.getElementById('editOfferVisible').checked = o.isVisible !== false;
   populateOfferCategorySelect(o.linkCategory || '');
-  document.getElementById('adminOfferEditorModal').style.display = 'flex';
+  const m = document.getElementById('adminOfferEditorModal');
+  if (m) {
+    m.style.display = 'flex';
+    m.classList.add('active');
+  }
 }
 
 function closeOfferEditorModal() {
   const m = document.getElementById('adminOfferEditorModal');
-  if (m) m.style.display = 'none';
+  if (m) {
+    m.classList.remove('active');
+    m.style.display = 'none';
+  }
 }
 
 async function saveAdminOfferFromModal() {
