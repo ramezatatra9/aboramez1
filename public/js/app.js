@@ -2899,7 +2899,7 @@ function _doRenderCatalog() {
               <span class="price-label">🏷️ سعر البيع:</span>
               <span class="price-val sell-val">${sell.toLocaleString('en-US')} ${currency}</span>
             </div>
-            <div class="price-row col-profit">
+            <div class="price-row col-profit" id="profitRow_${prod.id}" style="display: ${_allCatalogCapitalVisible ? 'flex' : 'none'};">
               <span class="price-label">🟢 الربح:</span>
               <span class="price-val profit-val">+${profit.toLocaleString('en-US')} ${currency} (${profitMargin}%)</span>
             </div>
@@ -2962,6 +2962,7 @@ function toggleAllCatalogCapital() {
   _allCatalogCapitalVisible = !_allCatalogCapitalVisible;
   const costVals = document.querySelectorAll('.cost-val[id^="costVal_"], .cost-val[id^="invCostVal_"]');
   const costHints = document.querySelectorAll('.cost-hidden-hint[id^="costHint_"], .cost-hidden-hint[id^="invCostHint_"]');
+  const profitRows = document.querySelectorAll('[id^="profitRow_"]');
 
   costVals.forEach(el => {
     el.style.display = _allCatalogCapitalVisible ? 'inline-flex' : 'none';
@@ -2969,23 +2970,28 @@ function toggleAllCatalogCapital() {
   costHints.forEach(el => {
     el.style.display = _allCatalogCapitalVisible ? 'none' : 'inline-block';
   });
+  profitRows.forEach(el => {
+    el.style.display = _allCatalogCapitalVisible ? 'flex' : 'none';
+  });
 
   const btnTexts = document.querySelectorAll('#btnToggleAllCapitalText, .btnToggleAllCapitalText');
   const btnIcons = document.querySelectorAll('#btnToggleAllCapitalIcon, .btnToggleAllCapitalIcon');
   btnTexts.forEach(el => { el.textContent = _allCatalogCapitalVisible ? 'إخفاء سعر رأس المال' : 'إظهار سعر رأس المال'; });
   btnIcons.forEach(el => { el.textContent = _allCatalogCapitalVisible ? '👁️' : '🔒'; });
 
-  showToast(_allCatalogCapitalVisible ? '👁️ تم إظهار سعر رأس المال لجميع أصناف الكتالوج' : '🔒 تم إخفاء سعر رأس المال لجميع الأصناف', 'info');
+  showToast(_allCatalogCapitalVisible ? '👁️ تم إظهار سعر رأس المال والربح لجميع أصناف الكتالوج' : '🔒 تم إخفاء سعر رأس المال والربح لجميع الأصناف', 'info');
 }
 
 function toggleCostPrice(event, productId) {
   if (event) event.stopPropagation();
   const valEls  = document.querySelectorAll(`#costVal_${productId}, #invCostVal_${productId}`);
   const hintEls = document.querySelectorAll(`#costHint_${productId}, #invCostHint_${productId}`);
+  const profitEls = document.querySelectorAll(`#profitRow_${productId}`);
   if (!valEls || valEls.length === 0) return;
   const isVisible = valEls[0].style.display !== 'none';
   valEls.forEach(el => { el.style.display = isVisible ? 'none' : 'inline-flex'; });
   hintEls.forEach(el => { el.style.display = isVisible ? 'inline-block' : 'none'; });
+  profitEls.forEach(el => { el.style.display = isVisible ? 'none' : 'flex'; });
 }
 
 function loadMoreCatalogProducts() {
@@ -10604,9 +10610,11 @@ let _pdsCurrentProductId = null;
 function togglePdsCostPrice() {
   const costEl = document.getElementById('pdsCostPriceDisplay');
   const hintEl = document.getElementById('pdsCostHint');
+  const profitBox = document.getElementById('pdsProfitBox');
   if (!costEl) return;
   const isHidden = window.getComputedStyle(costEl).display === 'none' || costEl.style.display === 'none';
   costEl.style.display = isHidden ? 'block' : 'none';
+  if (profitBox) profitBox.style.display = isHidden ? '' : 'none';
   if (hintEl) hintEl.textContent = isHidden ? '(👁 اضغط للإخفاء)' : '(🔒 اضغط للعرض)';
 }
 
@@ -10715,6 +10723,9 @@ function openProductDetailSheet(productId) {
   }
   const pdsHint = document.getElementById('pdsCostHint');
   if (pdsHint) pdsHint.textContent = '(🔒 اضغط للعرض)';
+
+  const profitBox = document.getElementById('pdsProfitBox');
+  if (profitBox) profitBox.style.display = 'none';
 
   const profitEl = document.getElementById('pdsProfitDisplay');
   if (profitEl) {
