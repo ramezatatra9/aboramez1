@@ -12348,44 +12348,211 @@ function renderAdminBrands(brands) {
   const container = document.getElementById('adminBrandsGrid');
   if (!container) return;
 
-  container.innerHTML = brands.map(b => {
+  const list = Array.isArray(brands)
+    ? [...brands].sort((a, b) => (parseInt(a.sortOrder) || 999) - (parseInt(b.sortOrder) || 999))
+    : [];
+
+  if (!list.length) {
+    container.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2rem; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:12px; color:#64748b; font-weight:700;">لا توجد ماركات مخصصة حالياً. اضغط "🔄 مزامنة الماركات من المنتجات" لجلبها تلقائياً مع شعاراتها.</div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((b, idx) => {
     const isVisible = b.isVisible !== false;
-    const logoImg = b.logo ? `<img src="${escapeHtml(b.logo)}" alt="" style="width:36px; height:36px; object-fit:contain; border-radius:6px;">` : '🏷️';
+    const customLogo = String(b.logo || '').trim();
+    const defaultLogo = String(b.defaultLogo || '').trim();
+    const shownLogo = customLogo || defaultLogo;
+    const isAutoLogo = !customLogo && Boolean(defaultLogo);
+    const logoImg = shownLogo
+      ? `<img src="${escapeHtml(shownLogo)}" alt="${escapeHtml(b.name)}" style="height:38px; max-width:74px; width:auto; object-fit:contain; border-radius:6px; background:#f8fafc; padding:3px; border:1px solid #e2e8f0; flex-shrink:0;" onerror="this.style.display='none'">`
+      : `<div style="width:42px; height:38px; border-radius:6px; background:#f1f5f9; display:grid; place-items:center; font-size:1.1rem; flex-shrink:0;">🏷️</div>`;
+    const orderNum = parseInt(b.sortOrder) || (idx + 1);
 
     return `
-      <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.85rem; display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
-        <div style="display:flex; align-items:center; gap:0.65rem;">
-          ${logoImg}
-          <div>
-            <div style="font-weight:800; font-size:0.95rem; color:#0f172a;">${escapeHtml(b.name)}</div>
-            <div style="font-size:0.75rem; color:${isVisible ? '#15803d' : '#b91c1c'}; font-weight:700;">
-              ${isVisible ? 'معروضة ✓' : 'مخفية ✕'}
+      <div style="background:#ffffff; border:1.5px solid ${isVisible ? '#cbd5e1' : '#fca5a5'}; border-radius:12px; padding:0.85rem; display:flex; flex-direction:column; gap:0.65rem; opacity:${isVisible ? '1' : '0.78'};">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+          <div style="display:flex; align-items:center; gap:0.6rem; min-width:0; flex:1;">
+            ${logoImg}
+            <div style="min-width:0;">
+              <div style="font-weight:800; font-size:0.95rem; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(b.name)}</div>
+              <div style="display:flex; align-items:center; gap:0.4rem; margin-top:2px; flex-wrap:wrap;">
+                <span style="font-size:0.72rem; color:${isVisible ? '#15803d' : '#b91c1c'}; font-weight:700;">${isVisible ? 'معروضة ✓' : 'مخفية ✕'}</span>
+                ${isAutoLogo ? '<span style="font-size:0.68rem; background:#eff6ff; color:#1d4ed8; padding:1px 6px; border-radius:99px; font-weight:700;">شعار تلقائي</span>' : (customLogo ? '<span style="font-size:0.68rem; background:#dcfce7; color:#15803d; padding:1px 6px; border-radius:99px; font-weight:700;">شعار مخصص</span>' : '')}
+              </div>
             </div>
+          </div>
+          <div style="display:flex; flex-direction:column; align-items:center; gap:2px; flex-shrink:0;">
+            <span style="font-size:0.68rem; color:#64748b; font-weight:700;">الأولوية</span>
+            <input type="number" min="1" step="1" value="${orderNum}" onchange="editBrandOrderNum('${escapeJsStr(b.id)}', this.value)" title="اكتب رقم الترتيب (الأصغر يظهر أولاً)" style="width:48px; text-align:center; padding:2px 4px; border:1px solid #cbd5e1; border-radius:6px; font-weight:800; font-size:0.82rem;">
           </div>
         </div>
 
-        <div style="display:flex; gap:0.35rem;">
-          <button type="button" class="btn btn-sm btn-secondary" onclick="editBrandLogo('${escapeJsStr(b.id)}')" title="تغيير الشعار">🖼️</button>
-          <button type="button" class="btn btn-sm ${isVisible ? 'btn-warning' : 'btn-success'}" onclick="toggleBrandVisibility('${escapeJsStr(b.id)}', ${!isVisible})">
-            ${isVisible ? 'إخفاء' : 'إظهار'}
-          </button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminBrand('${escapeJsStr(b.id)}')" title="حذف الماركة">🗑️</button>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.35rem; border-top:1px solid #f1f5f9; padding-top:0.55rem; flex-wrap:wrap;">
+          <div style="display:flex; gap:0.25rem;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="moveBrandOrder('${escapeJsStr(b.id)}', -1)" ${idx === 0 ? 'disabled' : ''} title="تقديم الظهور للأعلى" style="padding:3px 8px;">⬆</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="moveBrandOrder('${escapeJsStr(b.id)}', 1)" ${idx === list.length - 1 ? 'disabled' : ''} title="تأخير الظهور للأسفل" style="padding:3px 8px;">⬇</button>
+          </div>
+          <div style="display:flex; gap:0.3rem;">
+            <button type="button" class="btn btn-sm btn-primary" onclick="openEditBrandModal('${escapeJsStr(b.id)}')" title="تعديل الشعار والأولوية">🖼️ تعديل</button>
+            <button type="button" class="btn btn-sm ${isVisible ? 'btn-warning' : 'btn-success'}" onclick="toggleBrandVisibility('${escapeJsStr(b.id)}', ${!isVisible})">
+              ${isVisible ? 'إخفاء' : 'إظهار'}
+            </button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminBrand('${escapeJsStr(b.id)}')" title="حذف الماركة">🗑️</button>
+          </div>
         </div>
       </div>
     `;
   }).join('');
 }
 
-async function editBrandLogo(brandId) {
+function updateBrandModalPreview() {
+  const url = (document.getElementById('editBrandLogo')?.value || '').trim();
+  const img = document.getElementById('editBrandPreviewImg');
+  const ph = document.getElementById('editBrandPreviewPlaceholder');
+  if (!img || !ph) return;
+  if (url) {
+    img.src = url;
+    img.style.display = 'block';
+    ph.style.display = 'none';
+  } else {
+    img.src = '';
+    img.style.display = 'none';
+    ph.style.display = 'inline';
+  }
+}
+
+function resetBrandModalLogoToDefault() {
+  const def = (document.getElementById('editBrandDefaultLogo')?.value || '').trim();
+  if (!def) return;
+  const input = document.getElementById('editBrandLogo');
+  if (input) input.value = def;
+  updateBrandModalPreview();
+}
+
+function openEditBrandModal(brandId) {
   const b = (_storeManagerConfig.brands || []).find(x => String(x.id) === String(brandId));
   if (!b) return;
+  document.getElementById('brandEditorModalTitle').textContent = '✏️ تعديل الماركة: ' + b.name;
+  document.getElementById('editBrandId').value = b.id;
+  document.getElementById('editBrandName').value = b.name || '';
+  document.getElementById('editBrandOrder').value = parseInt(b.sortOrder) || 1;
+  document.getElementById('editBrandDefaultLogo').value = b.defaultLogo || '';
+  document.getElementById('editBrandLogo').value = b.logo || b.defaultLogo || '';
+  document.getElementById('editBrandVisible').checked = b.isVisible !== false;
+  const resetBtn = document.getElementById('btnResetBrandDefaultLogo');
+  if (resetBtn) resetBtn.style.display = b.defaultLogo ? 'inline-flex' : 'none';
+  updateBrandModalPreview();
+  const m = document.getElementById('adminBrandEditorModal');
+  if (m) {
+    m.style.display = 'flex';
+    m.classList.add('active');
+  }
+}
 
-  const newLogo = prompt('أدخل رابط شعار الماركة (' + b.name + '):', b.logo || '');
-  if (newLogo === null) return;
-  b.logo = newLogo.trim();
+function closeBrandEditorModal() {
+  const m = document.getElementById('adminBrandEditorModal');
+  if (m) {
+    m.classList.remove('active');
+    m.style.display = 'none';
+  }
+}
+
+async function saveAdminBrandFromModal() {
+  const name = (document.getElementById('editBrandName')?.value || '').trim();
+  if (!name) {
+    showToast('يرجى إدخال اسم الماركة', 'error');
+    return;
+  }
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.brands)) _storeManagerConfig.brands = [];
+
+  const editId = (document.getElementById('editBrandId')?.value || '').trim();
+  const logo = (document.getElementById('editBrandLogo')?.value || '').trim();
+  const defaultLogo = (document.getElementById('editBrandDefaultLogo')?.value || '').trim();
+  const sortOrder = Math.max(1, parseInt(document.getElementById('editBrandOrder')?.value) || 1);
+  const isVisible = Boolean(document.getElementById('editBrandVisible')?.checked);
+
+  if (editId) {
+    const b = _storeManagerConfig.brands.find(x => String(x.id) === editId);
+    if (b) {
+      b.name = name;
+      b.logo = logo;
+      b.sortOrder = sortOrder;
+      b.isVisible = isVisible;
+      if (defaultLogo) b.defaultLogo = defaultLogo;
+    }
+  } else {
+    _storeManagerConfig.brands.push({
+      id: 'brand_' + Date.now(),
+      name,
+      logo,
+      isVisible,
+      sortOrder
+    });
+  }
+
+  _storeManagerConfig.brands.sort((a, b) => (parseInt(a.sortOrder) || 999) - (parseInt(b.sortOrder) || 999));
+  _storeManagerConfig.brands.forEach((x, i) => { x.sortOrder = i + 1; });
+
+  await saveStoreConfigToServer(_storeManagerConfig);
+  closeBrandEditorModal();
+  renderAdminBrands(_storeManagerConfig.brands);
+  showToast(editId ? 'تم حفظ تعديلات الماركة بنجاح!' : 'تمت إضافة الماركة بنجاح!', 'success');
+}
+
+async function moveBrandOrder(brandId, dir) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.brands)) return;
+  const list = [..._storeManagerConfig.brands].sort((a, b) => (parseInt(a.sortOrder) || 999) - (parseInt(b.sortOrder) || 999));
+  const idx = list.findIndex(x => String(x.id) === String(brandId));
+  const target = idx + dir;
+  if (idx === -1 || target < 0 || target >= list.length) return;
+  const tmp = list[idx];
+  list[idx] = list[target];
+  list[target] = tmp;
+  list.forEach((b, i) => { b.sortOrder = i + 1; });
+  _storeManagerConfig.brands = list;
   await saveStoreConfigToServer(_storeManagerConfig);
   renderAdminBrands(_storeManagerConfig.brands);
-  showToast('تم تحديث شعار الماركة بنجاح!', 'success');
+  showToast('تم تحديث ترتيب الماركات', 'success');
+}
+
+async function editBrandOrderNum(brandId, newVal) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.brands)) return;
+  const num = Math.max(1, parseInt(newVal) || 1);
+  const b = _storeManagerConfig.brands.find(x => String(x.id) === String(brandId));
+  if (!b) return;
+  b.sortOrder = num;
+  _storeManagerConfig.brands.sort((a, c) => (parseInt(a.sortOrder) || 999) - (parseInt(c.sortOrder) || 999));
+  _storeManagerConfig.brands.forEach((x, i) => { x.sortOrder = i + 1; });
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminBrands(_storeManagerConfig.brands);
+  showToast('تم تحديث أولوية الماركة بنجاح!', 'success');
+}
+
+async function autoFillBrandLogos() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.brands) || !_storeManagerConfig.brands.length) {
+    showToast('قم بمزامنة الماركات أولاً ثم اضغط تطبيق الشعارات الجاهزة', 'info');
+    return;
+  }
+  let filled = 0;
+  _storeManagerConfig.brands.forEach(b => {
+    if (!String(b.logo || '').trim() && b.defaultLogo) {
+      b.logo = b.defaultLogo;
+      filled++;
+    }
+  });
+  if (!filled) {
+    showToast('جميع الماركات المتوفرة لديها شعارات مفعّلة بالفعل ✓', 'info');
+    return;
+  }
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminBrands(_storeManagerConfig.brands);
+  showToast(`تم تطبيق الشعارات الجاهزة على ${filled} ماركة بنجاح!`, 'success');
+}
+
+function editBrandLogo(brandId) {
+  openEditBrandModal(brandId);
 }
 
 async function toggleBrandVisibility(brandId, isVisible) {
@@ -12397,24 +12564,22 @@ async function toggleBrandVisibility(brandId, isVisible) {
   showToast('تم تحديث حالة الماركة', 'info');
 }
 
-async function openAddBrandModal() {
-  const name = prompt('أدخل اسم الماركة الجديدة:');
-  if (!name || !name.trim()) return;
-  const logo = prompt('أدخل رابط شعار الماركة (اختياري):', '');
-
-  const newBrand = {
-    id: 'brand_' + Date.now(),
-    name: name.trim(),
-    logo: logo ? logo.trim() : '',
-    isVisible: true,
-    sortOrder: (_storeManagerConfig.brands || []).length + 1
-  };
-
-  if (!_storeManagerConfig.brands) _storeManagerConfig.brands = [];
-  _storeManagerConfig.brands.push(newBrand);
-  await saveStoreConfigToServer(_storeManagerConfig);
-  renderAdminBrands(_storeManagerConfig.brands);
-  showToast('تمت إضافة الماركة بنجاح!', 'success');
+function openAddBrandModal() {
+  document.getElementById('brandEditorModalTitle').textContent = '➕ إضافة ماركة جديدة';
+  document.getElementById('editBrandId').value = '';
+  document.getElementById('editBrandName').value = '';
+  document.getElementById('editBrandOrder').value = ((_storeManagerConfig && Array.isArray(_storeManagerConfig.brands)) ? _storeManagerConfig.brands.length : 0) + 1;
+  document.getElementById('editBrandDefaultLogo').value = '';
+  document.getElementById('editBrandLogo').value = '';
+  document.getElementById('editBrandVisible').checked = true;
+  const resetBtn = document.getElementById('btnResetBrandDefaultLogo');
+  if (resetBtn) resetBtn.style.display = 'none';
+  updateBrandModalPreview();
+  const m = document.getElementById('adminBrandEditorModal');
+  if (m) {
+    m.style.display = 'flex';
+    m.classList.add('active');
+  }
 }
 
 // ----------------------------------------------------------------
@@ -13087,6 +13252,9 @@ async function uploadStoreImage(inputEl, targetFieldId) {
     if (data.success && data.imageUrl) {
       const target = document.getElementById(targetFieldId);
       if (target) target.value = data.imageUrl;
+      if (targetFieldId === 'editBrandLogo' && typeof updateBrandModalPreview === 'function') {
+        updateBrandModalPreview();
+      }
       showToast('تم رفع الصورة بنجاح!', 'success');
     } else {
       showToast('فشل رفع الصورة: ' + (data.error || 'خطأ غير معروف'), 'error');
@@ -13288,6 +13456,14 @@ window.editCategoryImage = editCategoryImage;
 window.toggleCategoryVisibility = toggleCategoryVisibility;
 window.openAddCategoryModal = openAddCategoryModal;
 window.editBrandLogo = editBrandLogo;
+window.openEditBrandModal = openEditBrandModal;
+window.closeBrandEditorModal = closeBrandEditorModal;
+window.saveAdminBrandFromModal = saveAdminBrandFromModal;
+window.updateBrandModalPreview = updateBrandModalPreview;
+window.resetBrandModalLogoToDefault = resetBrandModalLogoToDefault;
+window.moveBrandOrder = moveBrandOrder;
+window.editBrandOrderNum = editBrandOrderNum;
+window.autoFillBrandLogos = autoFillBrandLogos;
 window.toggleBrandVisibility = toggleBrandVisibility;
 window.openAddBrandModal = openAddBrandModal;
 window.syncStoreTaxonomy = syncStoreTaxonomy;

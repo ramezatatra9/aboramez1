@@ -17,6 +17,7 @@ try { sharp = require('sharp'); } catch (_) {}
 const requireAuth = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: false }, req, res, next);
 const requireAdmin = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: true }, req, res, next);
 const { computeDashboardStats } = require('./dashboardStats');
+const { getDefaultBrandLogo } = require('./brandLogos');
 const {
   generateInvoiceFingerprint,
   generateReceiptFingerprint,
@@ -797,8 +798,12 @@ function resolveStoreBrands(rawBrands, productsForDiscovery) {
     .map((b, idx) => {
       const nk = normalizeTaxonomyKey(b.name);
       if (nk) knownKeys.add(nk);
+      const defaultLogo = getDefaultBrandLogo(b.name);
+      const customLogo = String(b.logo || '').trim();
       return {
         ...b,
+        logo: customLogo || defaultLogo,
+        defaultLogo,
         sortOrder: parseInt(b.sortOrder) || (idx + 1),
         productCount: (counts.get(nk) && counts.get(nk).count) || 0
       };
@@ -808,15 +813,19 @@ function resolveStoreBrands(rawBrands, productsForDiscovery) {
   const autoBrands = Array.from(counts.entries())
     .filter(([nk]) => !hiddenKeys.has(nk) && !knownKeys.has(nk))
     .sort((a, b) => b[1].count - a[1].count)
-    .map(([_, entry], idx) => ({
-      id: 'auto_brand_' + idx + '_' + encodeURIComponent(entry.name),
-      name: entry.name,
-      logo: '',
-      isVisible: true,
-      sortOrder: 100 + idx,
-      isAuto: true,
-      productCount: entry.count
-    }));
+    .map(([_, entry], idx) => {
+      const defaultLogo = getDefaultBrandLogo(entry.name);
+      return {
+        id: 'auto_brand_' + idx + '_' + encodeURIComponent(entry.name),
+        name: entry.name,
+        logo: defaultLogo,
+        defaultLogo,
+        isVisible: true,
+        sortOrder: 100 + idx,
+        isAuto: true,
+        productCount: entry.count
+      };
+    });
 
   return [...activeConfigured, ...autoBrands];
 }
@@ -1088,9 +1097,19 @@ app.get(['/api/admin/store-config', '/api/store-config'], async (req, res) => {
       ? await dataStore.getOrdersAsync()
       : dataStore.getOrders();
     const pendingOrdersCount = orders.filter(o => o.status === 'pending').length;
+    const enrichedBrands = (Array.isArray(config?.brands) ? config.brands : []).map((b, idx) => {
+      const defaultLogo = getDefaultBrandLogo(b.name);
+      return {
+        ...b,
+        defaultLogo,
+        logo: String(b.logo || '').trim(),
+        sortOrder: parseInt(b.sortOrder) || (idx + 1)
+      };
+    }).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
     res.json({
       success: true,
-      config: config,
+      config: { ...config, brands: enrichedBrands },
       stats: {
         totalOrders: orders.length,
         pendingOrders: pendingOrdersCount,
@@ -1171,7 +1190,7 @@ app.post('/api/admin/store/sync-taxonomy', async (req, res) => {
         nextBrands.push({
           id: 'brand_' + Date.now() + '_' + addedBrands,
           name: db.name,
-          logo: '',
+          logo: getDefaultBrandLogo(db.name) || '',
           isVisible: true,
           sortOrder: nextBrands.length + 1
         });
