@@ -92,8 +92,8 @@
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   <link rel="stylesheet" href="/css/style.css?v=12.4.0">
   <link rel="stylesheet" href="/css/admin-modern.css?v=12.7.0">
-  <link rel="stylesheet" href="/css/display-settings.css?v=12.7.0">
-  <link rel="stylesheet" href="/css/admin-themes.css?v=12.7.0">
+  <link rel="stylesheet" href="/css/display-settings.css?v=12.8.0">
+  <link rel="stylesheet" href="/css/admin-themes.css?v=12.8.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -349,7 +349,7 @@
 
           <div class="sidebar-group-label">اليومي والبيع</div>
 
-          <button type="button" class="nav-tab-btn" id="tabBtnHomeShortcut" onclick="if(window.goHomeToday)window.goHomeToday()" title="الرئيسية / ملخص اليوم">
+          <button type="button" class="nav-tab-btn" data-tab="home" id="tabBtnHomeShortcut" title="الرئيسية / اليوم">
             <span>🏠</span>
             <span>الرئيسية / اليوم</span>
           </button>
@@ -530,6 +530,411 @@
     </div>
 
     <!-- ======================================================= -->
+    <!-- TAB 0: الرئيسية / اليوم (لوحة تنفيذية هندسية شاملة) -->
+    <!-- ======================================================= -->
+    <section id="tab-home" class="tab-content">
+      <!-- 1. Hero Command Bar -->
+      <div class="hm-hero">
+        <div class="hm-hero-top">
+          <div class="hm-hero-title-group">
+            <div class="hm-hero-emblem" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6h6v6"/></svg>
+            </div>
+            <div>
+              <h2 class="hm-hero-title">مركز القيادة اليومي <span class="hm-live-dot" title="بيانات محدّثة"></span></h2>
+              <p class="hm-hero-sub" id="hmHeroSubtitle">نظرة تنفيذية متكاملة على آخر 24 ساعة، المبيعات، المقبوضات، الأرباح، الديون والمخزون</p>
+            </div>
+          </div>
+          <div class="hm-hero-actions">
+            <button type="button" class="btn btn-sm btn-primary" onclick="switchTab('create-invoice')">🧾 فاتورة جديدة</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="switchTab('receipts')">💰 سند قبض</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="openAddProductModal()">➕ صنف</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="downloadFinancialReportPdf()">📄 PDF</button>
+            <button type="button" class="btn btn-sm btn-telegram" onclick="generateAndSendFinancialPdfToTelegram()">✈️ تيليجرام</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="window.refreshHomeDashboard && window.refreshHomeDashboard()" title="تحديث البيانات">🔄</button>
+          </div>
+        </div>
+
+        <!-- Unified Period Filter Pills -->
+        <div class="hm-period-bar">
+          <div class="hm-period-pills" id="hmPeriodPills">
+            <button type="button" class="hm-period-pill" data-hm-period="24h" onclick="window.selectHomePeriod && window.selectHomePeriod('24h')">⚡ آخر 24 ساعة</button>
+            <button type="button" class="hm-period-pill" data-hm-period="week" onclick="window.selectHomePeriod && window.selectHomePeriod('week')">📅 هذا الأسبوع</button>
+            <button type="button" class="hm-period-pill" data-hm-period="month" onclick="window.selectHomePeriod && window.selectHomePeriod('month')">🗓️ هذا الشهر</button>
+            <button type="button" class="hm-period-pill" data-hm-period="year" onclick="window.selectHomePeriod && window.selectHomePeriod('year')">📆 هذه السنة</button>
+            <button type="button" class="hm-period-pill active" data-hm-period="all" onclick="window.selectHomePeriod && window.selectHomePeriod('all')">🌟 كل الأوقات</button>
+            <button type="button" class="hm-period-pill" data-hm-period="custom" onclick="window.toggleHomeCustomPeriod && window.toggleHomeCustomPeriod()">🎯 مخصص</button>
+          </div>
+          <div class="hm-period-badge" id="hmPeriodBadge">الفترة النشطة: <strong>كل الأوقات</strong></div>
+        </div>
+
+        <div class="hm-custom-dates" id="hmCustomDatesRow" style="display:none;">
+          <label>من: <input type="date" id="hmStartDate" class="form-control form-control-sm"></label>
+          <label>إلى: <input type="date" id="hmEndDate" class="form-control form-control-sm"></label>
+          <button type="button" class="btn btn-sm btn-primary" onclick="window.applyHomeCustomPeriod && window.applyHomeCustomPeriod()">تطبيق</button>
+        </div>
+      </div>
+
+      <!-- 2. Rolling Last 24 Hours Live Strip (Always Last 24h) -->
+      <div class="hm-section-head">
+        <div class="hm-section-title">
+          <span class="hm-geo-shape hm-geo-diamond"></span>
+          <h3>ملخص آخر 24 ساعة المباشر</h3>
+        </div>
+        <span class="hm-section-hint" id="hm24hRangeHint">نافذة متدحرجة (24 ساعة ماضية)</span>
+      </div>
+
+      <div class="hm-24h-grid">
+        <button type="button" class="hm-kpi-tile tone-blue" onclick="navigateFromDashboard('invoices', 'sales')">
+          <div class="hm-tile-top">
+            <span class="hm-tile-label">مبيعات آخر 24 ساعة</span>
+            <span class="hm-tile-icon">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            </span>
+          </div>
+          <div class="hm-tile-val" id="hm24SalesVal">—</div>
+          <div class="hm-tile-foot">
+            <span id="hm24SalesSub">0 فاتورة</span>
+            <span class="hm-mini-spark" id="hm24SalesSpark"></span>
+          </div>
+        </button>
+
+        <div class="hm-kpi-tile tone-green col-profit">
+          <div class="hm-tile-top">
+            <span class="hm-tile-label">ربح آخر 24 ساعة</span>
+            <span class="hm-tile-icon">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+            </span>
+          </div>
+          <div class="hm-tile-val" id="hm24ProfitVal">—</div>
+          <div class="hm-tile-foot">
+            <span id="hm24ProfitSub">هامش 0%</span>
+            <span class="hm-mini-badge is-green" id="hm24ProfitBadge">صافي</span>
+          </div>
+        </div>
+
+        <button type="button" class="hm-kpi-tile tone-purple" onclick="navigateFromDashboard('receipts', 'receipt')">
+          <div class="hm-tile-top">
+            <span class="hm-tile-label">مقبوضات آخر 24 ساعة</span>
+            <span class="hm-tile-icon">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><rect width="20" height="14" x="2" y="5" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>
+            </span>
+          </div>
+          <div class="hm-tile-val" id="hm24ReceiptsVal">—</div>
+          <div class="hm-tile-foot">
+            <span id="hm24ReceiptsSub">0 سند قبض</span>
+            <span class="hm-mini-spark" id="hm24ReceiptsSpark"></span>
+          </div>
+        </button>
+
+        <button type="button" class="hm-kpi-tile tone-amber" onclick="navigateFromDashboard('invoices', 'installments')">
+          <div class="hm-tile-top">
+            <span class="hm-tile-label">ديون جديدة (24 ساعة)</span>
+            <span class="hm-tile-icon">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+            </span>
+          </div>
+          <div class="hm-tile-val" id="hm24DebtVal">—</div>
+          <div class="hm-tile-foot">
+            <span id="hm24DebtSub">0 فاتورة ذمم</span>
+            <span class="hm-mini-badge is-amber" id="hm24DebtDownBadge">دفعة أولى: 0</span>
+          </div>
+        </button>
+
+        <button type="button" class="hm-kpi-tile tone-cyan" onclick="switchTab('store-manager')">
+          <div class="hm-tile-top">
+            <span class="hm-tile-label">طلبات المتجر المعلّقة</span>
+            <span class="hm-tile-icon">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg>
+            </span>
+          </div>
+          <div class="hm-tile-val" id="hm24OrdersVal">0 طلب</div>
+          <div class="hm-tile-foot">
+            <span>اضغط للمراجعة</span>
+          </div>
+        </button>
+
+        <button type="button" class="hm-kpi-tile tone-red" onclick="if(window.setCatalogStockFilter)window.setCatalogStockFilter('low_stock')">
+          <div class="hm-tile-top">
+            <span class="hm-tile-label">تنبيهات المخزون</span>
+            <span class="hm-tile-icon">
+              <svg viewBox="0 0 24 24" class="hm-svg-icon"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            </span>
+          </div>
+          <div class="hm-tile-val" id="hm24LowStockVal">—</div>
+          <div class="hm-tile-foot">
+            <span id="hm24OutStockSub">0 نفد</span>
+          </div>
+        </button>
+      </div>
+
+      <!-- 3. Geometric Visual Analytics Row 1: Trend Multi-Bar Chart + Payment Donut Ring -->
+      <div class="hm-grid-asymmetric">
+        <!-- Multi-Bar Geometric Trend Chart -->
+        <div class="hm-panel">
+          <div class="hm-panel-head">
+            <div>
+              <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-bar"></span> حركة المبيعات والمقبوضات والأرباح والديون</h3>
+              <p class="hm-panel-sub">مقارنة بصرية هندسية للأداء عبر الفترات الزمنية</p>
+            </div>
+            <div class="hm-chart-switch" id="hmTrendSwitch">
+              <button type="button" class="hm-switch-btn active" data-trend="7d" onclick="window.setHomeChartRange && window.setHomeChartRange('7d')">7 أيام</button>
+              <button type="button" class="hm-switch-btn" data-trend="6m" onclick="window.setHomeChartRange && window.setHomeChartRange('6m')">6 أشهر</button>
+              <button type="button" class="hm-switch-btn" data-trend="24h" onclick="window.setHomeChartRange && window.setHomeChartRange('24h')">24 ساعة</button>
+            </div>
+          </div>
+
+          <div class="hm-legend-row">
+            <span class="hm-legend-item"><i class="hm-dot c-sales"></i>المبيعات</span>
+            <span class="hm-legend-item"><i class="hm-dot c-receipts"></i>المقبوضات</span>
+            <span class="hm-legend-item col-profit"><i class="hm-dot c-profit"></i>الأرباح</span>
+            <span class="hm-legend-item"><i class="hm-dot c-debts"></i>ديون جديدة</span>
+          </div>
+
+          <div class="hm-chart-canvas" id="hmTrendChartBox">
+            <div class="hm-empty-chart">جاري رسم المؤشرات...</div>
+          </div>
+
+          <!-- Compact Period Summary Metrics Strip -->
+          <div class="hm-inline-stats">
+            <div class="hm-inline-stat">
+              <span>إجمالي المبيعات</span>
+              <strong id="hmPeriodSales">0 شيكل</strong>
+              <small id="hmPeriodSalesCount">0 فاتورة</small>
+            </div>
+            <div class="hm-inline-stat col-profit">
+              <span>صافي الربح</span>
+              <strong class="is-green" id="hmPeriodProfit">0 شيكل</strong>
+              <small id="hmPeriodMargin">هامش 0%</small>
+            </div>
+            <div class="hm-inline-stat">
+              <span>متوسط الفاتورة</span>
+              <strong id="hmAvgInvoice">0 شيكل</strong>
+              <small id="hmReturnsSub">مردودات: 0</small>
+            </div>
+            <div class="hm-inline-stat col-profit">
+              <span>تكلفة المبيعات</span>
+              <strong id="hmPeriodCost">0 شيكل</strong>
+              <small>رأس المال المباع</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- Geometric Payment Breakdown Donut Ring -->
+        <div class="hm-panel">
+          <div class="hm-panel-head">
+            <div>
+              <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-ring"></span> توزيع المبيعات وطرق الدفع</h3>
+              <p class="hm-panel-sub">حسب الفترة النشطة المختارة أعلاه</p>
+            </div>
+            <button type="button" class="btn btn-xs btn-secondary" onclick="navigateFromDashboard('invoices', 'sales')">الفواتير ←</button>
+          </div>
+
+          <div class="hm-donut-wrap" id="hmPaymentDonutBox">
+            <div class="hm-empty-chart">جاري التحميل...</div>
+          </div>
+
+          <div class="hm-breakdown-list">
+            <button type="button" class="hm-breakdown-row" onclick="navigateFromDashboard('invoices', 'sales_cash')">
+              <span class="hm-br-dot c-green"></span>
+              <div class="hm-br-meta">
+                <strong>المبيعات النقدية (كاش)</strong>
+                <small id="hmCashSub">0 فاتورة • 0%</small>
+              </div>
+              <div class="hm-br-vals">
+                <strong id="hmCashVal">0 شيكل</strong>
+                <small class="col-profit is-green" id="hmCashProfitSub">ربح: +0</small>
+              </div>
+            </button>
+
+            <button type="button" class="hm-breakdown-row" onclick="navigateFromDashboard('invoices', 'installments')">
+              <span class="hm-br-dot c-amber"></span>
+              <div class="hm-br-meta">
+                <strong>مبيعات الأقساط والذمم</strong>
+                <small id="hmInstSub">0 فاتورة • دفعة أولى: 0</small>
+              </div>
+              <div class="hm-br-vals">
+                <strong id="hmInstVal">0 شيكل</strong>
+                <small class="is-amber" id="hmInstRemSub">متبقي: 0</small>
+              </div>
+            </button>
+
+            <button type="button" class="hm-breakdown-row" onclick="navigateFromDashboard('invoices', 'check')">
+              <span class="hm-br-dot c-blue"></span>
+              <div class="hm-br-meta">
+                <strong>مبيعات الشيكات والمختلط</strong>
+                <small id="hmCheckSub">0 فاتورة • 0%</small>
+              </div>
+              <div class="hm-br-vals">
+                <strong id="hmCheckVal">0 شيكل</strong>
+                <small class="col-profit" id="hmInstProfitSub">ربح أقساط: +0</small>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Debts Timeline & Cashflow Arc Row -->
+      <div class="hm-grid-asymmetric">
+        <!-- Debts Created by Period + Outstanding Balances -->
+        <div class="hm-panel">
+          <div class="hm-panel-head">
+            <div>
+              <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-hex"></span> مؤشر الديون والذمم (أسبوع • شهر • سنة • مستحقة)</h3>
+              <p class="hm-panel-sub">مقارنة الديون الجديدة المسجّلة مقابل المقبوضات المحصّلة من الزبائن</p>
+            </div>
+            <button type="button" class="btn btn-xs btn-secondary" onclick="switchTab('customers')">كشف الذمم ←</button>
+          </div>
+
+          <div class="hm-debt-hero-cards">
+            <div class="hm-debt-stat is-receivable">
+              <span class="hm-ds-lbl">ديون مستحقة لنا (الزبائن)</span>
+              <strong class="hm-ds-val" id="hmTotalCustDebt">0 شيكل</strong>
+              <span class="hm-ds-sub" id="hmDebtorsCountSub">0 زبون مدين</span>
+            </div>
+            <div class="hm-debt-stat is-payable">
+              <span class="hm-ds-lbl">التزامات مستحقة للموردين</span>
+              <strong class="hm-ds-val" id="hmTotalSuppDebt">0 شيكل</strong>
+              <span class="hm-ds-sub" id="hmCreditorsCountSub">0 مورد دائن</span>
+            </div>
+            <div class="hm-debt-stat is-net">
+              <span class="hm-ds-lbl">صافي مركز الديون</span>
+              <strong class="hm-ds-val" id="hmNetDebtPos">0 شيكل</strong>
+              <span class="hm-ds-sub" id="hmCustCreditSub">أرصدة دائنة للزبائن: 0</span>
+            </div>
+          </div>
+
+          <div class="hm-debt-ratio-bar" id="hmDebtPositionBar"></div>
+
+          <div class="hm-legend-row" style="margin-top:0.9rem;">
+            <span class="hm-legend-item"><i class="hm-dot c-debts"></i>ديون جديدة أُضيفت</span>
+            <span class="hm-legend-item"><i class="hm-dot c-receipts"></i>تحصيلات ومقبوضات من الزبائن</span>
+          </div>
+
+          <div class="hm-debt-windows" id="hmDebtWindowsList">
+            <div class="hm-empty-chart">جاري حساب الديون عبر الفترات...</div>
+          </div>
+        </div>
+
+        <!-- Cashflow Semi-Arc Gauge + Top Debtors -->
+        <div class="hm-stack-col">
+          <div class="hm-panel">
+            <div class="hm-panel-head">
+              <div>
+                <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-arc"></span> حركة الصندوق والسندات</h3>
+                <p class="hm-panel-sub" id="hmVouchersCountSub">0 سند قبض • 0 سند صرف</p>
+              </div>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="navigateFromDashboard('receipts', 'receipt')">السندات ←</button>
+            </div>
+
+            <div class="hm-gauge-wrap" id="hmCashflowGaugeBox"></div>
+
+            <div class="hm-methods-bar-wrap">
+              <div class="hm-methods-bar" id="hmVoucherMethodsBar"></div>
+              <div class="hm-methods-legend" id="hmVoucherMethodsLegend"></div>
+            </div>
+          </div>
+
+          <div class="hm-panel">
+            <div class="hm-panel-head">
+              <div>
+                <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-triangle"></span> أكبر الذمم المستحقة</h3>
+                <p class="hm-panel-sub">انقر على أي زبون لفتح كشف حسابه فوراً</p>
+              </div>
+            </div>
+            <div class="hm-top-debtors" id="hmTopDebtorsList">
+              <div class="hm-empty-chart">لا توجد ذمم مسجّلة</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Capital & Stock Health + Top Suppliers Row -->
+      <div class="hm-grid-2">
+        <!-- Inventory Capital & Stock Health Ring -->
+        <div class="hm-panel">
+          <div class="hm-panel-head">
+            <div>
+              <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-cube"></span> صحة المخزون ورأس المال</h3>
+              <p class="hm-panel-sub" id="hmProductsBadgeSub">0 صنف بالكتالوج</p>
+            </div>
+            <button type="button" class="btn btn-xs btn-secondary" onclick="switchTab('inventory')">الجرد ←</button>
+          </div>
+
+          <div class="hm-stock-layout">
+            <div class="hm-stock-ring-box" id="hmStockRingBox"></div>
+            <div class="hm-stock-legend">
+              <button type="button" class="hm-stock-leg-btn" onclick="if(window.setCatalogStockFilter)window.setCatalogStockFilter('in_stock')">
+                <i class="hm-dot c-green"></i><span>متوفر</span><strong id="hmStockInCount">0</strong>
+              </button>
+              <button type="button" class="hm-stock-leg-btn" onclick="if(window.setCatalogStockFilter)window.setCatalogStockFilter('low_stock')">
+                <i class="hm-dot c-amber"></i><span>منخفض (≤2)</span><strong id="hmStockLowCount">0</strong>
+              </button>
+              <button type="button" class="hm-stock-leg-btn" onclick="if(window.setCatalogStockFilter)window.setCatalogStockFilter('out_of_stock')">
+                <i class="hm-dot c-red"></i><span>نفد</span><strong id="hmStockOutCount">0</strong>
+              </button>
+              <div class="hm-stock-leg-btn is-static">
+                <i class="hm-dot c-blue"></i><span>إجمالي القطع</span><strong id="hmStockTotalUnits">0</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Capital Stacked Visual Bar (Hidden for Cashier) -->
+          <div class="inventory-capital-banner hm-cap-strip">
+            <div class="hm-cap-bar" id="hmCapitalBar"></div>
+            <div class="hm-cap-grid">
+              <div>
+                <span>رأس المال بالمخزن</span>
+                <strong id="hmCapCost">0 شيكل</strong>
+              </div>
+              <div>
+                <span>القيمة البيعية</span>
+                <strong id="hmCapRetail">0 شيكل</strong>
+              </div>
+              <div class="col-profit">
+                <span>أرباح متوقعة</span>
+                <strong class="is-green" id="hmCapProfit">+0 شيكل</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Suppliers Purchases Geometric Share Bars -->
+        <div class="hm-panel">
+          <div class="hm-panel-head">
+            <div>
+              <h3 class="hm-panel-title"><span class="hm-geo-shape hm-geo-bar"></span> المشتريات حسب المورد</h3>
+              <p class="hm-panel-sub" id="hmSuppliersMetaSub">0 فاتورة شراء • 0 مورد</p>
+            </div>
+            <div style="display:flex; gap:0.4rem;">
+              <button type="button" class="btn btn-xs btn-secondary" onclick="navigateFromDashboard('invoices', 'purchase')">المشتريات</button>
+              <button type="button" class="btn btn-xs btn-primary" onclick="switchTab('dashboard')">التقرير الكامل ←</button>
+            </div>
+          </div>
+
+          <div class="hm-supp-totals">
+            <div><span>إجمالي المشتريات</span><strong id="hmPurchasesTotal">0 شيكل</strong></div>
+            <div><span>صافي بعد المردودات</span><strong id="hmNetPurchases">0 شيكل</strong></div>
+            <div><span>مردودات الشراء</span><strong class="is-red" id="hmPurchaseReturns">0 شيكل</strong></div>
+          </div>
+
+          <div class="hm-suppliers-bars" id="hmSuppliersBars">
+            <div class="hm-empty-chart">لا توجد مشتريات في هذه الفترة</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. Quick Footer Links to Full Detailed Statistics -->
+      <div class="hm-footer-cta">
+        <div>
+          <strong>هل تريد جدول الموردين التفصيلي والتصفية المتقدمة؟</strong>
+          <span>كل بيانات قسم الإحصائيات مرتبطة مباشرة وتُحدَّث فورياً</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" onclick="switchTab('dashboard')">📊 فتح جدول الإحصائيات الكامل</button>
+      </div>
+    </section>
+
+    <!-- ======================================================= -->
     <!-- TAB 1: كتالوج المنتجات -->
     <!-- ======================================================= -->
     <section id="tab-catalog" class="tab-content active">
@@ -547,14 +952,15 @@
         </div>
       </div>
 
-      <!-- ملخص اليوم السريع + 4 أزرار وصول سريع (قابل للإخفاء من زر العرض) -->
+      <!-- ملخص آخر 24 ساعة السريع + 4 أزرار وصول سريع (قابل للإخفاء من زر العرض) -->
       <div class="today-summary-strip" id="todaySummaryStrip">
         <div class="today-summary-head">
           <div class="today-summary-title">
             <span>⚡</span>
-            <span>ملخص اليوم السريع</span>
+            <span>ملخص آخر 24 ساعة السريع</span>
           </div>
           <div class="today-quick-actions">
+            <button type="button" class="today-qa-btn" onclick="switchTab('home')">🏠 الرئيسية الكاملة</button>
             <button type="button" class="today-qa-btn primary" onclick="switchTab('create-invoice')">🧾 فاتورة جديدة</button>
             <button type="button" class="today-qa-btn" onclick="switchTab('receipts')">💰 سند قبض</button>
             <button type="button" class="today-qa-btn" onclick="openAddProductModal()">➕ إضافة صنف</button>
@@ -567,7 +973,7 @@
               <svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
             </div>
             <div class="today-card-meta">
-              <span class="today-summary-label">مبيعات اليوم</span>
+              <span class="today-summary-label">مبيعات آخر 24 ساعة</span>
               <span class="today-summary-val" id="todaySalesValue">—</span>
               <span class="today-summary-sub" id="todaySalesSub">جاري الحساب...</span>
             </div>
@@ -4772,6 +5178,11 @@
       <button type="button" class="sheet-close-btn" onclick="closeMobileMoreSheet()">✕</button>
     </div>
     <div class="sheet-grid">
+      <button type="button" class="sheet-item-btn" onclick="switchTabAndCloseMore('home')" style="background: var(--adm-primary-soft, rgba(37,99,235,0.08)); border: 1.5px solid var(--adm-primary-border, rgba(37,99,235,0.35)); grid-column: span 2;">
+        <span class="sheet-item-icon" style="font-size: 1.4rem;">🏠</span>
+        <span class="sheet-item-title" style="color: var(--adm-primary, #2563eb); font-weight: 900; font-size: 0.94rem;">الرئيسية / اليوم (مؤشرات 24 ساعة والديون)</span>
+        <span class="sheet-item-desc" style="color: var(--adm-text-secondary, #334155); font-weight: 700;">رسوم هندسية للمبيعات، المقبوضات، الأرباح، الديون والمخزون</span>
+      </button>
       <button type="button" class="sheet-item-btn" onclick="switchTabAndCloseMore('store-manager')" style="background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 2px solid #3b82f6; grid-column: span 2;">
         <span class="sheet-item-icon" style="font-size: 1.5rem;">🛍️</span>
         <span class="sheet-item-title" style="color: #1d4ed8; font-weight: 900; font-size: 0.95rem;">إدارة المتجر والطلبات الإلكترونية</span>
@@ -5224,13 +5635,14 @@
   <script src="/js/warranties.js?v=12.4.0" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.7.0" defer></script>
-  <script src="/js/pwa.js?v=12.7.0" defer></script>
+  <script src="/js/app.js?v=12.8.0" defer></script>
+  <script src="/js/pwa.js?v=12.8.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
   <script src="/js/pin-barcode.js?v=12.5.1" defer></script>
-  <script src="/js/admin-ui.js?v=12.7.0" defer></script>
-  <script src="/js/display-settings.js?v=12.7.0" defer></script>
+  <script src="/js/home-dashboard.js?v=12.8.0" defer></script>
+  <script src="/js/admin-ui.js?v=12.8.0" defer></script>
+  <script src="/js/display-settings.js?v=12.8.0" defer></script>
 
 
 

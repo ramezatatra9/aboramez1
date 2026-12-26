@@ -26,6 +26,7 @@
   const RADII = ['sharp', 'soft', 'rounded'];
 
   const NAV_LABELS = {
+    'home': 'الرئيسية / اليوم',
     'catalog': 'كتالوج المنتجات',
     'create-invoice': 'فاتورة جديدة',
     'invoices-list': 'سجل الفواتير',
@@ -280,14 +281,18 @@
     });
   }
 
-  // ─── Smart Home / Today Summary Strip ───
+  // ─── Smart Home / Last 24h Summary Strip ───
   function goHomeToday() {
-    if (typeof window.switchTab === 'function') window.switchTab('catalog');
+    if (typeof window.switchTab === 'function') window.switchTab('home');
     document.body.classList.remove('adm-hide-today-summary');
-    setTimeout(() => {
-      const el = document.getElementById('todaySummaryStrip');
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
+  }
+
+  function parseEventMs(val) {
+    if (!val) return NaN;
+    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
+      return new Date(`${val.trim()}T12:00:00`).getTime();
+    }
+    return new Date(val).getTime();
   }
 
   function updateTodaySummary() {
@@ -296,40 +301,65 @@
 
     const appState = window.state || {};
     const currency = (appState.settings && appState.settings.currency) || 'شيكل';
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const nowMs = Date.now();
+    const cutoff24h = nowMs - 24 * 60 * 60 * 1000;
+    const stats = appState.lastDashboardStats || null;
 
-    // 1. Today's sales & count
-    const invoices = Array.isArray(appState.invoices) ? appState.invoices : [];
-    const todaySalesInvoices = invoices.filter(inv => {
-      if (!inv || inv.isQuotation || inv.invoiceType === 'quotation') return false;
-      const isSale = inv.invoiceType === 'sales' || (!inv.invoiceType && inv.typeCode !== 'H' && inv.typeCode !== 'S' && inv.typeCode !== 'M');
-      if (!isSale) return false;
-      const d = String(inv.createdAt || inv.date || '').slice(0, 10);
-      return d === todayStr;
-    });
-    const todaySalesSum = todaySalesInvoices.reduce((acc, inv) => acc + (Number(inv.totalAmount ?? inv.finalTotal ?? inv.total) || 0), 0);
+    // 1. Last 24 hours sales & count (prefer backend stats.last24h for exact parity)
+    let sales24Sum = 0;
+    let sales24Count = 0;
+    if (stats && stats.last24h) {
+      sales24Sum = Number(stats.last24h.salesTotal) || 0;
+      sales24Count = Number(stats.last24h.salesCount) || 0;
+    } else {
+      const invoices = Array.isArray(appState.invoices) ? appState.invoices : [];
+      const recentSalesInvoices = invoices.filter(inv => {
+        if (!inv || inv.isQuotation || inv.invoiceType === 'quotation') return false;
+        const isSale = inv.invoiceType === 'sales' || (!inv.invoiceType && inv.typeCode !== 'H' && inv.typeCode !== 'S' && inv.typeCode !== 'M');
+        if (!isSale) return false;
+        const ts = parseEventMs(inv.createdAt || inv.date);
+        return !Number.isNaN(ts) && ts >= cutoff24h && ts <= nowMs;
+      });
+      sales24Count = recentSalesInvoices.length;
+      sales24Sum = recentSalesInvoices.reduce((acc, inv) => {
+        return acc + (Number(inv.summary?.totalAmount ?? inv.totalAmount ?? inv.finalTotal ?? inv.total) || 0);
+      }, 0);
+    }
 
-    // 2. Pending store orders (from live badge or state)
+    // 2. Pending store orders (from live badge, stats, or state)
     const badgeEl = document.getElementById('adminPendingOrdersBadge');
-    const pendingOrders = badgeEl && badgeEl.style.display !== 'none'
-      ? (parseInt(badgeEl.textContent, 10) || 0)
-      : (Array.isArray(appState.storeOrders) ? appState.storeOrders.filter(o => o.status === 'pending' || o.status === 'new').length : 0);
+    const domPending = badgeEl && badgeEl.style.display !== 'none' ? (parseInt(badgeEl.textContent, 10) || 0) : 0;
+    const statePending = Array.isArray(appState.storeOrders)
+      ? appState.storeOrders.filter(o => o && (o.status === 'pending' || o.status === 'new')).length
+      : 0;
+    const pendingOrders = Math.max(domPending, statePending, Number(stats?.pendingOrdersCount) || 0);
 
     // 3. Low stock products (<= 2 and > 0, or out of stock)
     const products = Array.isArray(appState.products) ? appState.products : [];
-    const lowStockCount = products.filter(p => {
-      const s = parseInt(p.stock, 10) || 0;
-      return s > 0 && s <= 2;
-    }).length;
-    const outStockCount = products.filter(p => (parseInt(p.stock, 10) || 0) <= 0).length;
+    const lowStockCount = products.length
+      ? products.filter(p => { const s = parseInt(p.stock, 10) || 0; return s > 0 && s <= 2; }).length
+      : (Number(stats?.stockHealth?.lowStockCount) || 0);
+    const outStockCount = products.length
+      ? products.filter(p => (parseInt(p.stock, 10) || 0) <= 0).length
+      : (Number(stats?.stockHealth?.outOfStockCount) || 0);
 
-    // 4. Customer debts
+    // 4. Customer debts (excluding suppliers)
     const customers = Array.isArray(appState.customers) ? appState.customers : [];
-    const debtorsCount = customers.filter(c => (Number(c.balance ?? c.debt) || 0) > 0).length;
-    const totalDebt = customers.reduce((acc, c) => {
-      const b = Number(c.balance ?? c.debt) || 0;
-      return b > 0 ? acc + b : acc;
-    }, 0);
+    let debtorsCount = 0;
+    let totalDebt = 0;
+    if (customers.length) {
+      customers.forEach(c => {
+        if (!c || c.isSupplier || c.accountType === 'supplier') return;
+        const b = Number(c.shamelBalance !== undefined ? c.shamelBalance : (c.balance ?? c.debt)) || 0;
+        if (b > 0) {
+          debtorsCount++;
+          totalDebt += b;
+        }
+      });
+    } else if (stats && stats.debtsOverview) {
+      debtorsCount = Number(stats.debtsOverview.debtorsCount) || 0;
+      totalDebt = Number(stats.debtsOverview.totalCustomerDebt) || 0;
+    }
 
     const salesValEl = document.getElementById('todaySalesValue');
     const salesSubEl = document.getElementById('todaySalesSub');
@@ -339,8 +369,8 @@
     const debtValEl = document.getElementById('todayDebtValue');
     const debtSubEl = document.getElementById('todayDebtSub');
 
-    if (salesValEl) salesValEl.textContent = `${todaySalesSum.toLocaleString('en-US')} ${currency}`;
-    if (salesSubEl) salesSubEl.textContent = `${todaySalesInvoices.length} فاتورة اليوم`;
+    if (salesValEl) salesValEl.textContent = `${Math.round(sales24Sum).toLocaleString('en-US')} ${currency}`;
+    if (salesSubEl) salesSubEl.textContent = `${sales24Count} فاتورة (آخر 24 ساعة)`;
     if (ordersValEl) ordersValEl.textContent = `${pendingOrders} طلب`;
     if (lowValEl) lowValEl.textContent = `${lowStockCount} منخفض`;
     if (lowSubEl) lowSubEl.textContent = `${outStockCount} نفد من المخزون`;

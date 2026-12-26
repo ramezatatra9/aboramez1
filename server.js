@@ -2441,12 +2441,18 @@ app.post('/api/telegram/test', async (req, res) => {
 // Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª Ù„ÙˆØ­Ø© Ø§Ù„ØªØ­ÙƒÙ… Ù…Ø¹ Ø¯Ø¹Ù… ÙÙ„Ø§ØªØ± Ø§Ù„Ù…Ø¯Ø© Ø§Ù„Ø²Ù…Ù†ÙŠØ© ÙˆØ­Ø³Ø§Ø¨ Ø±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„ Ø§Ù„ÙƒÙ„ÙŠ Ù„Ù„Ù…Ø®Ø²ÙˆÙ†
 app.get('/api/dashboard', async (req, res) => {
   try {
-    const [invoices, products, receipts, suppliers] = await Promise.all([
+    const [invoices, products, receipts, suppliers, customers, orders] = await Promise.all([
       typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(dataStore.getInvoices()),
       typeof dataStore.getProductsAsync === 'function' ? dataStore.getProductsAsync() : Promise.resolve(dataStore.getProducts()),
       typeof dataStore.getReceiptsAsync === 'function' ? dataStore.getReceiptsAsync() : Promise.resolve(dataStore.getReceipts()),
-      typeof dataStore.getSuppliersAsync === 'function' ? dataStore.getSuppliersAsync() : Promise.resolve(dataStore.getSuppliers())
+      typeof dataStore.getSuppliersAsync === 'function' ? dataStore.getSuppliersAsync() : Promise.resolve(dataStore.getSuppliers()),
+      (typeof dataStore.getCustomersAsync === 'function' ? dataStore.getCustomersAsync() : Promise.resolve(dataStore.getCustomers())).catch(() => []),
+      (typeof dataStore.getOrdersAsync === 'function' ? dataStore.getOrdersAsync() : Promise.resolve(typeof dataStore.getOrders === 'function' ? dataStore.getOrders() : [])).catch(() => [])
     ]);
+
+    const pendingOrdersCount = Array.isArray(orders)
+      ? orders.filter(o => o && (o.status === 'pending' || o.status === 'new')).length
+      : 0;
 
     const period = (req.query.period || 'all').toLowerCase();
     const startDate = req.query.startDate;
@@ -2457,6 +2463,8 @@ app.get('/api/dashboard', async (req, res) => {
       products,
       receipts,
       suppliers,
+      customers,
+      pendingOrdersCount,
       period,
       startDate,
       endDate
@@ -4025,6 +4033,7 @@ const ADMIN_LEGACY_REDIRECT_MAP = {
   '/new-invoice': '/admin/create-invoice',
   '/pos': '/admin/pos',
   '/home': '/admin/home',
+  '/today': '/admin/today',
   '/catalog': '/admin/home',
   '/customers': '/admin/customers',
   '/suppliers': '/admin/customers',

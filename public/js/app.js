@@ -1126,6 +1126,7 @@ window.state = state;
 const ROUTE_MAP = {
   '': 'catalog',
   'home': 'catalog',
+  'today': 'home',
   'catalog': 'catalog',
   'products': 'catalog',
   'pos': 'pos',
@@ -1149,6 +1150,7 @@ const ROUTE_MAP = {
 };
 
 const TAB_TO_ROUTE = {
+  'home': '/admin/today',
   'catalog': '/admin/home',
   'pos': '/admin/pos',
   'customers': '/admin/customers',
@@ -1164,6 +1166,7 @@ const TAB_TO_ROUTE = {
 };
 
 const PAGE_TITLES = {
+  'home': 'الرئيسية / اليوم | رامز عطاطرة',
   'catalog': 'الكتالوج والأصناف | رامز عطاطرة',
   'pos': 'نقطة البيع السريعة | رامز عطاطرة',
   'customers': 'الزبائن والموردين | رامز عطاطرة',
@@ -1353,6 +1356,10 @@ async function initApp() {
     await loadProducts();
     renderInventoryList();
     Promise.allSettled([loadInvoices(), loadReceipts(), loadCustomers(), loadDashboard()]).catch(() => {});
+  } else if (initialTab === 'home') {
+    actuallySwitchTab('home', false);
+    await loadDashboard();
+    Promise.allSettled([loadProducts(), loadInvoices(), loadReceipts(), loadCustomers()]).catch(() => {});
   } else if (initialTab === 'dashboard') {
     actuallySwitchTab('dashboard', false);
     await loadDashboard();
@@ -1520,7 +1527,7 @@ function actuallySwitchTab(tabId, updateUrl = true) {
     loadAdminStoreManager();
   } else if (tabId === 'invoices-list') {
     loadInvoices();
-  } else if (tabId === 'dashboard') {
+  } else if (tabId === 'home' || tabId === 'dashboard') {
     loadDashboard();
   } else if (tabId === 'catalog') {
     loadProducts().then(() => {
@@ -5261,6 +5268,12 @@ async function loadDashboard() {
     if (data.success && data.stats) {
       const stats = data.stats;
       state.lastDashboardStats = stats;
+      if (typeof window.renderHomeDashboard === 'function') {
+        try { window.renderHomeDashboard(stats); } catch (e) { console.error('renderHomeDashboard error:', e); }
+      }
+      if (typeof window.updateTodaySummary === 'function') {
+        try { window.updateTodaySummary(); } catch (e) {}
+      }
       const currency = state.settings.currency || 'شيكل';
       const fmt = (val) => `${Math.round(Number(val) || 0).toLocaleString('en-US')} ${currency}`;
 
