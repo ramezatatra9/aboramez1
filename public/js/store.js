@@ -10,7 +10,7 @@
   const CART_KEY = 'aboramez_cart_v1';
   const WISH_KEY = 'aboramez_wishlist_v1';
   const COMPARE_KEY = 'aboramez_compare_v1';
-  const MAX_COMPARE_ITEMS = 3;
+  const MAX_COMPARE_ITEMS = 6;
   const DEFAULT_LOGO_URL = '/images/company-logo.png?v=2';
   const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1271,11 +1271,13 @@
     }
     renderCompareModal();
     document.getElementById('compareModal')?.classList.add('active');
+    document.body.classList.add('compare-modal-open');
     setOverlayLock(true);
   }
 
   function closeCompareModal() {
     document.getElementById('compareModal')?.classList.remove('active');
+    document.body.classList.remove('compare-modal-open');
     syncBackdrop();
   }
 
@@ -1283,6 +1285,8 @@
     const body = document.getElementById('compareModalBody');
     if (!body) return;
     const products = getCompareProducts();
+    const countEl = document.getElementById('compareModalCount');
+    if (countEl) countEl.textContent = products.length ? `(${products.length})` : '';
     const diffOnly = Boolean(document.getElementById('compareDiffOnlyChk')?.checked);
 
     if (products.length < 2) {
@@ -1407,12 +1411,67 @@
         }).join('')
       : `<tr><td colspan="${products.length + 1}" style="text-align:center;padding:24px;color:var(--muted)">جميع الخصائص الظاهرة متطابقة بين هذه الأجهزة.</td></tr>`;
 
+    // Mobile-first grid layout: shows ALL compared items clearly side-by-side without a wide sticky label column blocking the screen
+    const colCount = products.length;
+    const mobileGridClass = colCount === 2 ? 'cols-2' : (colCount === 3 ? 'cols-3' : 'cols-scroll');
+    const mobileMinWidth = colCount <= 3 ? '100%' : `${colCount * 148}px`;
+    const mobileGridTemplate = `repeat(${colCount}, minmax(${colCount <= 3 ? '0' : '140px'}, 1fr))`;
+
+    const mobileProductsHead = products.map((p, idx) => {
+      const img = p.thumb || p.image || '';
+      const waMsg = `مرحباً ${companySettings.name}،\nأود الاستفسار عن: ${p.name}\nالسعر: ${formatMoneyPlain(p.sellPrice)}`;
+      return `
+        <div class="cmp-m-prod">
+          <span class="cmp-m-idx num-en">${idx + 1}</span>
+          <button type="button" class="cmp-col-rm" data-id="${escapeAttr(p.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="إزالة من المقارنة">
+            ${svgIcon('i-x', 'icon icon-sm')}
+          </button>
+          <div class="cmp-m-img" data-id="${escapeAttr(p.id)}" onclick="closeCompareModal(); openQuickView(this.dataset.id);">
+            ${img ? `<img src="${escapeAttr(img)}" alt="${escapeAttr(p.name)}">` : svgIcon(getCategoryIconId(p.category), 'icon icon-md')}
+          </div>
+          <div class="cmp-m-name" data-id="${escapeAttr(p.id)}" onclick="closeCompareModal(); openQuickView(this.dataset.id);">${escapeHtml(p.name)}</div>
+          <div class="cmp-m-actions">
+            <button type="button" class="btn-card-add cmp-m-add" data-id="${escapeAttr(p.id)}" onclick="addToCart(this.dataset.id)">
+              ${svgIcon('i-cart', 'icon icon-sm')}
+              <span>أضف</span>
+            </button>
+            <a href="${escapeAttr(buildWaUrl(waMsg))}" target="_blank" rel="noopener" class="btn-card-wa cmp-m-wa" aria-label="واتساب">
+              ${svgIcon('i-wa', 'icon icon-sm')}
+            </a>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const mobileSpecBlocks = visibleRows.length
+      ? visibleRows.map(r => {
+          const isDiff = new Set(r.values.map(v => v.key)).size > 1;
+          return `
+            <div class="cmp-m-block ${isDiff ? 'is-diff' : ''}">
+              <div class="cmp-m-label">
+                <span>${escapeHtml(r.label)}</span>
+                ${isDiff ? '<span class="cmp-m-diff-dot">مختلف</span>' : ''}
+              </div>
+              <div class="cmp-m-values" style="grid-template-columns:${mobileGridTemplate}">
+                ${r.values.map(v => `<div class="cmp-m-val">${v.html}</div>`).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<div class="cmp-m-empty">جميع الخصائص الظاهرة متطابقة بين هذه الأجهزة.</div>`;
+
+    const summaryNote = (minPrice > 0 && maxPrice > minPrice) ? `
+      <div class="cmp-summary-note">
+        فرق السعر بين الأقل والأعلى: <strong><span class="num-en">${(maxPrice - minPrice).toLocaleString('en-US')}</span> ${escapeHtml(companySettings.currency || 'شيكل')}</strong>
+      </div>
+    ` : '';
+
     body.innerHTML = `
-      <div class="cmp-table-wrap">
+      <div class="cmp-table-wrap cmp-desktop-only">
         <table class="cmp-table">
           <thead>
             <tr>
-              <th class="cmp-row-label corner">المقارنة</th>
+              <th class="cmp-row-label corner">المقارنة (${colCount})</th>
               ${headCols}
             </tr>
           </thead>
@@ -1421,11 +1480,20 @@
           </tbody>
         </table>
       </div>
-      ${minPrice > 0 && maxPrice > minPrice ? `
-        <div class="cmp-summary-note">
-          فرق السعر بين الأقل والأعلى: <strong><span class="num-en">${(maxPrice - minPrice).toLocaleString('en-US')}</span> ${escapeHtml(companySettings.currency || 'شيكل')}</strong>
+      <div class="cmp-mobile-only">
+        ${colCount > 3 ? `<div class="cmp-scroll-hint">اسحب أفقياً لعرض جميع الأصناف (${colCount})</div>` : ''}
+        <div class="cmp-m-scroller ${mobileGridClass}">
+          <div class="cmp-m-canvas" style="min-width:${mobileMinWidth}">
+            <div class="cmp-m-head" style="grid-template-columns:${mobileGridTemplate}">
+              ${mobileProductsHead}
+            </div>
+            <div class="cmp-m-specs">
+              ${mobileSpecBlocks}
+            </div>
+          </div>
         </div>
-      ` : ''}
+      </div>
+      ${summaryNote}
     `;
   }
 
@@ -1923,9 +1991,11 @@
   function syncBackdrop() {
     const anyDrawer = Boolean(document.querySelector('.drawer.active'));
     const anyModal = Boolean(document.querySelector('.modal-overlay.active'));
+    const cmpOpen = Boolean(document.getElementById('compareModal')?.classList.contains('active'));
     const backdrop = document.getElementById('sharedBackdrop');
     if (backdrop) backdrop.classList.toggle('active', anyDrawer);
     document.body.classList.toggle('overlay-open', anyDrawer || anyModal);
+    document.body.classList.toggle('compare-modal-open', cmpOpen);
   }
 
   function closeAllDrawers(keepBackdrop = false) {

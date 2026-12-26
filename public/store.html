@@ -23,7 +23,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.1.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.2.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -764,20 +764,26 @@
   <div class="modal-overlay" id="compareModal" role="dialog" aria-modal="true" aria-labelledby="compareModalTitle" onclick="if(event.target===this)closeCompareModal()">
     <div class="compare-modal">
       <div class="compare-modal-head">
-        <div>
-          <h3 id="compareModalTitle" class="compare-modal-title">
-            <svg class="icon icon-md"><use href="#i-compare"/></svg>
-            <span>مقارنة الأجهزة جنباً إلى جنب</span>
-          </h3>
-          <p class="compare-modal-sub">قارن السعر، الماركة، المواصفات وحالة التوفر لاتخاذ القرار الأنسب</p>
+        <div class="compare-modal-head-top">
+          <div class="compare-modal-heading">
+            <h3 id="compareModalTitle" class="compare-modal-title">
+              <svg class="icon icon-md"><use href="#i-compare"/></svg>
+              <span>مقارنة الأجهزة <span class="compare-modal-count num-en" id="compareModalCount"></span></span>
+            </h3>
+            <p class="compare-modal-sub">قارن السعر، الماركة، المواصفات وحالة التوفر لاتخاذ القرار الأنسب</p>
+          </div>
+          <button type="button" class="pd-close static" onclick="closeCompareModal()" aria-label="إغلاق المقارنة">
+            <svg class="icon icon-md"><use href="#i-x"/></svg>
+          </button>
         </div>
         <div class="compare-modal-head-actions">
           <label class="compare-diff-toggle">
             <input type="checkbox" id="compareDiffOnlyChk" onchange="renderCompareModal()">
             <span>إظهار الفروقات فقط</span>
           </label>
-          <button type="button" class="pd-close static" onclick="closeCompareModal()" aria-label="إغلاق المقارنة">
-            <svg class="icon icon-md"><use href="#i-x"/></svg>
+          <button type="button" class="btn-compare-modal-clear" onclick="clearCompare()" aria-label="مسح جميع الأصناف من المقارنة">
+            <svg class="icon icon-sm"><use href="#i-trash"/></svg>
+            <span>مسح الكل</span>
           </button>
         </div>
       </div>
@@ -788,6 +794,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.1.0" defer></script>
+  <script src="/js/store.js?v=2.2.0" defer></script>
 </body>
 </html>
