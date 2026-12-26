@@ -11658,12 +11658,13 @@ const STORE_SUBTAB_TITLES = {
   'brands': 'العلامات التجارية والماركات | إدارة المتجر',
   'offers': 'العروض والنافذة المنبثقة | إدارة المتجر',
   'featured': 'مختارات المعرض | إدارة المتجر',
+  'delivery': 'مناطق وأسعار التوصيل | إدارة المتجر',
   'products': 'تخصيص أسماء الأصناف والظهور | إدارة المتجر',
   'settings': 'نصوص وبيانات المتجر العامة | إدارة المتجر'
 };
 
 function switchStoreSubtab(subId, updateUrl = true) {
-  const validSub = ['orders', 'categories', 'brands', 'offers', 'featured', 'products', 'settings'].includes(subId) ? subId : 'orders';
+  const validSub = ['orders', 'categories', 'brands', 'offers', 'featured', 'delivery', 'products', 'settings'].includes(subId) ? subId : 'orders';
 
   document.querySelectorAll('.store-pane').forEach(el => el.style.display = 'none');
   document.querySelectorAll('.store-subtab-btn').forEach(b => {
@@ -11712,6 +11713,8 @@ function refreshStoreSubtabContent(subId) {
     renderAdminOffers(_storeManagerConfig.offers || []);
   } else if (subId === 'featured') {
     loadFeaturedTabData();
+  } else if (subId === 'delivery') {
+    renderAdminDeliveryZones(_storeManagerConfig.deliveryZones || []);
   } else if (subId === 'products') {
     if (_storeManagerAllProducts.length === 0) {
       loadStoreProductsForTable();
@@ -11757,6 +11760,7 @@ async function loadAdminStoreManager() {
       renderAdminCategories(_storeManagerConfig.categories || []);
       renderAdminBrands(_storeManagerConfig.brands || []);
       renderAdminOffers(_storeManagerConfig.offers || []);
+      renderAdminDeliveryZones(_storeManagerConfig.deliveryZones || []);
       populateFeaturedForm(_storeManagerConfig);
     }
 
@@ -11894,9 +11898,21 @@ function viewAdminOrderDetails(orderId) {
       ${itemsHtml}
     </div>
 
-    <div style="display:flex; justify-content:space-between; align-items:center; background:#eff6ff; padding:1rem; border-radius:10px; border:1.5px solid #bfdbfe;">
-      <span style="font-weight:800; font-size:1.1rem; color:#1e40af;">المجموع الكلي المطلوب:</span>
-      <span style="font-weight:900; font-size:1.4rem; color:#1d4ed8;">${total} شيكل</span>
+    <div style="background:#eff6ff; padding:1rem; border-radius:10px; border:1.5px solid #bfdbfe;">
+      ${(order.deliveryFee > 0 || order.deliveryZoneName) ? `
+        <div style="display:flex; justify-content:space-between; font-size:0.88rem; color:#334155; margin-bottom:0.35rem; font-weight:700;">
+          <span>مجموع الأجهزة:</span>
+          <span>${(order.subtotal !== undefined ? order.subtotal : ((order.totalAmount || 0) - (order.deliveryFee || 0))).toLocaleString('en-US')} شيكل</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:0.88rem; color:#334155; margin-bottom:0.55rem; padding-bottom:0.5rem; border-bottom:1px dashed #93c5fd; font-weight:700;">
+          <span>🚚 رسوم التوصيل${order.deliveryZoneName ? ' (' + escapeHtml(order.deliveryZoneName) + ')' : ''}:</span>
+          <span>${order.deliveryFee > 0 ? order.deliveryFee.toLocaleString('en-US') + ' شيكل' : 'مجاني'}</span>
+        </div>
+      ` : ''}
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-weight:800; font-size:1.1rem; color:#1e40af;">المجموع الكلي المطلوب:</span>
+        <span style="font-weight:900; font-size:1.4rem; color:#1d4ed8;">${total} شيكل</span>
+      </div>
     </div>
   `;
 
@@ -13081,7 +13097,186 @@ async function uploadStoreImage(inputEl, targetFieldId) {
 }
 
 
+// ================================================================
+// Delivery Zones & Cities Management (مناطق وأسعار التوصيل)
+// ================================================================
+const DEFAULT_PALESTINE_DELIVERY_ZONES = [
+  { id: 'zone_jenin', name: 'منطقة جنين وقراها', price: 20, cities: ['جنين', 'يعبد', 'قباطية', 'عرابة', 'الزبابدة', 'سيلة الظهر', 'سيلة الحارثية', 'برقين', 'مخيم جنين'], enabled: true, sortOrder: 1 },
+  { id: 'zone_tubas_tulkarm', name: 'طوباس وطولكرم وقلقيلية', price: 35, cities: ['طوباس', 'طمون', 'الفارعة', 'طولكرم', 'عنبتا', 'دير الغصون', 'قلقيلية', 'عزون'], enabled: true, sortOrder: 2 },
+  { id: 'zone_nablus_salfit', name: 'نابلس وسلفيت', price: 40, cities: ['نابلس', 'بلاطة', 'حوارة', 'عصيرة الشمالية', 'سلفيت', 'بديا'], enabled: true, sortOrder: 3 },
+  { id: 'zone_ramallah_jericho', name: 'رام الله والبيرة وأريحا', price: 50, cities: ['رام الله', 'البيرة', 'بيتونيا', 'بيرزيت', 'سلواد', 'أريحا'], enabled: true, sortOrder: 4 },
+  { id: 'zone_south', name: 'بيت لحم والخليل والقدس', price: 60, cities: ['القدس', 'بيت لحم', 'بيت جالا', 'بيت ساحور', 'الخليل', 'دورا', 'حلحول', 'يطا'], enabled: true, sortOrder: 5 },
+  { id: 'zone_48', name: 'الداخل الفلسطيني (مناطق 48)', price: 80, cities: ['أم الفحم', 'الناصرة', 'باقة الغربية', 'الطيبة', 'الطيرة', 'حيفا', 'عكا', 'سخنين', 'شفاعمرو', 'كفر قرع', 'عرعرة'], enabled: true, sortOrder: 6 }
+];
+
+function parseCitiesInput(raw) {
+  if (Array.isArray(raw)) return raw.map(c => String(c || '').trim()).filter(Boolean);
+  return String(raw || '').split(/[,،\n]+/).map(c => c.trim()).filter(Boolean);
+}
+
+function renderAdminDeliveryZones(zones) {
+  const wrap = document.getElementById('adminDeliveryZonesWrap');
+  if (!wrap) return;
+  const list = Array.isArray(zones)
+    ? [...zones].sort((a, b) => (parseInt(a.sortOrder) || 0) - (parseInt(b.sortOrder) || 0))
+    : [];
+
+  if (!list.length) {
+    wrap.innerHTML = `
+      <div style="text-align:center; padding:2.5rem 1.25rem; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:14px; color:#475569;">
+        <div style="font-size:2rem; margin-bottom:0.5rem;">🚚</div>
+        <div style="font-weight:800; font-size:1rem; margin-bottom:0.35rem;">لا توجد مناطق توصيل مضافة حالياً</div>
+        <p style="font-size:0.86rem; color:#64748b; margin-bottom:1rem;">عند إضافة مناطق التوصيل، سيظهر للزبون في السلة قائمة لاختيار المنطقة والمدينة مع حساب سعر التوصيل تلقائياً.</p>
+        <div style="display:flex; gap:0.5rem; justify-content:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" onclick="loadDefaultDeliveryZones()" style="font-weight:800;">↺ تحميل مناطق فلسطين الافتراضية</button>
+          <button type="button" class="btn btn-primary" onclick="addAdminDeliveryZone()" style="font-weight:800;">➕ إضافة منطقة جديدة</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  wrap.innerHTML = list.map((z, idx) => {
+    const isEnabled = z.enabled !== false;
+    const citiesArr = parseCitiesInput(z.cities);
+    const priceVal = Math.max(0, Math.round(parseFloat(z.price) || 0));
+    const chipsHtml = citiesArr.length
+      ? citiesArr.map(c => `<span style="display:inline-flex; align-items:center; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; border-radius:99px; padding:2px 10px; font-size:0.76rem; font-weight:700;">${escapeHtml(c)}</span>`).join('')
+      : `<span style="font-size:0.78rem; color:#94a3b8;">لم تُضف مدن بعد — افصل بينها بفاصلة (،) أو سطر جديد</span>`;
+    return `
+      <div class="admin-zone-card" data-zone-id="${escapeHtml(z.id)}" style="background:#ffffff; border:1.5px solid ${isEnabled ? '#cbd5e1' : '#fca5a5'}; border-radius:14px; padding:1.1rem; opacity:${isEnabled ? '1' : '0.78'};">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem; padding-bottom:0.65rem; border-bottom:1px solid #f1f5f9;">
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <span style="display:inline-grid; place-items:center; width:28px; height:28px; border-radius:8px; background:#eff6ff; color:#1d4ed8; font-weight:900; font-size:0.85rem;">${idx + 1}</span>
+            <label style="display:inline-flex; align-items:center; gap:0.45rem; font-weight:800; font-size:0.86rem; cursor:pointer; color:${isEnabled ? '#15803d' : '#b91c1c'};">
+              <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="updateAdminZoneField('${escapeJsStr(z.id)}', 'enabled', this.checked)" style="width:18px; height:18px;">
+              <span>${isEnabled ? 'مفعّلة وتظهر للزبون' : 'مخفية'}</span>
+            </label>
+          </div>
+          <div style="display:flex; gap:0.35rem; align-items:center;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="moveAdminDeliveryZone('${escapeJsStr(z.id)}', -1)" ${idx === 0 ? 'disabled' : ''} title="تقديم الترتيب">⬆</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="moveAdminDeliveryZone('${escapeJsStr(z.id)}', 1)" ${idx === list.length - 1 ? 'disabled' : ''} title="تأخير الترتيب">⬇</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminDeliveryZone('${escapeJsStr(z.id)}')" title="حذف المنطقة">🗑️ حذف</button>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem; margin-bottom:0.85rem;">
+          <div class="form-group" style="margin:0;">
+            <label style="font-weight:700; font-size:0.83rem;">اسم المنطقة:</label>
+            <input type="text" class="form-control" value="${escapeHtml(z.name || '')}" placeholder="مثال: منطقة جنين وقراها" oninput="updateAdminZoneField('${escapeJsStr(z.id)}', 'name', this.value, false)">
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label style="font-weight:700; font-size:0.83rem;">سعر التوصيل (شيكل — 0 = مجاني):</label>
+            <input type="number" min="0" step="1" class="form-control" value="${priceVal}" oninput="updateAdminZoneField('${escapeJsStr(z.id)}', 'price', this.value, false)">
+          </div>
+        </div>
+
+        <div class="form-group" style="margin:0;">
+          <label style="font-weight:700; font-size:0.83rem;">المدن والقرى التابعة لهذه المنطقة (افصل بفاصلة ، أو سطر جديد):</label>
+          <textarea class="form-control" rows="2" placeholder="مثال: جنين، يعبد، قباطية، عرابة" oninput="updateAdminZoneField('${escapeJsStr(z.id)}', 'cities', this.value, false)">${escapeHtml(citiesArr.join('، '))}</textarea>
+          <div class="zone-cities-preview" style="display:flex; flex-wrap:wrap; gap:0.35rem; margin-top:0.5rem;">${chipsHtml}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateAdminZoneField(zoneId, field, value, rerender = true) {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.deliveryZones)) _storeManagerConfig.deliveryZones = [];
+  const z = _storeManagerConfig.deliveryZones.find(x => String(x.id) === String(zoneId));
+  if (!z) return;
+  if (field === 'price') {
+    z.price = Math.max(0, Math.round(parseFloat(value) || 0));
+  } else if (field === 'enabled') {
+    z.enabled = Boolean(value);
+  } else if (field === 'cities') {
+    z.cities = parseCitiesInput(value);
+    const card = document.querySelector(`.admin-zone-card[data-zone-id="${CSS.escape(String(zoneId))}"] .zone-cities-preview`);
+    if (card) {
+      card.innerHTML = z.cities.length
+        ? z.cities.map(c => `<span style="display:inline-flex; align-items:center; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; border-radius:99px; padding:2px 10px; font-size:0.76rem; font-weight:700;">${escapeHtml(c)}</span>`).join('')
+        : `<span style="font-size:0.78rem; color:#94a3b8;">لم تُضف مدن بعد — افصل بينها بفاصلة (،) أو سطر جديد</span>`;
+    }
+  } else {
+    z[field] = String(value || '');
+  }
+  if (rerender) renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
+}
+
+function addAdminDeliveryZone() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.deliveryZones)) _storeManagerConfig.deliveryZones = [];
+  _storeManagerConfig.deliveryZones.push({
+    id: 'zone_' + Date.now(),
+    name: '',
+    price: 20,
+    cities: [],
+    enabled: true,
+    sortOrder: _storeManagerConfig.deliveryZones.length + 1
+  });
+  renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
+  showToast('تمت إضافة منطقة جديدة — أدخل الاسم والمدن والسعر ثم اضغط حفظ', 'info');
+}
+
+function loadDefaultDeliveryZones() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  const hasExisting = Array.isArray(_storeManagerConfig.deliveryZones) && _storeManagerConfig.deliveryZones.length > 0;
+  if (hasExisting && !confirm('سيتم استبدال القائمة الحالية بمناطق فلسطين الافتراضية. هل أنت متأكد؟')) return;
+  _storeManagerConfig.deliveryZones = DEFAULT_PALESTINE_DELIVERY_ZONES.map(z => ({ ...z, cities: [...z.cities] }));
+  renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
+  showToast('تم تحميل المناطق الافتراضية — راجع الأسعار والمدن ثم اضغط "حفظ ونشر المناطق"', 'info');
+}
+
+function moveAdminDeliveryZone(zoneId, dir) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.deliveryZones)) return;
+  const list = [..._storeManagerConfig.deliveryZones].sort((a, b) => (parseInt(a.sortOrder) || 0) - (parseInt(b.sortOrder) || 0));
+  const idx = list.findIndex(x => String(x.id) === String(zoneId));
+  const target = idx + dir;
+  if (idx === -1 || target < 0 || target >= list.length) return;
+  const tmp = list[idx];
+  list[idx] = list[target];
+  list[target] = tmp;
+  list.forEach((z, i) => { z.sortOrder = i + 1; });
+  _storeManagerConfig.deliveryZones = list;
+  renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
+}
+
+function deleteAdminDeliveryZone(zoneId) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.deliveryZones)) return;
+  if (!confirm('هل تريد حذف هذه المنطقة من قائمة التوصيل؟')) return;
+  _storeManagerConfig.deliveryZones = _storeManagerConfig.deliveryZones.filter(z => String(z.id) !== String(zoneId));
+  _storeManagerConfig.deliveryZones.forEach((z, i) => { z.sortOrder = i + 1; });
+  renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
+  showToast('تم حذف المنطقة — اضغط حفظ لتثبيت التغيير', 'info');
+}
+
+async function saveAdminDeliveryZones() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  const list = (Array.isArray(_storeManagerConfig.deliveryZones) ? _storeManagerConfig.deliveryZones : [])
+    .map((z, i) => ({
+      id: String(z.id || ('zone_' + Date.now() + '_' + i)),
+      name: String(z.name || '').trim(),
+      price: Math.max(0, Math.round(parseFloat(z.price) || 0)),
+      cities: parseCitiesInput(z.cities),
+      enabled: z.enabled !== false,
+      sortOrder: i + 1
+    }))
+    .filter(z => z.name.length > 0);
+  _storeManagerConfig.deliveryZones = list;
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
+  showToast('تم حفظ ونشر مناطق وأسعار التوصيل بنجاح!', 'success');
+}
+
 // Expose all Store Manager functions globally to window
+window.renderAdminDeliveryZones = renderAdminDeliveryZones;
+window.addAdminDeliveryZone = addAdminDeliveryZone;
+window.loadDefaultDeliveryZones = loadDefaultDeliveryZones;
+window.updateAdminZoneField = updateAdminZoneField;
+window.moveAdminDeliveryZone = moveAdminDeliveryZone;
+window.deleteAdminDeliveryZone = deleteAdminDeliveryZone;
+window.saveAdminDeliveryZones = saveAdminDeliveryZones;
 window.switchStoreSubtab = switchStoreSubtab;
 window.loadAdminStoreManager = loadAdminStoreManager;
 window.filterAdminOrdersTable = filterAdminOrdersTable;

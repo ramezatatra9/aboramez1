@@ -3006,6 +3006,9 @@
         <button type="button" class="btn store-subtab-btn" id="subBtnFeatured" onclick="switchStoreSubtab('featured')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
           ⭐ مختارات المعرض
         </button>
+        <button type="button" class="btn store-subtab-btn" id="subBtnDelivery" onclick="switchStoreSubtab('delivery')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
+          🚚 مناطق وأسعار التوصيل
+        </button>
         <button type="button" class="btn store-subtab-btn" id="subBtnProducts" onclick="switchStoreSubtab('products')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
           🏷️ إدارة أقسام وتصنيفات الأصناف بالمتجر
         </button>
@@ -3255,6 +3258,33 @@
               <input type="text" id="adminFeaturedSearch" class="form-control" placeholder="ابحث باسم الجهاز، الماركة أو الكود..." oninput="renderAdminFeaturedPicker()" style="margin-bottom:0.75rem;">
               <div id="adminFeaturedPickerList" style="display:flex; flex-direction:column; gap:0.5rem; max-height:365px; overflow-y:auto;"></div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4c. SUB-TAB: مناطق وأسعار التوصيل -->
+      <div id="storePane-delivery" class="store-pane" style="display:none;">
+        <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.25rem;">
+            <div>
+              <h3 style="margin:0; font-weight:800; color:#0f172a;">🚚 إدارة مناطق ومدن وأسعار التوصيل</h3>
+              <p style="color:#64748b; font-size:0.86rem; margin:4px 0 0;">حدّد كل منطقة والمدن/القرى التي تشملها وسعر التوصيل الخاص بها (أدخل 0 للتوصيل المجاني). تظهر تلقائياً في سلة الشراء للزبون.</p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" onclick="loadDefaultDeliveryZones()" style="font-weight:800;">
+                ↺ تحميل مناطق فلسطين الافتراضية
+              </button>
+              <button type="button" class="btn btn-primary" onclick="addAdminDeliveryZone()" style="font-weight:800;">
+                ➕ إضافة منطقة جديدة
+              </button>
+              <button type="button" class="btn btn-success" onclick="saveAdminDeliveryZones()" style="font-weight:900;">
+                💾 حفظ ونشر المناطق
+              </button>
+            </div>
+          </div>
+
+          <div id="adminDeliveryZonesWrap" style="display:flex; flex-direction:column; gap:1rem;">
+            <!-- ديناميكي -->
           </div>
         </div>
       </div>
@@ -5833,7 +5863,7 @@
   <script src="/js/warranties.js?v=12.4.0" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.10.0" defer></script>
+  <script src="/js/app.js?v=12.11.0" defer></script>
   <script src="/js/pwa.js?v=12.8.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>

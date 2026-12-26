@@ -5348,6 +5348,7 @@ const dataStore = {
       categories: [],
       brands: [],
       offers: [],
+      deliveryZones: [],
       featuredConfig: {
         enabled: true,
         mode: 'auto',
@@ -5379,7 +5380,10 @@ const dataStore = {
       popupOffer: {
         ...(current.popupOffer || {}),
         ...(newConfig.popupOffer || {})
-      }
+      },
+      deliveryZones: Array.isArray(newConfig.deliveryZones)
+        ? newConfig.deliveryZones
+        : (Array.isArray(current.deliveryZones) ? current.deliveryZones : [])
     };
     if (getSb()) {
       const res = await syncStoreConfigToSupabase(updated);
@@ -5590,16 +5594,31 @@ const dataStore = {
       };
     });
 
+    const deliveryFee = Math.max(0, Math.round(parseFloat(orderData.deliveryFee ?? orderData.customer?.deliveryFee) || 0));
+    const deliveryZoneId = String(orderData.deliveryZoneId || orderData.customer?.deliveryZoneId || '').trim();
+    const deliveryZoneName = String(orderData.deliveryZoneName || orderData.customer?.deliveryZoneName || '').trim();
+    const deliveryCity = String(orderData.deliveryCity || orderData.customer?.deliveryCity || '').trim();
+    const subtotal = Math.round(totalAmount);
+    const grandTotal = subtotal + deliveryFee;
+
     const newOrder = {
       id: orderId,
       customer: {
         name: String(orderData.customer?.name || 'زبون المتجر').trim(),
         phone: String(orderData.customer?.phone || '').trim(),
         address: String(orderData.customer?.address || '').trim(),
-        notes: String(orderData.customer?.notes || '').trim()
+        notes: String(orderData.customer?.notes || '').trim(),
+        deliveryZoneId: deliveryZoneId || undefined,
+        deliveryZoneName: deliveryZoneName || undefined,
+        deliveryCity: deliveryCity || undefined
       },
       items: sanitizedItems,
-      totalAmount: Math.round(totalAmount),
+      subtotal,
+      deliveryFee,
+      deliveryZoneId: deliveryZoneId || null,
+      deliveryZoneName: deliveryZoneName || null,
+      deliveryCity: deliveryCity || null,
+      totalAmount: grandTotal,
       status: 'pending', // 'pending' | 'approved' | 'cancelled'
       createdAt: new Date().toISOString(),
       approvedAt: null,

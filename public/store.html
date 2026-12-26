@@ -23,7 +23,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.2.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.3.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -622,6 +622,16 @@
     <div class="drawer-body" id="drawerBody"></div>
 
     <div class="drawer-footer" id="drawerFooter" style="display:none">
+      <div class="drawer-summary-breakdown" id="drawerSummaryBreakdown" style="display:none">
+        <div class="drawer-summary-line">
+          <span>مجموع الأجهزة</span>
+          <span id="drawerSubtotalAmount">0</span>
+        </div>
+        <div class="drawer-summary-line delivery">
+          <span id="drawerDeliveryLabel">رسوم التوصيل</span>
+          <span id="drawerDeliveryAmount">—</span>
+        </div>
+      </div>
       <div class="drawer-total-row">
         <span class="drawer-total-label">المجموع الإجمالي</span>
         <span class="drawer-total-val" id="drawerTotalAmount">0</span>
@@ -794,6 +804,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.2.0" defer></script>
+  <script src="/js/store.js?v=2.3.0" defer></script>
 </body>
 </html>

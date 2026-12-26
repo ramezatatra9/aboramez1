@@ -1003,6 +1003,10 @@ ${balDesc}${diffText}
       ? '• <b>رقم الهاتف:</b> <code>' + custPhone + '</code> (<a href="tel:' + cleanPhone + '">اتصال</a> | <a href="https://wa.me/' + waPhone + '">واتساب</a>)'
       : '• <b>رقم الهاتف:</b> <code>' + custPhone + '</code>';
 
+    const subtotalVal = (order.subtotal !== undefined ? order.subtotal : (order.totalAmount || 0) - (order.deliveryFee || 0));
+    const deliveryFeeVal = Math.max(0, Math.round(parseFloat(order.deliveryFee) || 0));
+    const zoneLabel = order.deliveryZoneName || cust.deliveryZoneName || '';
+    const cityLabel = order.deliveryCity || cust.deliveryCity || '';
     const lines = [
       '🛍️ <b>طلب شراء جديد من متجر الزبائن الإلكتروني!</b>',
       '🏢 <b>' + escapeHtml(companyName) + '</b>',
@@ -1013,6 +1017,7 @@ ${balDesc}${diffText}
       '👤 <b>بيانات المشتري والتوصيل:</b>',
       '• <b>الاسم الكريم:</b> <b>' + custName + '</b>',
       phoneContactLine,
+      zoneLabel ? '• <b>منطقة التوصيل:</b> <b>' + escapeHtml(zoneLabel) + (cityLabel ? ' — ' + escapeHtml(cityLabel) : '') + '</b>' : null,
       '• <b>عنوان التوصيل:</b> <b>' + custAddress + '</b>',
       custNotes ? '• 📝 <b>ملاحظات الزبون:</b> <i>' + custNotes + '</i>' : null,
       '',
@@ -1020,6 +1025,8 @@ ${balDesc}${diffText}
       itemsLines.join('\n\n'),
       '',
       '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      (deliveryFeeVal > 0 || zoneLabel) ? '🧾 <b>مجموع الأجهزة:</b> ' + subtotalVal.toLocaleString('en-US') + ' ' + currency : null,
+      (deliveryFeeVal > 0 || zoneLabel) ? '🚚 <b>رسوم التوصيل' + (zoneLabel ? ' (' + escapeHtml(zoneLabel) + ')' : '') + ':</b> ' + (deliveryFeeVal > 0 ? deliveryFeeVal.toLocaleString('en-US') + ' ' + currency : 'مجاني') : null,
       '💰 <b>المجموع الإجمالي للطلب:</b> <b>' + totalStr + ' ' + currency + '</b>',
       '🚚 <b>طريقة الدفع:</b> الدفع عند الاستلام مع المعاينة والفحص',
       '⏳ <b>حالة الطلب في النظام:</b> <b>قيد المراجعة والاعتماد</b>',

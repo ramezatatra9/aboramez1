@@ -20,6 +20,10 @@
   let categoriesList = [];
   let brandsList = [];
   let offersList = [];
+  let deliveryZonesList = [];
+  let selectedDeliveryZoneId = '';
+  let selectedDeliveryCity = '';
+  let customDeliveryCity = '';
   let featuredConfig = {
     enabled: true,
     mode: 'auto',
@@ -179,6 +183,7 @@
         categoriesList = Array.isArray(data.categories) ? data.categories : [];
         brandsList = Array.isArray(data.brands) ? data.brands : [];
         offersList = Array.isArray(data.offers) ? data.offers : [];
+        deliveryZonesList = Array.isArray(data.deliveryZones) ? data.deliveryZones : [];
         if (data.featuredConfig && typeof data.featuredConfig === 'object') {
           featuredConfig = { ...featuredConfig, ...data.featuredConfig };
         }
@@ -1618,6 +1623,48 @@
       `;
     }).join('');
 
+    const activeZones = Array.isArray(deliveryZonesList) ? deliveryZonesList : [];
+    const hasZones = activeZones.length > 0;
+    const selectedZone = hasZones ? (activeZones.find(z => String(z.id) === String(selectedDeliveryZoneId)) || null) : null;
+    const deliveryFee = selectedZone ? Math.max(0, Math.round(parseFloat(selectedZone.price) || 0)) : 0;
+    const currencyLabel = companySettings.currency || 'شيكل';
+
+    const addressFieldsHtml = hasZones ? `
+        <div class="field">
+          <label for="orderDeliveryZone">المنطقة / المحافظة <span class="req">*</span></label>
+          <select id="orderDeliveryZone" required onchange="handleDeliveryZoneChange(this.value)">
+            <option value="">— اختر منطقة التوصيل —</option>
+            ${activeZones.map(z => {
+              const p = Math.max(0, Math.round(parseFloat(z.price) || 0));
+              const feeTxt = p > 0 ? `(+${p.toLocaleString('en-US')} ${currencyLabel})` : '(توصيل مجاني)';
+              return `<option value="${escapeAttr(z.id)}" ${String(selectedDeliveryZoneId) === String(z.id) ? 'selected' : ''}>${escapeHtml(z.name)} ${escapeHtml(feeTxt)}</option>`;
+            }).join('')}
+          </select>
+        </div>
+
+        <div class="field" id="orderCityFieldWrap" style="display:${selectedZone ? 'block' : 'none'}">
+          <label for="orderDeliveryCity">المدينة / القرية <span class="req">*</span></label>
+          <select id="orderDeliveryCity" onchange="handleDeliveryCityChange(this.value)">
+            ${buildCityOptionsHtml(selectedZone, selectedDeliveryCity)}
+          </select>
+        </div>
+
+        <div class="field" id="orderCustomCityWrap" style="display:${selectedZone && selectedDeliveryCity === '__other__' ? 'block' : 'none'}">
+          <label for="orderCustomCity">اسم المدينة / القرية <span class="req">*</span></label>
+          <input type="text" id="orderCustomCity" placeholder="اكتب اسم المدينة أو القرية..." value="${escapeAttr(customDeliveryCity)}" oninput="handleCustomDeliveryCityInput(this.value)">
+        </div>
+
+        <div class="field">
+          <label for="orderCustAddress">العنوان بالتفصيل (الحي / الشارع / علامة مميزة) <span class="req">*</span></label>
+          <input type="text" id="orderCustAddress" placeholder="مثال: قرب الدوار الرئيسي - عمارة النور" required autocomplete="street-address">
+        </div>
+    ` : `
+        <div class="field">
+          <label for="orderCustAddress">المدينة / العنوان بالتفصيل <span class="req">*</span></label>
+          <input type="text" id="orderCustAddress" placeholder="مثال: جنين - يعبد - الحي الشرقي" required autocomplete="street-address">
+        </div>
+    `;
+
     body.innerHTML = `
       <div>${itemsHtml}</div>
 
@@ -1637,10 +1684,7 @@
           <input type="tel" id="orderCustPhone" placeholder="مثال: 0599123456" required autocomplete="tel">
         </div>
 
-        <div class="field">
-          <label for="orderCustAddress">المدينة / العنوان بالتفصيل <span class="req">*</span></label>
-          <input type="text" id="orderCustAddress" placeholder="مثال: جنين - يعبد - الحي الشرقي" required autocomplete="street-address">
-        </div>
+        ${addressFieldsHtml}
 
         <div class="field">
           <label for="orderCustNotes">ملاحظات إضافية (اختياري)</label>
@@ -1649,8 +1693,7 @@
       </div>
     `;
 
-    const totalEl = document.getElementById('drawerTotalAmount');
-    if (totalEl) totalEl.innerHTML = formatMoney(totalAmount);
+    updateCartTotalsUI(totalAmount, selectedZone, deliveryFee);
 
     const submitBtn = document.getElementById('btnSubmitOrder');
     if (submitBtn) {
@@ -1659,19 +1702,118 @@
     }
   }
 
+  function buildCityOptionsHtml(zone, currentCity) {
+    if (!zone) return '<option value="">— اختر المدينة / القرية —</option>';
+    const cities = Array.isArray(zone.cities) ? zone.cities.filter(Boolean) : [];
+    const opts = ['<option value="">— اختر المدينة / القرية —</option>'];
+    cities.forEach(c => {
+      opts.push(`<option value="${escapeAttr(c)}" ${currentCity === c ? 'selected' : ''}>${escapeHtml(c)}</option>`);
+    });
+    opts.push(`<option value="__other__" ${currentCity === '__other__' ? 'selected' : ''}>مدينة / قرية أخرى...</option>`);
+    return opts.join('');
+  }
+
+  function getCartSubtotal() {
+    return cart.reduce((sum, it) => sum + (parseFloat(it.price) || 0) * (parseInt(it.qty) || 0), 0);
+  }
+
+  function updateCartTotalsUI(subtotalOverride, zoneOverride, feeOverride) {
+    const subtotal = subtotalOverride !== undefined ? subtotalOverride : getCartSubtotal();
+    const hasZones = Array.isArray(deliveryZonesList) && deliveryZonesList.length > 0;
+    const zone = zoneOverride !== undefined
+      ? zoneOverride
+      : (hasZones ? deliveryZonesList.find(z => String(z.id) === String(selectedDeliveryZoneId)) || null : null);
+    const fee = feeOverride !== undefined
+      ? feeOverride
+      : (zone ? Math.max(0, Math.round(parseFloat(zone.price) || 0)) : 0);
+    const grandTotal = subtotal + fee;
+
+    const breakdown = document.getElementById('drawerSummaryBreakdown');
+    const subtotalEl = document.getElementById('drawerSubtotalAmount');
+    const delivLabelEl = document.getElementById('drawerDeliveryLabel');
+    const delivAmountEl = document.getElementById('drawerDeliveryAmount');
+    const totalEl = document.getElementById('drawerTotalAmount');
+
+    if (breakdown) {
+      if (hasZones) {
+        breakdown.style.display = 'flex';
+        if (subtotalEl) subtotalEl.innerHTML = formatMoney(subtotal);
+        if (delivLabelEl) delivLabelEl.textContent = zone ? `التوصيل (${zone.name})` : 'رسوم التوصيل';
+        if (delivAmountEl) {
+          if (!zone) {
+            delivAmountEl.textContent = 'اختر المنطقة';
+            delivAmountEl.classList.add('muted');
+            delivAmountEl.classList.remove('free');
+          } else if (fee === 0) {
+            delivAmountEl.textContent = 'مجاني';
+            delivAmountEl.classList.remove('muted');
+            delivAmountEl.classList.add('free');
+          } else {
+            delivAmountEl.innerHTML = formatMoney(fee);
+            delivAmountEl.classList.remove('muted', 'free');
+          }
+        }
+      } else {
+        breakdown.style.display = 'none';
+      }
+    }
+
+    if (totalEl) totalEl.innerHTML = formatMoney(grandTotal);
+  }
+
+  function handleDeliveryZoneChange(zoneId) {
+    selectedDeliveryZoneId = String(zoneId || '');
+    selectedDeliveryCity = '';
+    customDeliveryCity = '';
+    const zone = (deliveryZonesList || []).find(z => String(z.id) === selectedDeliveryZoneId) || null;
+    const cityWrap = document.getElementById('orderCityFieldWrap');
+    const citySel = document.getElementById('orderDeliveryCity');
+    const customWrap = document.getElementById('orderCustomCityWrap');
+    const customInput = document.getElementById('orderCustomCity');
+    if (customWrap) customWrap.style.display = 'none';
+    if (customInput) customInput.value = '';
+    if (cityWrap && citySel) {
+      if (zone) {
+        cityWrap.style.display = 'block';
+        citySel.innerHTML = buildCityOptionsHtml(zone, '');
+        if (Array.isArray(zone.cities) && zone.cities.length === 1) {
+          citySel.value = zone.cities[0];
+          selectedDeliveryCity = zone.cities[0];
+        }
+      } else {
+        cityWrap.style.display = 'none';
+      }
+    }
+    updateCartTotalsUI();
+  }
+
+  function handleDeliveryCityChange(cityVal) {
+    selectedDeliveryCity = String(cityVal || '');
+    const customWrap = document.getElementById('orderCustomCityWrap');
+    if (customWrap) {
+      customWrap.style.display = selectedDeliveryCity === '__other__' ? 'block' : 'none';
+      if (selectedDeliveryCity === '__other__') {
+        document.getElementById('orderCustomCity')?.focus();
+      }
+    }
+  }
+
   async function submitStoreOrder() {
     if (!cart.length) return;
 
     const nameInput = document.getElementById('orderCustName');
     const phoneInput = document.getElementById('orderCustPhone');
+    const zoneInput = document.getElementById('orderDeliveryZone');
+    const cityInput = document.getElementById('orderDeliveryCity');
+    const customCityInput = document.getElementById('orderCustomCity');
     const addressInput = document.getElementById('orderCustAddress');
     const notesInput = document.getElementById('orderCustNotes');
 
-    [nameInput, phoneInput, addressInput].forEach(el => el?.classList.remove('field-error'));
+    [nameInput, phoneInput, zoneInput, cityInput, customCityInput, addressInput].forEach(el => el?.classList.remove('field-error'));
 
     const name = (nameInput?.value || '').trim();
     const phone = (phoneInput?.value || '').trim();
-    const address = (addressInput?.value || '').trim();
+    const addressDetail = (addressInput?.value || '').trim();
     const notes = (notesInput?.value || '').trim();
 
     if (!name) {
@@ -1686,7 +1828,49 @@
       showToast('يرجى إدخال رقم هاتف صحيح للتواصل', 'error');
       return;
     }
-    if (!address) {
+
+    const hasZones = Array.isArray(deliveryZonesList) && deliveryZonesList.length > 0;
+    let deliveryZoneId = '';
+    let deliveryZoneName = '';
+    let deliveryCity = '';
+    let fullAddress = addressDetail;
+
+    if (hasZones) {
+      deliveryZoneId = (zoneInput?.value || selectedDeliveryZoneId || '').trim();
+      const zone = deliveryZonesList.find(z => String(z.id) === deliveryZoneId) || null;
+      if (!zone) {
+        zoneInput?.classList.add('field-error');
+        zoneInput?.focus();
+        showToast('يرجى اختيار منطقة التوصيل لحساب رسوم التوصيل', 'error');
+        return;
+      }
+      deliveryZoneName = zone.name;
+      const rawCity = (cityInput?.value || selectedDeliveryCity || '').trim();
+      if (!rawCity) {
+        cityInput?.classList.add('field-error');
+        cityInput?.focus();
+        showToast('يرجى اختيار المدينة / القرية', 'error');
+        return;
+      }
+      if (rawCity === '__other__') {
+        deliveryCity = (customCityInput?.value || customDeliveryCity || '').trim();
+        if (!deliveryCity) {
+          customCityInput?.classList.add('field-error');
+          customCityInput?.focus();
+          showToast('يرجى كتابة اسم المدينة أو القرية', 'error');
+          return;
+        }
+      } else {
+        deliveryCity = rawCity;
+      }
+      if (!addressDetail) {
+        addressInput?.classList.add('field-error');
+        addressInput?.focus();
+        showToast('يرجى إدخال العنوان بالتفصيل (الحي / الشارع / علامة مميزة)', 'error');
+        return;
+      }
+      fullAddress = `${deliveryZoneName} - ${deliveryCity} - ${addressDetail}`;
+    } else if (!addressDetail) {
       addressInput?.classList.add('field-error');
       addressInput?.focus();
       showToast('يرجى إدخال العنوان بالتفصيل لتسليم الطلب', 'error');
@@ -1704,15 +1888,18 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customer: { name, phone, address, notes },
+          customer: { name, phone, address: fullAddress, notes, deliveryZoneId, deliveryCity },
           items: cart
         })
       });
 
       const data = await res.json();
       if (data && data.success) {
-        showOrderSuccessScreen(data.orderId, data.totalAmount, name, phone);
+        showOrderSuccessScreen(data.orderId, data.totalAmount, name, phone, data.deliveryFee || 0, data.deliveryZoneName || deliveryZoneName, data.deliveryCity || deliveryCity);
         cart = [];
+        selectedDeliveryZoneId = '';
+        selectedDeliveryCity = '';
+        customDeliveryCity = '';
         saveStorage(CART_KEY, cart);
         updateCartBadge();
       } else {
@@ -1732,13 +1919,16 @@
     }
   }
 
-  function showOrderSuccessScreen(orderId, total, name, phone) {
+  function showOrderSuccessScreen(orderId, total, name, phone, deliveryFee = 0, zoneName = '', cityName = '') {
     const body = document.getElementById('drawerBody');
     const footer = document.getElementById('drawerFooter');
     if (footer) footer.style.display = 'none';
     if (!body) return;
 
-    const waMsg = `مرحباً ${companySettings.name}،\nلقد قمت بإتمام طلب شراء عبر المتجر الإلكتروني.\nرقم الطلب: #${orderId}\nالاسم: ${name}\nالمجموع: ${formatMoneyPlain(total)}\nيرجى تأكيد موعد التوصيل والتسليم، شكراً لكم.`;
+    const feeLine = zoneName
+      ? `\nالمنطقة: ${zoneName}${cityName ? ' - ' + cityName : ''}\nرسوم التوصيل: ${deliveryFee > 0 ? formatMoneyPlain(deliveryFee) : 'مجاني'}`
+      : '';
+    const waMsg = `مرحباً ${companySettings.name}،\nلقد قمت بإتمام طلب شراء عبر المتجر الإلكتروني.\nرقم الطلب: #${orderId}\nالاسم: ${name}${feeLine}\nالمجموع الكلي: ${formatMoneyPlain(total)}\nيرجى تأكيد موعد التوصيل والتسليم، شكراً لكم.`;
     const waUrl = buildWaUrl(waMsg);
 
     body.innerHTML = `
@@ -1754,6 +1944,8 @@
         <div class="order-receipt">
           <div><strong>المشتري:</strong> ${escapeHtml(name)}</div>
           <div><strong>الهاتف:</strong> <span class="num-en">${escapeHtml(phone)}</span></div>
+          ${zoneName ? `<div><strong>منطقة التوصيل:</strong> ${escapeHtml(zoneName)}${cityName ? ' — ' + escapeHtml(cityName) : ''}</div>` : ''}
+          ${zoneName ? `<div><strong>رسوم التوصيل:</strong> ${deliveryFee > 0 ? formatMoneyPlain(deliveryFee) : 'مجاني'}</div>` : ''}
           <div><strong>المجموع الكلي:</strong> ${formatMoneyPlain(total)}</div>
           <div><strong>الدفع:</strong> نقداً عند الاستلام مع المعاينة</div>
         </div>
@@ -2137,6 +2329,9 @@
     addToCart,
     changeCartItemQty,
     removeCartItem,
+    handleDeliveryZoneChange,
+    handleDeliveryCityChange,
+    handleCustomDeliveryCityInput: (val) => { customDeliveryCity = String(val || ''); },
     submitStoreOrder,
     openQuickView,
     closeQuickView,

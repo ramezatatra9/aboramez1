@@ -923,12 +923,26 @@ app.get('/api/public/store-data', async (req, res) => {
       ...(storeConfig.featuredConfig || {})
     };
 
+    const activeDeliveryZones = (Array.isArray(storeConfig.deliveryZones) ? storeConfig.deliveryZones : [])
+      .filter(z => z && z.enabled !== false && String(z.name || '').trim())
+      .map((z, i) => ({
+        id: String(z.id || ('zone_' + i)),
+        name: String(z.name || '').trim(),
+        price: Math.max(0, Math.round(parseFloat(z.price) || 0)),
+        cities: Array.isArray(z.cities)
+          ? z.cities.map(c => String(c || '').trim()).filter(Boolean)
+          : String(z.cities || '').split(/[,،\n]+/).map(c => c.trim()).filter(Boolean),
+        sortOrder: parseInt(z.sortOrder) || (i + 1)
+      }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+
     res.json({
       success: true,
       products: publicProducts,
       categories: activeCategories,
       brands: activeBrands,
       offers: activeOffers,
+      deliveryZones: activeDeliveryZones,
       featuredConfig,
       popupOffer: storeConfig.popupOffer || { enabled: false },
       storeSettings: storeConfig.storeSettings || {},
@@ -994,7 +1008,31 @@ app.post('/api/public/orders', async (req, res) => {
     }
 
     // Ø­ÙØ¸ Ø§Ù„Ø·Ù„Ø¨ ÙÙŠ Ø§Ù„Ù†Ø¸Ø§Ù…
-    const newOrder = await dataStore.createOrder({ customer, items });
+    const storeConfig = typeof dataStore.getStoreConfigAsync === 'function'
+      ? await dataStore.getStoreConfigAsync()
+      : dataStore.getStoreConfig();
+    const configuredZones = Array.isArray(storeConfig?.deliveryZones) ? storeConfig.deliveryZones : [];
+    const reqZoneId = String(customer.deliveryZoneId || '').trim();
+    const matchedZone = reqZoneId
+      ? configuredZones.find(z => z && z.enabled !== false && String(z.id) === reqZoneId)
+      : null;
+    const deliveryFee = matchedZone ? Math.max(0, Math.round(parseFloat(matchedZone.price) || 0)) : 0;
+    const deliveryZoneName = matchedZone ? String(matchedZone.name || '').trim() : '';
+    const deliveryCity = String(customer.deliveryCity || '').trim();
+
+    const newOrder = await dataStore.createOrder({
+      customer: {
+        ...customer,
+        deliveryZoneId: matchedZone ? String(matchedZone.id) : '',
+        deliveryZoneName,
+        deliveryCity
+      },
+      items,
+      deliveryFee,
+      deliveryZoneId: matchedZone ? String(matchedZone.id) : '',
+      deliveryZoneName,
+      deliveryCity
+    });
 
     // Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
     const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
@@ -1022,6 +1060,10 @@ app.post('/api/public/orders', async (req, res) => {
     res.json({
       success: true,
       orderId: newOrder.id,
+      subtotal: newOrder.subtotal,
+      deliveryFee: newOrder.deliveryFee || 0,
+      deliveryZoneName: newOrder.deliveryZoneName || '',
+      deliveryCity: newOrder.deliveryCity || '',
       totalAmount: newOrder.totalAmount,
       createdAt: newOrder.createdAt,
       message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨Ùƒ Ø¨Ù†Ø¬Ø§Ø­! Ø±Ù‚Ù… Ø·Ù„Ø¨Ùƒ Ù‡Ùˆ: #' + newOrder.id + '. Ø³ÙŠØªÙ… Ø§Ù„ØªÙˆØ§ØµÙ„ Ù…Ø¹Ùƒ Ù‡Ø§ØªÙÙŠØ§Ù‹ Ù„ØªØ£ÙƒÙŠØ¯ Ù…ÙˆØ¹Ø¯ Ø§Ù„ØªÙˆØµÙŠÙ„.'
