@@ -527,19 +527,13 @@ html[data-theme="dark"] .ds-switch-track {
   flex: 1;
   padding: 10px 12px;
   border-radius: 11px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #dc2626;
+  border: 1px solid var(--adm-danger-border, #fecaca);
+  background: var(--adm-danger-soft, #fef2f2);
+  color: var(--adm-danger-text, #dc2626);
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 800;
   cursor: pointer;
-}
-
-html[data-theme="dark"] .ds-btn-reset {
-  background: rgba(239, 68, 68, 0.14);
-  border-color: rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
 }
 
 .ds-btn-done {
@@ -547,13 +541,13 @@ html[data-theme="dark"] .ds-btn-reset {
   padding: 10px 12px;
   border-radius: 11px;
   border: none;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  background: linear-gradient(135deg, var(--adm-primary, #2563eb), var(--adm-primary-hover, #1d4ed8));
   color: #ffffff;
   font-family: inherit;
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 4px 12px rgba(var(--adm-primary-rgb, 37, 99, 235), 0.3);
 }
 
 .ds-note {

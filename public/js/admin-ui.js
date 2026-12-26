@@ -1,25 +1,109 @@
-/* =========================================================
-   Abu Ramez Admin — Modern UI Controller (Theme & Sidebar)
-   ========================================================= */
+/* =====================================================================
+   Abu Ramez Admin — Modern UI Controller
+   Themes (6) • Accent Colors • Corner Radius • Pinned Favorites
+   Unified SVG Icons • Today Summary • Quick Action FAB • Shortcuts (?)
+   ===================================================================== */
 (function () {
-  const THEME_KEY = 'aboramez_admin_theme';
+  const THEME_KEY = 'aboramez_admin_theme';       // legacy light|dark
+  const THEME_ID_KEY = 'aboramez_admin_theme_id'; // 6 presets
+  const LAST_LIGHT_KEY = 'aboramez_admin_last_light_theme';
+  const LAST_DARK_KEY = 'aboramez_admin_last_dark_theme';
+  const ACCENT_KEY = 'aboramez_admin_accent';
+  const RADIUS_KEY = 'aboramez_admin_radius';
   const SIDEBAR_KEY = 'aboramez_admin_sidebar_collapsed';
+  const PINNED_KEY = 'aboramez_pinned_sections';
 
-  function getSavedTheme() {
+  const THEMES = {
+    'executive-blue': { label: 'أزرق تنفيذي', mode: 'light', bg: '#f4f7fb', primary: '#2563eb' },
+    'emerald-pos':    { label: 'أخضر زمردي',  mode: 'light', bg: '#f3f8f6', primary: '#059669' },
+    'warm-paper':     { label: 'عاجي دافئ',   mode: 'light', bg: '#f7f5f2', primary: '#b45309' },
+    'royal-indigo':   { label: 'بنفسجي عصري', mode: 'light', bg: '#f5f6fb', primary: '#4f46e5' },
+    'midnight-slate': { label: 'ليلي عميق',   mode: 'dark',  bg: '#0b1120', primary: '#3b82f6' },
+    'obsidian-gold':  { label: 'فحمي ذهبي',   mode: 'dark',  bg: '#111113', primary: '#d97706' }
+  };
+
+  const ACCENTS = ['default', 'blue', 'emerald', 'amber', 'crimson', 'violet'];
+  const RADII = ['sharp', 'soft', 'rounded'];
+
+  const NAV_LABELS = {
+    'catalog': 'كتالوج المنتجات',
+    'create-invoice': 'فاتورة جديدة',
+    'invoices-list': 'سجل الفواتير',
+    'receipts': 'سندات القبض والصرف',
+    'store-manager': 'إدارة المتجر والطلبات',
+    'customers': 'ديون وأرصدة الزبائن',
+    'inventory': 'الجرد والمخزون',
+    'warranties': 'الكفالات',
+    'dashboard': 'الإحصائيات والأرباح',
+    'brands-audit': 'أدوات التدقيق (الماركات)',
+    'settings': 'الإعدادات'
+  };
+
+  // Crisp unified 24x24 outline SVG icons for Android & iOS consistency
+  const SVG_ICONS = {
+    'home': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6h6v6"/></svg>',
+    'catalog': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
+    'create-invoice': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>',
+    'invoices-list': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
+    'receipts': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>',
+    'store-manager': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+    'customers': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    'inventory': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>',
+    'warranties': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>',
+    'dashboard': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
+    'brands-audit': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>',
+    'settings': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>',
+    'more': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>',
+    'search': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    'alert': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+    'plus': '<svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>'
+  };
+
+  function getSavedThemeId() {
     try {
-      return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+      const id = localStorage.getItem(THEME_ID_KEY);
+      if (id && THEMES[id]) return id;
+      return localStorage.getItem(THEME_KEY) === 'dark' ? 'midnight-slate' : 'executive-blue';
     } catch (e) {
-      return 'light';
+      return 'executive-blue';
     }
   }
 
-  function applyThemeUI(theme) {
-    const isDark = theme === 'dark';
+  function getSavedAccent() {
+    try {
+      const a = localStorage.getItem(ACCENT_KEY);
+      return ACCENTS.includes(a) ? a : 'default';
+    } catch (e) {
+      return 'default';
+    }
+  }
+
+  function getSavedRadius() {
+    try {
+      const r = localStorage.getItem(RADIUS_KEY);
+      return RADII.includes(r) ? r : 'soft';
+    } catch (e) {
+      return 'soft';
+    }
+  }
+
+  function applyThemeId(themeId) {
+    const id = THEMES[themeId] ? themeId : 'executive-blue';
+    const meta = THEMES[id];
+    const isDark = meta.mode === 'dark';
+
+    document.documentElement.setAttribute('data-theme-id', id);
     if (isDark) {
       document.documentElement.setAttribute('data-theme', 'dark');
     } else {
       document.documentElement.removeAttribute('data-theme');
     }
+
+    try {
+      localStorage.setItem(THEME_ID_KEY, id);
+      localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+      localStorage.setItem(isDark ? LAST_DARK_KEY : LAST_LIGHT_KEY, id);
+    } catch (e) {}
 
     const iconEl = document.getElementById('themeToggleIcon');
     const textEl = document.getElementById('themeToggleText');
@@ -28,17 +112,46 @@
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#0b1120' : '#2563eb');
+      metaTheme.setAttribute('content', isDark ? meta.bg : meta.primary);
     }
   }
 
-  function toggleAdminTheme() {
-    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-    const next = current === 'dark' ? 'light' : 'dark';
+  function applyAccent(accent) {
+    const val = ACCENTS.includes(accent) ? accent : 'default';
+    if (val === 'default') {
+      document.documentElement.removeAttribute('data-accent');
+    } else {
+      document.documentElement.setAttribute('data-accent', val);
+    }
     try {
-      localStorage.setItem(THEME_KEY, next);
+      localStorage.setItem(ACCENT_KEY, val);
     } catch (e) {}
-    applyThemeUI(next);
+  }
+
+  function applyRadius(radius) {
+    const val = RADII.includes(radius) ? radius : 'soft';
+    document.documentElement.setAttribute('data-radius', val);
+    try {
+      localStorage.setItem(RADIUS_KEY, val);
+    } catch (e) {}
+  }
+
+  function toggleAdminTheme() {
+    const currentId = getSavedThemeId();
+    const isDark = THEMES[currentId] && THEMES[currentId].mode === 'dark';
+    let target;
+    try {
+      target = isDark
+        ? (localStorage.getItem(LAST_LIGHT_KEY) || 'executive-blue')
+        : (localStorage.getItem(LAST_DARK_KEY) || 'midnight-slate');
+    } catch (e) {
+      target = isDark ? 'executive-blue' : 'midnight-slate';
+    }
+    if (!THEMES[target] || (THEMES[target].mode === 'dark') === isDark) {
+      target = isDark ? 'executive-blue' : 'midnight-slate';
+    }
+    applyThemeId(target);
+    if (typeof window.syncDisplaySettingsUI === 'function') window.syncDisplaySettingsUI();
   }
 
   function openAdminSidebarMobile() {
@@ -65,8 +178,284 @@
     } catch (e) {}
   }
 
+  // ─── Unified Inline SVG Icons for Sidebar & Bottom Nav ───
+  function enhanceNavIcons() {
+    document.querySelectorAll('.app-sidebar .nav-tab-btn[data-tab]').forEach(btn => {
+      const tab = btn.getAttribute('data-tab');
+      const iconSpan = btn.querySelector('span:first-child');
+      if (iconSpan && SVG_ICONS[tab] && !iconSpan.querySelector('svg')) {
+        iconSpan.innerHTML = SVG_ICONS[tab];
+      }
+    });
+
+    const homeBtnIcon = document.querySelector('#tabBtnHomeShortcut span:first-child');
+    if (homeBtnIcon && !homeBtnIcon.querySelector('svg')) {
+      homeBtnIcon.innerHTML = SVG_ICONS.home;
+    }
+
+    document.querySelectorAll('.mobile-bottom-nav .mob-nav-btn').forEach(btn => {
+      const tab = btn.getAttribute('data-tab');
+      const iconEl = btn.querySelector('.mob-nav-icon');
+      if (!iconEl || iconEl.querySelector('svg')) return;
+      if (tab && SVG_ICONS[tab]) {
+        iconEl.innerHTML = SVG_ICONS[tab];
+      } else if (btn.id === 'btnOpenMobMoreSheet') {
+        iconEl.innerHTML = SVG_ICONS.more;
+      }
+    });
+  }
+
+  // ─── Pinned Favorites (up to 3 top sections) ───
+  function loadPinned() {
+    try {
+      const raw = localStorage.getItem(PINNED_KEY);
+      if (!raw) return ['create-invoice', 'invoices-list', 'customers'];
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.filter(k => NAV_LABELS[k]).slice(0, 5) : [];
+    } catch (e) {
+      return ['create-invoice', 'invoices-list', 'customers'];
+    }
+  }
+
+  function savePinned(list) {
+    try {
+      localStorage.setItem(PINNED_KEY, JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  function togglePinSection(tabKey, ev) {
+    if (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    if (!NAV_LABELS[tabKey]) return;
+    let list = loadPinned();
+    const idx = list.indexOf(tabKey);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      if (list.length >= 4) list.shift();
+      list.push(tabKey);
+    }
+    savePinned(list);
+    renderPinnedFavorites();
+  }
+
+  function renderPinnedFavorites() {
+    const pinned = loadPinned();
+    const box = document.getElementById('sidebarFavoritesBox');
+    const listEl = document.getElementById('sidebarFavoritesList');
+    if (box && listEl) {
+      if (pinned.length === 0) {
+        box.style.display = 'none';
+        listEl.innerHTML = '';
+      } else {
+        box.style.display = '';
+        listEl.innerHTML = pinned.map(key => `
+          <button type="button" class="sidebar-fav-item" data-fav-tab="${key}" onclick="switchTab('${key}')">
+            <span style="display:inline-flex;align-items:center;">${SVG_ICONS[key] || '⭐'}</span>
+            <span class="fav-label">${NAV_LABELS[key] || key}</span>
+            <span class="fav-unpin" title="إزالة من المثبتة" onclick="window.togglePinSection('${key}', event)">✕</span>
+          </button>
+        `).join('');
+      }
+    }
+
+    // Add / sync star buttons on main sidebar tabs
+    document.querySelectorAll('.app-sidebar .nav-tab-btn[data-tab]').forEach(btn => {
+      const key = btn.getAttribute('data-tab');
+      if (!NAV_LABELS[key]) return;
+      let star = btn.querySelector('.nav-pin-star');
+      if (!star) {
+        star = document.createElement('span');
+        star.className = 'nav-pin-star';
+        star.setAttribute('role', 'button');
+        star.addEventListener('click', (ev) => togglePinSection(key, ev));
+        btn.appendChild(star);
+      }
+      const isPinned = pinned.includes(key);
+      star.classList.toggle('pinned', isPinned);
+      star.textContent = isPinned ? '★' : '☆';
+      star.title = isPinned ? 'إزالة من الأقسام المثبتة' : 'تثبيت في المفضلة أعلى القائمة';
+    });
+  }
+
+  // ─── Smart Home / Today Summary Strip ───
+  function goHomeToday() {
+    if (typeof window.switchTab === 'function') window.switchTab('catalog');
+    document.body.classList.remove('adm-hide-today-summary');
+    setTimeout(() => {
+      const el = document.getElementById('todaySummaryStrip');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }
+
+  function updateTodaySummary() {
+    const strip = document.getElementById('todaySummaryStrip');
+    if (!strip) return;
+
+    const appState = window.state || {};
+    const currency = (appState.settings && appState.settings.currency) || 'شيكل';
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    // 1. Today's sales & count
+    const invoices = Array.isArray(appState.invoices) ? appState.invoices : [];
+    const todaySalesInvoices = invoices.filter(inv => {
+      if (!inv || inv.isQuotation || inv.invoiceType === 'quotation') return false;
+      const isSale = inv.invoiceType === 'sales' || (!inv.invoiceType && inv.typeCode !== 'H' && inv.typeCode !== 'S' && inv.typeCode !== 'M');
+      if (!isSale) return false;
+      const d = String(inv.createdAt || inv.date || '').slice(0, 10);
+      return d === todayStr;
+    });
+    const todaySalesSum = todaySalesInvoices.reduce((acc, inv) => acc + (Number(inv.totalAmount ?? inv.finalTotal ?? inv.total) || 0), 0);
+
+    // 2. Pending store orders (from live badge or state)
+    const badgeEl = document.getElementById('adminPendingOrdersBadge');
+    const pendingOrders = badgeEl && badgeEl.style.display !== 'none'
+      ? (parseInt(badgeEl.textContent, 10) || 0)
+      : (Array.isArray(appState.storeOrders) ? appState.storeOrders.filter(o => o.status === 'pending' || o.status === 'new').length : 0);
+
+    // 3. Low stock products (<= 2 and > 0, or out of stock)
+    const products = Array.isArray(appState.products) ? appState.products : [];
+    const lowStockCount = products.filter(p => {
+      const s = parseInt(p.stock, 10) || 0;
+      return s > 0 && s <= 2;
+    }).length;
+    const outStockCount = products.filter(p => (parseInt(p.stock, 10) || 0) <= 0).length;
+
+    // 4. Customer debts
+    const customers = Array.isArray(appState.customers) ? appState.customers : [];
+    const debtorsCount = customers.filter(c => (Number(c.balance ?? c.debt) || 0) > 0).length;
+    const totalDebt = customers.reduce((acc, c) => {
+      const b = Number(c.balance ?? c.debt) || 0;
+      return b > 0 ? acc + b : acc;
+    }, 0);
+
+    const salesValEl = document.getElementById('todaySalesValue');
+    const salesSubEl = document.getElementById('todaySalesSub');
+    const ordersValEl = document.getElementById('todayOrdersValue');
+    const lowValEl = document.getElementById('todayLowStockValue');
+    const lowSubEl = document.getElementById('todayLowStockSub');
+    const debtValEl = document.getElementById('todayDebtValue');
+    const debtSubEl = document.getElementById('todayDebtSub');
+
+    if (salesValEl) salesValEl.textContent = `${todaySalesSum.toLocaleString('en-US')} ${currency}`;
+    if (salesSubEl) salesSubEl.textContent = `${todaySalesInvoices.length} فاتورة اليوم`;
+    if (ordersValEl) ordersValEl.textContent = `${pendingOrders} طلب`;
+    if (lowValEl) lowValEl.textContent = `${lowStockCount} منخفض`;
+    if (lowSubEl) lowSubEl.textContent = `${outStockCount} نفد من المخزون`;
+    if (debtValEl) debtValEl.textContent = `${Math.round(totalDebt).toLocaleString('en-US')} ${currency}`;
+    if (debtSubEl) debtSubEl.textContent = `${debtorsCount} زبون بذمة`;
+  }
+
+  // ─── Mobile Sticky Invoice Summary Bar Sync ───
+  function updateMobileInvoiceBar() {
+    const qtyEl = document.getElementById('sumTotalQty');
+    const amtEl = document.getElementById('sumTotalAmount');
+    const mQty = document.getElementById('mobStickyInvQty');
+    const mAmt = document.getElementById('mobStickyInvTotal');
+    if (mQty && qtyEl) mQty.textContent = qtyEl.textContent || '0 قطعة';
+    if (mAmt && amtEl) mAmt.textContent = amtEl.textContent || '0 شيكل';
+  }
+
+  function observeInvoiceSummary() {
+    const card = document.querySelector('#tab-create-invoice .invoice-summary-card');
+    if (!card || !window.MutationObserver) return;
+    const obs = new MutationObserver(updateMobileInvoiceBar);
+    obs.observe(card, { childList: true, subtree: true, characterData: true });
+    updateMobileInvoiceBar();
+  }
+
+  // ─── Floating Quick Action FAB (+) & Back-to-Top ───
+  function buildFabDOM() {
+    if (document.getElementById('admFabContainer')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'admFabContainer';
+    wrap.className = 'adm-fab-container';
+    wrap.innerHTML = `
+      <div class="adm-fab-menu" id="admFabMenu">
+        <button type="button" class="adm-fab-item" onclick="switchTab('create-invoice');window.toggleAdmFab(false);">
+          <span>🧾</span><span>فاتورة جديدة</span>
+        </button>
+        <button type="button" class="adm-fab-item" onclick="switchTab('receipts');window.toggleAdmFab(false);">
+          <span>💰</span><span>سند قبض</span>
+        </button>
+        <button type="button" class="adm-fab-item" onclick="if(typeof openAddProductModal==='function')openAddProductModal();window.toggleAdmFab(false);">
+          <span>📦</span><span>إضافة صنف</span>
+        </button>
+        <button type="button" class="adm-fab-item" onclick="if(typeof openGlobalSearchModal==='function')openGlobalSearchModal();window.toggleAdmFab(false);">
+          <span>🔍</span><span>بحث شامل</span>
+        </button>
+      </div>
+      <button type="button" class="adm-back-top-btn" id="admBackTopBtn" title="العودة للأعلى" aria-label="العودة للأعلى" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
+      <button type="button" class="adm-fab-main" id="admFabMainBtn" title="إجراء سريع" aria-label="إجراء سريع" onclick="window.toggleAdmFab()">+</button>
+    `;
+    document.body.appendChild(wrap);
+
+    window.addEventListener('scroll', () => {
+      const btn = document.getElementById('admBackTopBtn');
+      if (btn) btn.classList.toggle('visible', window.scrollY > 360);
+    }, { passive: true });
+
+    document.addEventListener('click', (e) => {
+      if (!wrap.contains(e.target)) wrap.classList.remove('open');
+    });
+  }
+
+  function toggleAdmFab(force) {
+    const wrap = document.getElementById('admFabContainer');
+    if (!wrap) return;
+    if (typeof force === 'boolean') {
+      wrap.classList.toggle('open', force);
+    } else {
+      wrap.classList.toggle('open');
+    }
+  }
+
+  // ─── Keyboard Shortcuts Guide Modal (?) ───
+  function buildShortcutsModal() {
+    if (document.getElementById('admShortcutsBackdrop')) return;
+    const el = document.createElement('div');
+    el.id = 'admShortcutsBackdrop';
+    el.className = 'adm-shortcuts-backdrop';
+    el.addEventListener('click', (e) => {
+      if (e.target === el) closeShortcutsModal();
+    });
+    el.innerHTML = `
+      <div class="adm-shortcuts-modal" role="dialog" aria-modal="true" aria-label="اختصارات لوحة المفاتيح">
+        <div class="adm-shortcuts-header">
+          <h3>⌨️ اختصارات لوحة المفاتيح</h3>
+          <button type="button" class="ds-close-btn" onclick="window.closeShortcutsModal()" aria-label="إغلاق">✕</button>
+        </div>
+        <div class="adm-shortcut-list">
+          <div class="adm-shortcut-row"><span>البحث الشامل في النظام</span><kbd>Ctrl + K</kbd></div>
+          <div class="adm-shortcut-row"><span>عرض دليل الاختصارات</span><kbd>?</kbd></div>
+          <div class="adm-shortcut-row"><span>إغلاق النوافذ / القوائم</span><kbd>Esc</kbd></div>
+          <div class="adm-shortcut-row"><span>فاتورة جديدة</span><kbd>Alt + N</kbd></div>
+          <div class="adm-shortcut-row"><span>كتالوج المنتجات</span><kbd>Alt + C</kbd></div>
+          <div class="adm-shortcut-row"><span>تخصيص العرض والثيمات</span><kbd>Alt + D</kbd></div>
+          <div class="adm-shortcut-row"><span>تبديل فاتح / داكن</span><kbd>Alt + T</kbd></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(el);
+  }
+
+  function openShortcutsModal() {
+    buildShortcutsModal();
+    const el = document.getElementById('admShortcutsBackdrop');
+    if (el) el.classList.add('open');
+  }
+
+  function closeShortcutsModal() {
+    const el = document.getElementById('admShortcutsBackdrop');
+    if (el) el.classList.remove('open');
+  }
+
   function initAdminModernUI() {
-    applyThemeUI(getSavedTheme());
+    applyThemeId(getSavedThemeId());
+    applyAccent(getSavedAccent());
+    applyRadius(getSavedRadius());
 
     try {
       if (window.innerWidth > 1024 && localStorage.getItem(SIDEBAR_KEY) === '1') {
@@ -74,10 +463,31 @@
       }
     } catch (e) {}
 
+    enhanceNavIcons();
+    renderPinnedFavorites();
+    buildFabDOM();
+    observeInvoiceSummary();
+    setTimeout(updateTodaySummary, 600);
+    setInterval(updateTodaySummary, 15000);
+
+    // Sync active tab attr on body for responsive FAB positioning
+    const syncActiveTabAttr = () => {
+      const activeSection = document.querySelector('.tab-content.active');
+      if (activeSection && activeSection.id) {
+        document.body.setAttribute('data-active-tab', activeSection.id.replace(/^tab-/, ''));
+      }
+    };
+    syncActiveTabAttr();
+    const mainEl = document.querySelector('main.app-container');
+    if (mainEl && window.MutationObserver) {
+      new MutationObserver(syncActiveTabAttr).observe(mainEl, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    }
+
     // Auto-close sidebar drawer on mobile/tablet after choosing a section
     const sidebar = document.getElementById('adminSidebar');
     if (sidebar) {
       sidebar.addEventListener('click', function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest('.nav-pin-star')) return;
         const btn = ev.target && ev.target.closest ? ev.target.closest('.nav-tab-btn') : null;
         if (btn && window.innerWidth <= 1024) {
           closeAdminSidebarMobile();
@@ -85,18 +495,58 @@
       });
     }
 
-    // Close mobile sidebar drawer on Escape
+    // Global keyboard shortcuts
     document.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape' && document.body.classList.contains('sidebar-mobile-open')) {
-        closeAdminSidebarMobile();
+      const tag = (ev.target && ev.target.tagName || '').toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || (ev.target && ev.target.isContentEditable);
+
+      if (ev.key === 'Escape') {
+        if (document.body.classList.contains('sidebar-mobile-open')) closeAdminSidebarMobile();
+        closeShortcutsModal();
+        toggleAdmFab(false);
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (ev.key === '?' || (ev.shiftKey && ev.key === '/')) {
+        ev.preventDefault();
+        openShortcutsModal();
+      } else if (ev.altKey && (ev.key === 'n' || ev.key === 'N')) {
+        ev.preventDefault();
+        if (typeof window.switchTab === 'function') window.switchTab('create-invoice');
+      } else if (ev.altKey && (ev.key === 'c' || ev.key === 'C')) {
+        ev.preventDefault();
+        if (typeof window.switchTab === 'function') window.switchTab('catalog');
+      } else if (ev.altKey && (ev.key === 'd' || ev.key === 'D')) {
+        ev.preventDefault();
+        if (typeof window.toggleDisplaySettings === 'function') window.toggleDisplaySettings();
+      } else if (ev.altKey && (ev.key === 't' || ev.key === 'T')) {
+        ev.preventDefault();
+        toggleAdminTheme();
       }
     });
   }
 
+  window.ADMIN_THEMES = THEMES;
+  window.applyAdminThemeId = applyThemeId;
+  window.getAdminThemeId = getSavedThemeId;
+  window.applyAdminAccent = applyAccent;
+  window.getAdminAccent = getSavedAccent;
+  window.applyAdminRadius = applyRadius;
+  window.getAdminRadius = getSavedRadius;
   window.toggleAdminTheme = toggleAdminTheme;
   window.toggleAdminSidebar = toggleAdminSidebar;
   window.openAdminSidebarMobile = openAdminSidebarMobile;
   window.closeAdminSidebarMobile = closeAdminSidebarMobile;
+  window.togglePinSection = togglePinSection;
+  window.renderPinnedFavorites = renderPinnedFavorites;
+  window.goHomeToday = goHomeToday;
+  window.updateTodaySummary = updateTodaySummary;
+  window.updateMobileInvoiceBar = updateMobileInvoiceBar;
+  window.toggleAdmFab = toggleAdmFab;
+  window.openShortcutsModal = openShortcutsModal;
+  window.closeShortcutsModal = closeShortcutsModal;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initAdminModernUI);

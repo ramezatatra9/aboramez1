@@ -1112,8 +1112,12 @@ const state = {
   dashboardPeriod: 'all',
   dashboardStartDate: '',
   dashboardEndDate: '',
-  lastDashboardStats: null
+  lastDashboardStats: null,
+
+  // فلتر المخزون السريع في الكتالوج
+  catalogStockFilter: 'all'
 };
+window.state = state;
 
 // -------------------------------------------------------------
 // =============================================================
@@ -1929,6 +1933,19 @@ function restoreFromExistingBackup(filename) {
 // إدارة المنتجات والكتالوج
 // -------------------------------------------------------------
 async function loadProducts() {
+  const catalogEl = document.getElementById('productsGridContainer');
+  if (catalogEl && (!state.products || state.products.length === 0) && !catalogEl.querySelector('.adm-skeleton-grid')) {
+    catalogEl.innerHTML = `<div class="adm-skeleton-grid">${
+      Array.from({ length: 8 }).map(() => `
+        <div class="adm-skeleton-card">
+          <div class="adm-skeleton-shimmer adm-sk-img"></div>
+          <div class="adm-skeleton-shimmer adm-sk-line short"></div>
+          <div class="adm-skeleton-shimmer adm-sk-line"></div>
+          <div class="adm-skeleton-shimmer adm-sk-box"></div>
+        </div>
+      `).join('')
+    }</div>`;
+  }
   try {
     const res = await fetch('/api/products', { cache: 'no-store' });
     const data = await res.json();
@@ -1950,6 +1967,7 @@ async function loadProducts() {
       updateCategoryChips();
       updateInvoiceDropdown();
       populateSystemBrandsDatalist();
+      if (typeof window.updateTodaySummary === 'function') window.updateTodaySummary();
     }
   } catch (err) {
     console.error('فشل تحميل المنتجات:', err);
@@ -2755,16 +2773,75 @@ function renderCatalog() {
   _renderCatalogTimer = setTimeout(_doRenderCatalog, 160);
 }
 
+function updateCatalogQuickFilterCounts() {
+  const all = state.products || [];
+  let inStock = 0, lowStock = 0, outStock = 0, recent = 0;
+  const recentCutoff = Date.now() - (14 * 24 * 60 * 60 * 1000);
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i];
+    const s = Math.max(0, parseInt(p.stock) || 0);
+    if (s > 0) inStock++;
+    else outStock++;
+    if (s > 0 && s < 3) lowStock++;
+    const ts = p.createdAt ? new Date(p.createdAt).getTime() : 0;
+    if (ts && ts >= recentCutoff) recent++;
+  }
+  if (recent === 0 && all.length > 0) recent = Math.min(20, all.length);
+
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  setTxt('qfCountAll', all.length);
+  setTxt('qfCountInStock', inStock);
+  setTxt('qfCountLowStock', lowStock);
+  setTxt('qfCountOutOfStock', outStock);
+  setTxt('qfCountRecent', recent);
+
+  document.querySelectorAll('#catalogQuickFilters .qf-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-stock-filter') === (state.catalogStockFilter || 'all'));
+  });
+}
+
+function setCatalogStockFilter(filter) {
+  state.catalogStockFilter = filter || 'all';
+  state.catalogCurrentPage = 1;
+  updateCatalogQuickFilterCounts();
+  renderCatalog();
+  const bar = document.getElementById('catalogQuickFilters');
+  if (bar && filter !== 'all') {
+    bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+window.setCatalogStockFilter = setCatalogStockFilter;
+
+function clearAllCatalogFilters() {
+  state.catalogSearch = '';
+  state.activeBrand = 'all';
+  state.activeMainCategory = 'all';
+  state.activeCategory = 'all';
+  state.catalogStockFilter = 'all';
+  state.catalogCurrentPage = 1;
+  const input = document.getElementById('catalogSearchInput');
+  if (input) input.value = '';
+  if (typeof renderBrandsRibbon === 'function') renderBrandsRibbon('catalog');
+  if (typeof updateCategoryChips === 'function') updateCategoryChips();
+  updateCatalogQuickFilterCounts();
+  renderCatalog();
+}
+window.clearAllCatalogFilters = clearAllCatalogFilters;
+
 function _doRenderCatalog() {
   const container = document.getElementById('productsGridContainer');
   if (!container) return;
 
-  // تطبيق نمط العرض المحفوظ (افتراضياً: 'list' صنف في كل صف)
+  updateCatalogQuickFilterCounts();
+
+  // تطبيق نمط العرض المحفوظ (list | grid | table)
   const viewMode = state.catalogViewMode || 'list';
-  container.classList.remove('view-list-mode', 'view-grid-mode');
-  container.classList.add(viewMode === 'list' ? 'view-list-mode' : 'view-grid-mode');
+  container.classList.remove('view-list-mode', 'view-grid-mode', 'view-table-mode');
+  container.classList.add(viewMode === 'table' ? 'view-table-mode' : (viewMode === 'grid' ? 'view-grid-mode' : 'view-list-mode'));
 
   const currency = state.settings.currency || 'شيكل';
+  const stockFilter = state.catalogStockFilter || 'all';
+  const recentCutoff = Date.now() - (14 * 24 * 60 * 60 * 1000);
 
   const catalogSearchWords = state.catalogSearch
     ? (typeof normalizeArabic === 'function' ? normalizeArabic(state.catalogSearch) : state.catalogSearch).split(/\s+/).filter(w => w.length > 0)
@@ -2787,7 +2864,13 @@ function _doRenderCatalog() {
       if (p.category !== state.activeCategory) return false;
     }
 
-    // 4. فلتر البحث السريع عالي الأداء (مُعالج مسبقاً بمطابقة كاملة للغة العربية)
+    // 4. فلتر المخزون السريع
+    const prodStock = Math.max(0, parseInt(p.stock) || 0);
+    if (stockFilter === 'in_stock' && prodStock <= 0) return false;
+    if (stockFilter === 'out_of_stock' && prodStock > 0) return false;
+    if (stockFilter === 'low_stock' && !(prodStock > 0 && prodStock < 3)) return false;
+
+    // 5. فلتر البحث السريع عالي الأداء (مُعالج مسبقاً بمطابقة كاملة للغة العربية)
     if (catalogSearchWords && catalogSearchWords.length > 0) {
       if (!p._searchBlobNorm) {
         p._searchBlobNorm = typeof normalizeArabic === 'function'
@@ -2802,25 +2885,43 @@ function _doRenderCatalog() {
     return true;
   });
 
-  // فرز الأصناف: المتوفر أولاً
-  filtered.sort((a, b) => {
-    const stockA = Math.max(0, parseInt(a.stock) || 0);
-    const stockB = Math.max(0, parseInt(b.stock) || 0);
-    const aAvailable = stockA > 0;
-    const bAvailable = stockB > 0;
-    if (aAvailable && !bAvailable) return -1;
-    if (!aAvailable && bAvailable) return 1;
-    return stockB - stockA;
-  });
+  if (stockFilter === 'recent') {
+    const dated = filtered.filter(p => p.createdAt && new Date(p.createdAt).getTime() >= recentCutoff);
+    if (dated.length > 0) {
+      filtered = dated.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else {
+      filtered = [...filtered].sort((a, b) => {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        if (tb !== ta) return tb - ta;
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      }).slice(0, 20);
+    }
+  } else {
+    // فرز الأصناف: المتوفر أولاً
+    filtered.sort((a, b) => {
+      const stockA = Math.max(0, parseInt(a.stock) || 0);
+      const stockB = Math.max(0, parseInt(b.stock) || 0);
+      const aAvailable = stockA > 0;
+      const bAvailable = stockB > 0;
+      if (aAvailable && !bAvailable) return -1;
+      if (!aAvailable && bAvailable) return 1;
+      return stockB - stockA;
+    });
+  }
 
   const totalCount = filtered.length;
 
   if (totalCount === 0) {
     container.innerHTML = `
-      <div class="empty-state" style="grid-column: 1 / -1;">
-        <div class="empty-state-icon">📦</div>
+      <div class="adm-empty-state">
+        <div class="adm-empty-icon">🔍</div>
         <h3>لم يتم العثور على أي منتجات مطابقة</h3>
-        <p>جرب تغيير الماركة أو القسم أو البحث بكلمات أخرى</p>
+        <p>جرب تغيير الماركة أو القسم أو فلتر المخزون أو البحث بكلمات أخرى</p>
+        <button type="button" class="btn btn-primary btn-sm" style="margin-top:0.5rem;" onclick="clearAllCatalogFilters()">
+          <span>↺</span>
+          <span>مسح البحث والفلاتر</span>
+        </button>
       </div>
     `;
     return;
@@ -2829,6 +2930,101 @@ function _doRenderCatalog() {
   const displayedCount = state.catalogCurrentPage * state.catalogPageSize;
   const pageProducts = filtered.slice(0, displayedCount);
   const zeroCount = filtered.reduce((acc, p) => acc + ((parseInt(p.stock) || 0) <= 0 ? 1 : 0), 0);
+
+  // بناء شريط الصفحات المشترك
+  let paginationHtml = '';
+  if (displayedCount < totalCount) {
+    paginationHtml = `
+      <div class="catalog-pagination-box" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.5rem; margin-top: 1rem; text-align: center; gap: 0.75rem;">
+        <div style="font-size: 0.92rem;">
+          تم عرض <strong>${Math.min(displayedCount, totalCount).toLocaleString('en-US')}</strong> من أصل <strong>${totalCount.toLocaleString('en-US')}</strong> منتج
+        </div>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: center;">
+          <button class="btn btn-primary" onclick="loadMoreCatalogProducts()">
+            <span>⬇️</span> عرض المزيد (24 منتج إضافي)
+          </button>
+          <button class="btn btn-secondary" onclick="loadAllCatalogProducts()">
+            <span>👁️</span> عرض جميع المنتجات (${totalCount.toLocaleString('en-US')})
+          </button>
+        </div>
+      </div>
+    `;
+  } else if (totalCount > state.catalogPageSize) {
+    paginationHtml = `
+      <div class="catalog-pagination-box" style="display: flex; justify-content: center; padding: 1.15rem; border-style: dashed; margin-top: 1rem; text-align: center;">
+        <span style="font-size: 0.88rem;">✨ تم عرض جميع الأصناف المطابقة بالكامل (${totalCount.toLocaleString('en-US')} منتج)</span>
+      </div>
+    `;
+  }
+
+  // نمط الجدول المضغوط (Table View Mode)
+  if (viewMode === 'table') {
+    const rowsHtml = pageProducts.map(prod => {
+      const cost = parseFloat(prod.costPrice) || 0;
+      const sell = parseFloat(prod.sellPrice) || 0;
+      const profit = sell - cost;
+      const profitMargin = sell > 0 ? ((profit / sell) * 100).toFixed(0) : 0;
+      const cartItem = state.cart.find(item => item.productId === prod.id);
+      const inCartQty = cartItem ? cartItem.quantity : 0;
+      const currentStock = Math.max(0, parseInt(prod.stock) || 0);
+      const isZeroStock = currentStock === 0;
+      const stockCls = isZeroStock ? 'zero' : (currentStock < 3 ? 'low' : 'ok');
+      const imageUrl = prod.image || DEFAULT_PRODUCT_IMG;
+      return `
+        <tr class="${isZeroStock ? 'is-out-of-stock' : ''}" onclick="openProductDetailSheet('${prod.id}')">
+          <td style="width:58px;"><img class="catalog-table-thumb" src="${imageUrl}" alt="${escapeHtml(prod.name)}" loading="lazy" onerror="this.src=DEFAULT_PRODUCT_IMG"></td>
+          <td><span class="product-code">${escapeHtml(prod.code || '—')}</span></td>
+          <td>
+            <div class="catalog-table-name">${escapeHtml(prod.name)}</div>
+            <div class="catalog-table-sub">${escapeHtml(prod.category || 'عام')}${prod.brand && prod.brand !== 'أخرى' ? ' • ' + escapeHtml(prod.brand) : ''}</div>
+          </td>
+          <td><span class="catalog-table-stock ${stockCls}">${isZeroStock ? 'نفد (0)' : currentStock}</span></td>
+          <td onclick="toggleCostPrice(event, '${prod.id}')" style="white-space:nowrap;">
+            <span class="cost-hidden-hint" id="costHint_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 إظهار</span>
+            <span class="cost-val" id="costVal_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'inline-flex' : 'none'};">${cost.toLocaleString('en-US')} ${currency}</span>
+          </td>
+          <td><span class="catalog-table-price">${sell.toLocaleString('en-US')} ${currency}</span></td>
+          <td style="white-space:nowrap;">
+            <div id="profitRow_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'flex' : 'none'}; color:var(--adm-success-text); font-weight:800; font-size:0.8rem;">+${profit.toLocaleString('en-US')} (${profitMargin}%)</div>
+          </td>
+          <td onclick="event.stopPropagation()" style="white-space:nowrap;">
+            <div style="display:inline-flex; align-items:center; gap:0.35rem;">
+              ${inCartQty > 0 ? `
+                <button class="btn btn-xs btn-secondary" onclick="updateCartQuantity('${prod.id}', ${inCartQty - 1})">-</button>
+                <strong style="min-width:20px; text-align:center;">${inCartQty}</strong>
+                <button class="btn btn-xs btn-primary" onclick="updateCartQuantity('${prod.id}', ${inCartQty + 1})">+</button>
+              ` : `
+                <button class="btn btn-xs ${isZeroStock ? 'btn-outline-danger' : 'btn-primary'}" onclick="addToCart('${prod.id}')">➕ أضف</button>
+              `}
+              <button class="btn btn-xs btn-secondary" onclick="openEditProductModal('${prod.id}')" title="تعديل المنتج">✏️</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="catalog-table-wrap">
+        <table class="catalog-compact-table">
+          <thead>
+            <tr>
+              <th>الصورة</th>
+              <th>الكود</th>
+              <th>اسم الصنف</th>
+              <th>المخزون</th>
+              <th>رأس المال</th>
+              <th>سعر البيع</th>
+              <th>الربح</th>
+              <th>إجراء</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      ${paginationHtml}
+    `;
+    return;
+  }
 
   let zeroDividerAdded = false;
   let cardsHtml = pageProducts.map(prod => {
@@ -2880,18 +3076,18 @@ function _doRenderCatalog() {
           </div>
           <h3 class="product-title" title="${escapeHtml(prod.name)}">${escapeHtml(prod.name)}</h3>
 
-          <!-- مصفوفة الأسعار الشفافة للموظفين -->
+          <!-- مصفوفة الأسعار الشفافة للموظفين (متوافقة 100% مع كل الثيمات) -->
           <div class="employee-pricing-box">
-            <div class="price-row prod-cost-field" style="cursor: pointer; background: #faf5ff; border: 1.5px dashed #c084fc; border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;" onclick="toggleCostPrice(event, '${prod.id}')" title="انقر لإظهار أو إخفاء سعر رأس المال لهذا الصنف">
-              <span class="price-label" style="color: #6b21a8; font-weight: 800; user-select: none; display: flex; align-items: center; gap: 4px;">
+            <div class="price-row prod-cost-field" onclick="toggleCostPrice(event, '${prod.id}')" title="انقر لإظهار أو إخفاء سعر رأس المال لهذا الصنف">
+              <span class="price-label">
                 <span>💰</span>
                 <span>رأس المال:</span>
               </span>
               <div style="display: flex; align-items: center; gap: 6px;">
-                <span class="cost-hidden-hint" id="costHint_${prod.id}" style="color: #7c3aed; font-size: 0.78rem; font-weight: 800; background: #ede9fe; padding: 2px 8px; border-radius: 6px; display: ${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 اضغط للإظهار</span>
-                <span class="price-val cost-val" id="costVal_${prod.id}" style="display: ${_allCatalogCapitalVisible ? 'inline-flex' : 'none'}; color: #dc2626; font-weight: 900; background: #fff1f2; padding: 2px 8px; border-radius: 6px; border: 1.5px solid #f87171; font-size: 0.95rem;">
+                <span class="cost-hidden-hint" id="costHint_${prod.id}" style="display: ${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 اضغط للإظهار</span>
+                <span class="price-val cost-val" id="costVal_${prod.id}" style="display: ${_allCatalogCapitalVisible ? 'inline-flex' : 'none'};">
                   ${cost.toLocaleString('en-US')} ${currency}
-                  <span style="font-size: 0.7em; color: #94a3b8; margin-right: 4px;">(👁 اضغط للإخفاء)</span>
+                  <span style="font-size: 0.7em; opacity: 0.75; margin-right: 4px;">(إخفاء)</span>
                 </span>
               </div>
             </div>
@@ -2925,32 +3121,7 @@ function _doRenderCatalog() {
     `;
   }).join('');
 
-  // شريط تحميل المزيد والصفحات
-  if (displayedCount < totalCount) {
-    cardsHtml += `
-      <div class="catalog-pagination-box" style="grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2rem; background: #fff; border-radius: 12px; border: 1px solid #e2e8f0; margin-top: 1rem; text-align: center; gap: 0.75rem;">
-        <div style="font-size: 0.95rem; color: #64748b;">
-          تم عرض <strong style="color: #0f172a;">${Math.min(displayedCount, totalCount).toLocaleString('en-US')}</strong> من أصل <strong style="color: #0f172a;">${totalCount.toLocaleString('en-US')}</strong> منتج
-        </div>
-        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: center;">
-          <button class="btn btn-primary" onclick="loadMoreCatalogProducts()">
-            <span>⬇️</span> عرض المزيد (24 منتج إضافي)
-          </button>
-          <button class="btn btn-secondary" onclick="loadAllCatalogProducts()">
-            <span>👁️</span> عرض جميع المنتجات (${totalCount.toLocaleString('en-US')})
-          </button>
-        </div>
-      </div>
-    `;
-  } else if (totalCount > state.catalogPageSize) {
-    cardsHtml += `
-      <div class="catalog-pagination-box" style="grid-column: 1 / -1; display: flex; justify-content: center; padding: 1.5rem; background: #f8fafc; border-radius: 12px; border: 1px dashed #cbd5e1; margin-top: 1rem; text-align: center;">
-        <span style="color: #64748b; font-size: 0.9rem;">✨ تم عرض جميع الأصناف المطابقة بالكامل (${totalCount.toLocaleString('en-US')} منتج)</span>
-      </div>
-    `;
-  }
-
-  container.innerHTML = cardsHtml;
+  container.innerHTML = cardsHtml + paginationHtml;
 }
 
 
@@ -6362,8 +6533,8 @@ function renderInventoryList() {
             <span>سعر البيع: <strong>${(p.sellPrice || 0).toLocaleString('en-US')} ${cur}</strong></span>
             <span class="inv-cost-field" onclick="toggleCostPrice(event, '${p.id}')" style="cursor: pointer; user-select: none;" title="انقر لإظهار أو إخفاء سعر رأس المال لهذا الصنف">
               <span style="color: #6b21a8; font-weight: 700;">💰 رأس المال:</span>
-              <span class="cost-hidden-hint" id="invCostHint_${p.id}" style="color: #7c3aed; font-size: 0.78rem; font-weight: 800; background: #ede9fe; padding: 2px 7px; border-radius: 4px; display: ${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 اضغط للإظهار</span>
-              <span class="cost-val" id="invCostVal_${p.id}" style="display: ${_allCatalogCapitalVisible ? 'inline-flex' : 'none'}; color: #dc2626; font-weight: 800; background: #fff1f2; padding: 2px 7px; border-radius: 4px; border: 1px solid #f87171; font-size: 0.88rem;">${(p.costPrice || 0).toLocaleString('en-US')} ${cur}</span>
+              <span class="cost-hidden-hint" id="invCostHint_${p.id}" style="display: ${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 اضغط للإظهار</span>
+              <span class="cost-val" id="invCostVal_${p.id}" style="display: ${_allCatalogCapitalVisible ? 'inline-flex' : 'none'};">${(p.costPrice || 0).toLocaleString('en-US')} ${cur}</span>
             </span>
           </div>
           <!-- لا يوجد زر عرض للعميل هنا - المعاينة تتم عبر الضغط على صورة المنتج في الكتالوج -->
@@ -10573,28 +10744,34 @@ document.addEventListener('DOMContentLoaded', () => {
 // =============================================================
 
 function setCatalogViewMode(mode) {
-  state.catalogViewMode = mode;
+  const validMode = ['list', 'grid', 'table'].includes(mode) ? mode : 'list';
+  state.catalogViewMode = validMode;
   try {
-    localStorage.setItem('aboramez_catalog_view_mode', mode);
+    localStorage.setItem('aboramez_catalog_view_mode', validMode);
   } catch(e) {}
   updateCatalogViewModeUI();
   renderCatalog();
+  if (typeof window.syncDisplaySettingsUI === 'function') window.syncDisplaySettingsUI();
 }
+window.setCatalogViewMode = setCatalogViewMode;
 
 function updateCatalogViewModeUI() {
-  const mode = state.catalogViewMode || (localStorage.getItem('aboramez_catalog_view_mode') || 'list');
+  const rawMode = state.catalogViewMode || (localStorage.getItem('aboramez_catalog_view_mode') || 'list');
+  const mode = ['list', 'grid', 'table'].includes(rawMode) ? rawMode : 'list';
   state.catalogViewMode = mode;
 
   const btnList = document.getElementById('btnViewList');
   const btnGrid = document.getElementById('btnViewGrid');
+  const btnTable = document.getElementById('btnViewTable');
   const container = document.getElementById('productsGridContainer');
 
   if (btnList) btnList.classList.toggle('active', mode === 'list');
   if (btnGrid) btnGrid.classList.toggle('active', mode === 'grid');
+  if (btnTable) btnTable.classList.toggle('active', mode === 'table');
 
   if (container) {
-    container.classList.remove('view-list-mode', 'view-grid-mode');
-    container.classList.add(mode === 'list' ? 'view-list-mode' : 'view-grid-mode');
+    container.classList.remove('view-list-mode', 'view-grid-mode', 'view-table-mode');
+    container.classList.add(mode === 'table' ? 'view-table-mode' : (mode === 'grid' ? 'view-grid-mode' : 'view-list-mode'));
   }
 }
 

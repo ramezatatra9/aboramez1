@@ -1,18 +1,20 @@
-/* =========================================================
-   Abu Ramez Admin — Display, Font, Zoom & Sections Customizer
+/* =====================================================================
+   Abu Ramez Admin — Display, Themes, Accent, Font, Zoom & Sections
    Persists automatically in localStorage & works immediately
    on Web, PWA, Android APK, and iOS IPA without rebuilding.
-   ========================================================= */
+   ===================================================================== */
 (function () {
   const STORAGE_KEY = 'aboramez_display_prefs_v1';
 
   const DEFAULT_PREFS = {
-    fontScale: 100,        // 80% - 140%
-    screenZoom: 100,       // 75% - 125%
+    fontScale: 100,           // 80% - 140%
+    screenZoom: 100,          // 75% - 125%
     contentWidth: 'standard', // compact | standard | wide | full
     density: 'comfortable',   // compact | comfortable | spacious
     hideBottomNav: false,
-    hiddenSections: []     // array of data-tab keys
+    hideTodaySummary: false,
+    hideFab: false,
+    hiddenSections: []        // array of data-tab keys
   };
 
   const WIDTH_MAP = {
@@ -22,17 +24,36 @@
     full: '100%'
   };
 
+  const THEME_CARDS = [
+    { id: 'executive-blue', label: 'الأزرق التنفيذي', bg: '#f4f7fb', primary: '#2563eb' },
+    { id: 'emerald-pos',    label: 'الأخضر الزمردي',  bg: '#f3f8f6', primary: '#059669' },
+    { id: 'warm-paper',     label: 'العاجي الدافئ',   bg: '#f7f5f2', primary: '#b45309' },
+    { id: 'royal-indigo',   label: 'البنفسجي العصري', bg: '#f5f6fb', primary: '#4f46e5' },
+    { id: 'midnight-slate', label: 'الليلي العميق',   bg: '#0b1120', primary: '#3b82f6' },
+    { id: 'obsidian-gold',  label: 'الفحمي الذهبي',   bg: '#111113', primary: '#d97706' }
+  ];
+
+  const ACCENT_OPTIONS = [
+    { id: 'default', label: 'لون الثيم الافتراضي', color: '' },
+    { id: 'blue',    label: 'أزرق',    color: '#2563eb' },
+    { id: 'emerald', label: 'أخضر',    color: '#059669' },
+    { id: 'amber',   label: 'كهرماني / ذهبي', color: '#d97706' },
+    { id: 'crimson', label: 'عنّابي',  color: '#be123c' },
+    { id: 'violet',  label: 'بنفسجي',  color: '#7c3aed' }
+  ];
+
+  // Ordered to match the reorganized 4-group sidebar
   const SECTIONS = [
     { key: 'catalog', icon: '📦', label: 'كتالوج المنتجات' },
-    { key: 'store-manager', icon: '🛍️', label: 'إدارة المتجر والطلبات' },
     { key: 'create-invoice', icon: '🧾', label: 'فاتورة جديدة' },
-    { key: 'receipts', icon: '💰', label: 'سند قبض' },
+    { key: 'invoices-list', icon: '📑', label: 'سجل الفواتير' },
+    { key: 'receipts', icon: '💰', label: 'سندات القبض والصرف' },
+    { key: 'store-manager', icon: '🛍️', label: 'إدارة المتجر والطلبات' },
     { key: 'customers', icon: '👥', label: 'ديون وأرصدة الزبائن' },
     { key: 'inventory', icon: '📋', label: 'الجرد والمخزون' },
-    { key: 'invoices-list', icon: '📑', label: 'سجل الفواتير' },
     { key: 'warranties', icon: '🛡️', label: 'الكفالات' },
-    { key: 'brands-audit', icon: '🏷️', label: 'مراجعة وتصنيف الماركات' },
     { key: 'dashboard', icon: '📊', label: 'الإحصائيات والأرباح' },
+    { key: 'brands-audit', icon: '🏷️', label: 'أدوات التدقيق (الماركات)' },
     { key: 'settings', icon: '⚙️', label: 'الإعدادات', locked: true }
   ];
 
@@ -57,6 +78,8 @@
         contentWidth: WIDTH_MAP[parsed.contentWidth] ? parsed.contentWidth : 'standard',
         density: ['compact', 'comfortable', 'spacious'].includes(parsed.density) ? parsed.density : 'comfortable',
         hideBottomNav: Boolean(parsed.hideBottomNav),
+        hideTodaySummary: Boolean(parsed.hideTodaySummary),
+        hideFab: Boolean(parsed.hideFab),
         hiddenSections: Array.from(new Set(hidden))
       };
     } catch (e) {
@@ -83,14 +106,13 @@
 
     if (!body) return;
 
-    // Density classes
     body.classList.remove('adm-density-compact', 'adm-density-comfortable', 'adm-density-spacious');
     body.classList.add('adm-density-' + prefs.density);
 
-    // Bottom nav visibility
     body.classList.toggle('adm-hide-bottom-nav', prefs.hideBottomNav);
+    body.classList.toggle('adm-hide-today-summary', prefs.hideTodaySummary);
+    body.classList.toggle('adm-hide-fab', prefs.hideFab);
 
-    // Sections visibility across sidebar, mobile bottom nav, mobile More sheet & header shortcut
     const hiddenSet = new Set(prefs.hiddenSections);
 
     document.querySelectorAll('.app-sidebar .nav-tab-btn[data-tab], .mobile-bottom-nav .mob-nav-btn[data-tab]').forEach(btn => {
@@ -121,6 +143,7 @@
       let currentLabel = null;
       let hasVisibleInGroup = false;
       children.forEach(el => {
+        if (el.classList.contains('sidebar-favorites-box')) return;
         if (el.classList.contains('sidebar-group-label')) {
           if (currentLabel) currentLabel.classList.toggle('adm-section-hidden', !hasVisibleInGroup);
           currentLabel = el;
@@ -132,7 +155,6 @@
       if (currentLabel) currentLabel.classList.toggle('adm-section-hidden', !hasVisibleInGroup);
     }
 
-    // If current active tab was hidden, move to first visible tab
     const activeBtn = document.querySelector('.app-sidebar .nav-tab-btn.active');
     if (activeBtn && hiddenSet.has(activeBtn.getAttribute('data-tab')) && typeof window.switchTab === 'function') {
       const fallbackBtn = document.querySelector('.app-sidebar .nav-tab-btn:not(.adm-section-hidden)');
@@ -168,8 +190,11 @@
   function resetPrefs() {
     prefs = { ...DEFAULT_PREFS, hiddenSections: [] };
     savePrefs();
+    if (typeof window.applyAdminThemeId === 'function') window.applyAdminThemeId('executive-blue');
+    if (typeof window.applyAdminAccent === 'function') window.applyAdminAccent('default');
+    if (typeof window.applyAdminRadius === 'function') window.applyAdminRadius('soft');
     applyPrefs();
-    showMiniToast('تمت إعادة إعدادات العرض والأقسام للوضع الافتراضي');
+    showMiniToast('تمت إعادة إعدادات العرض والثيمات للوضع الافتراضي');
   }
 
   function toggleSection(key, visible) {
@@ -179,7 +204,6 @@
     if (visible) {
       next.delete(key);
     } else {
-      // Keep at least one non-settings section or settings always visible
       next.add(key);
     }
     updatePref({ hiddenSections: Array.from(next) });
@@ -216,7 +240,6 @@
     const fontRange = drawer.querySelector('#dsFontRange');
     if (fontVal) fontVal.textContent = prefs.fontScale + '%';
     if (fontRange) fontRange.value = String(prefs.fontScale);
-
     drawer.querySelectorAll('[data-ds-font]').forEach(btn => {
       btn.classList.toggle('active', Number(btn.getAttribute('data-ds-font')) === prefs.fontScale);
     });
@@ -225,7 +248,6 @@
     const zoomRange = drawer.querySelector('#dsZoomRange');
     if (zoomVal) zoomVal.textContent = prefs.screenZoom + '%';
     if (zoomRange) zoomRange.value = String(prefs.screenZoom);
-
     drawer.querySelectorAll('[data-ds-zoom]').forEach(btn => {
       btn.classList.toggle('active', Number(btn.getAttribute('data-ds-zoom')) === prefs.screenZoom);
     });
@@ -238,13 +260,49 @@
       btn.classList.toggle('active', btn.getAttribute('data-ds-density') === prefs.density);
     });
 
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    drawer.querySelectorAll('[data-ds-theme]').forEach(btn => {
-      btn.classList.toggle('active', (btn.getAttribute('data-ds-theme') === 'dark') === isDark);
+    // 6 Preset Themes
+    const curTheme = typeof window.getAdminThemeId === 'function'
+      ? window.getAdminThemeId()
+      : (document.documentElement.getAttribute('data-theme-id') || 'executive-blue');
+    drawer.querySelectorAll('[data-ds-theme-id]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-ds-theme-id') === curTheme);
+    });
+
+    // Accent color
+    const curAccent = typeof window.getAdminAccent === 'function'
+      ? window.getAdminAccent()
+      : (document.documentElement.getAttribute('data-accent') || 'default');
+    drawer.querySelectorAll('[data-ds-accent]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-ds-accent') === curAccent);
+    });
+
+    // Radius
+    const curRadius = typeof window.getAdminRadius === 'function'
+      ? window.getAdminRadius()
+      : (document.documentElement.getAttribute('data-radius') || 'soft');
+    drawer.querySelectorAll('[data-ds-radius]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-ds-radius') === curRadius);
+    });
+
+    // Catalog view mode
+    let curCatalogView = 'list';
+    try {
+      curCatalogView = (window.state && window.state.catalogViewMode)
+        || localStorage.getItem('aboramez_catalog_view_mode')
+        || 'list';
+    } catch (e) {}
+    drawer.querySelectorAll('[data-ds-catalog-view]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-ds-catalog-view') === curCatalogView);
     });
 
     const bottomNavToggle = drawer.querySelector('#dsShowBottomNav');
     if (bottomNavToggle) bottomNavToggle.checked = !prefs.hideBottomNav;
+
+    const todayToggle = drawer.querySelector('#dsShowTodaySummary');
+    if (todayToggle) todayToggle.checked = !prefs.hideTodaySummary;
+
+    const fabToggle = drawer.querySelector('#dsShowFab');
+    if (fabToggle) fabToggle.checked = !prefs.hideFab;
 
     const sidebarToggle = drawer.querySelector('#dsSidebarBtnText');
     if (sidebarToggle) {
@@ -277,6 +335,22 @@
     backdrop.className = 'display-settings-backdrop';
     backdrop.addEventListener('click', closeDisplaySettings);
 
+    const themesHtml = THEME_CARDS.map(t => `
+      <button type="button" class="ds-theme-card" data-ds-theme-id="${t.id}">
+        <span class="ds-theme-swatch" style="background:${t.bg}; --swatch-primary:${t.primary};"></span>
+        <span>${t.label}</span>
+      </button>
+    `).join('');
+
+    const accentsHtml = ACCENT_OPTIONS.map(a => `
+      <button type="button"
+        class="ds-accent-dot ${a.id === 'default' ? 'is-default' : ''}"
+        data-ds-accent="${a.id}"
+        title="${a.label}"
+        aria-label="${a.label}"
+        ${a.color ? `style="background:${a.color};"` : ''}></button>
+    `).join('');
+
     const sectionsHtml = SECTIONS.map(s => `
       <label class="ds-toggle-row ${s.locked ? 'locked' : ''}">
         <span class="ds-toggle-info">
@@ -294,21 +368,57 @@
     const drawer = document.createElement('aside');
     drawer.id = 'displaySettingsDrawer';
     drawer.className = 'display-settings-drawer';
-    drawer.setAttribute('aria-label', 'إعدادات العرض وحجم الشاشة والأقسام');
+    drawer.setAttribute('aria-label', 'إعدادات العرض والثيمات والأقسام');
     drawer.innerHTML = `
       <div class="ds-handle"></div>
       <div class="ds-header">
         <div class="ds-header-title">
           <div class="ds-header-icon">🎛️</div>
           <div>
-            <h3>تخصيص العرض والشاشة</h3>
-            <p>تحكم فوري بحجم الخط والشاشة وأقسام التطبيق</p>
+            <h3>تخصيص العرض والثيمات</h3>
+            <p>تحكم فوري بالألوان والخط والشاشة وأقسام لوحة الإدارة</p>
           </div>
         </div>
         <button type="button" class="ds-close-btn" id="dsCloseBtn" aria-label="إغلاق">✕</button>
       </div>
 
       <div class="ds-body">
+        <!-- 6 Preset Themes -->
+        <div class="ds-group">
+          <div class="ds-group-header">
+            <span class="ds-group-title">🎨 الثيمات الجاهزة</span>
+          </div>
+          <div class="ds-theme-grid">
+            ${themesHtml}
+          </div>
+          <div class="ds-group-header" style="margin-top: 6px; margin-bottom: 6px;">
+            <span class="ds-group-title" style="font-size: 12px;">✨ لون التمييز (مستقل)</span>
+          </div>
+          <div class="ds-accent-row">
+            ${accentsHtml}
+          </div>
+        </div>
+
+        <!-- Corner Radius & Catalog View Mode -->
+        <div class="ds-group">
+          <div class="ds-group-header">
+            <span class="ds-group-title">⬜ استدارة الزوايا</span>
+          </div>
+          <div class="ds-chip-grid cols-3" style="margin-bottom: 10px;">
+            <button type="button" class="ds-chip" data-ds-radius="sharp">حادّ عصري</button>
+            <button type="button" class="ds-chip" data-ds-radius="soft">ناعم</button>
+            <button type="button" class="ds-chip" data-ds-radius="rounded">دائري</button>
+          </div>
+          <div class="ds-group-header" style="margin-bottom: 6px;">
+            <span class="ds-group-title">🗂️ نمط عرض الكتالوج</span>
+          </div>
+          <div class="ds-chip-grid cols-3">
+            <button type="button" class="ds-chip" data-ds-catalog-view="list">📋 قائمة</button>
+            <button type="button" class="ds-chip" data-ds-catalog-view="grid">🔲 شبكة</button>
+            <button type="button" class="ds-chip" data-ds-catalog-view="table">📊 جدول</button>
+          </div>
+        </div>
+
         <!-- Font Size -->
         <div class="ds-group">
           <div class="ds-group-header">
@@ -372,14 +482,10 @@
           </div>
         </div>
 
-        <!-- Theme & Layout Quick Controls -->
+        <!-- Layout Quick Controls -->
         <div class="ds-group">
           <div class="ds-group-header">
-            <span class="ds-group-title">🎨 المظهر والتخطيط</span>
-          </div>
-          <div class="ds-chip-grid cols-2" style="margin-bottom: 8px;">
-            <button type="button" class="ds-chip" data-ds-theme="light">☀️ فاتح</button>
-            <button type="button" class="ds-chip" data-ds-theme="dark">🌙 داكن</button>
+            <span class="ds-group-title">⚙️ التخطيط والأدوات السريعة</span>
           </div>
           <div class="ds-action-row" style="margin-bottom: 8px;">
             <button type="button" class="ds-action-btn" id="dsSidebarBtn">
@@ -391,16 +497,42 @@
               <span id="dsFullscreenBtnText">تفعيل ملء الشاشة</span>
             </button>
           </div>
-          <label class="ds-toggle-row">
-            <span class="ds-toggle-info">
-              <span>📱</span>
-              <span>إظهار الشريط السفلي على الجوال</span>
-            </span>
-            <span class="ds-switch">
-              <input type="checkbox" id="dsShowBottomNav" checked>
-              <span class="ds-switch-track"></span>
-            </span>
-          </label>
+          <div class="ds-toggle-list">
+            <label class="ds-toggle-row">
+              <span class="ds-toggle-info">
+                <span>⚡</span>
+                <span>إظهار شريط ملخص اليوم السريع</span>
+              </span>
+              <span class="ds-switch">
+                <input type="checkbox" id="dsShowTodaySummary" checked>
+                <span class="ds-switch-track"></span>
+              </span>
+            </label>
+            <label class="ds-toggle-row">
+              <span class="ds-toggle-info">
+                <span>➕</span>
+                <span>إظهار زر الإجراء السريع العائم (+)</span>
+              </span>
+              <span class="ds-switch">
+                <input type="checkbox" id="dsShowFab" checked>
+                <span class="ds-switch-track"></span>
+              </span>
+            </label>
+            <label class="ds-toggle-row">
+              <span class="ds-toggle-info">
+                <span>📱</span>
+                <span>إظهار الشريط السفلي على الجوال</span>
+              </span>
+              <span class="ds-switch">
+                <input type="checkbox" id="dsShowBottomNav" checked>
+                <span class="ds-switch-track"></span>
+              </span>
+            </label>
+          </div>
+          <button type="button" class="ds-action-btn" id="dsShortcutsBtn" style="width:100%; margin-top:8px;">
+            <span>⌨️</span>
+            <span>دليل اختصارات لوحة المفاتيح (?)</span>
+          </button>
         </div>
 
         <!-- Sections Visibility -->
@@ -417,7 +549,7 @@
           </div>
         </div>
 
-        <p class="ds-note">تُحفظ الإعدادات تلقائياً على هذا الجهاز ولا تؤثر على الطباعة أو ملفات الـ PDF أو المتجر العام.</p>
+        <p class="ds-note">تُحفظ جميع التعديلات تلقائياً على هذا الجهاز ولا تؤثر على الطباعة أو الـ PDF أو متجر الزبائن العام.</p>
       </div>
 
       <div class="ds-footer">
@@ -434,6 +566,42 @@
     drawer.querySelector('#dsDoneBtn').addEventListener('click', closeDisplaySettings);
     drawer.querySelector('#dsResetBtn').addEventListener('click', resetPrefs);
     drawer.querySelector('#dsShowAllSections').addEventListener('click', showAllSections);
+
+    drawer.querySelectorAll('[data-ds-theme-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-ds-theme-id');
+        if (typeof window.applyAdminThemeId === 'function') window.applyAdminThemeId(id);
+        syncPanelUI();
+      });
+    });
+
+    drawer.querySelectorAll('[data-ds-accent]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const acc = btn.getAttribute('data-ds-accent');
+        if (typeof window.applyAdminAccent === 'function') window.applyAdminAccent(acc);
+        syncPanelUI();
+      });
+    });
+
+    drawer.querySelectorAll('[data-ds-radius]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r = btn.getAttribute('data-ds-radius');
+        if (typeof window.applyAdminRadius === 'function') window.applyAdminRadius(r);
+        syncPanelUI();
+      });
+    });
+
+    drawer.querySelectorAll('[data-ds-catalog-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-ds-catalog-view');
+        if (typeof window.setCatalogViewMode === 'function') {
+          window.setCatalogViewMode(mode);
+        } else {
+          try { localStorage.setItem('aboramez_catalog_view_mode', mode); } catch (e) {}
+        }
+        syncPanelUI();
+      });
+    });
 
     drawer.querySelector('#dsFontRange').addEventListener('input', e => {
       updatePref({ fontScale: clamp(e.target.value, 80, 140, 100) });
@@ -469,17 +637,6 @@
       btn.addEventListener('click', () => updatePref({ density: btn.getAttribute('data-ds-density') }));
     });
 
-    drawer.querySelectorAll('[data-ds-theme]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const wantDark = btn.getAttribute('data-ds-theme') === 'dark';
-        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        if (wantDark !== isDark && typeof window.toggleAdminTheme === 'function') {
-          window.toggleAdminTheme();
-        }
-        syncPanelUI();
-      });
-    });
-
     drawer.querySelector('#dsSidebarBtn').addEventListener('click', () => {
       if (typeof window.toggleAdminSidebar === 'function') window.toggleAdminSidebar();
       syncPanelUI();
@@ -490,8 +647,21 @@
       setTimeout(syncPanelUI, 150);
     });
 
+    drawer.querySelector('#dsShowTodaySummary').addEventListener('change', e => {
+      updatePref({ hideTodaySummary: !e.target.checked });
+    });
+
+    drawer.querySelector('#dsShowFab').addEventListener('change', e => {
+      updatePref({ hideFab: !e.target.checked });
+    });
+
     drawer.querySelector('#dsShowBottomNav').addEventListener('change', e => {
       updatePref({ hideBottomNav: !e.target.checked });
+    });
+
+    drawer.querySelector('#dsShortcutsBtn').addEventListener('click', () => {
+      closeDisplaySettings();
+      if (typeof window.openShortcutsModal === 'function') window.openShortcutsModal();
     });
 
     drawer.querySelectorAll('[data-ds-sec]').forEach(cb => {
@@ -546,6 +716,7 @@
   window.closeDisplaySettings = closeDisplaySettings;
   window.toggleDisplaySettings = toggleDisplaySettings;
   window.resetDisplaySettings = resetPrefs;
+  window.syncDisplaySettingsUI = syncPanelUI;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

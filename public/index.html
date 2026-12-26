@@ -18,9 +18,21 @@
   <script>
     (function() {
       try {
+        var savedThemeId = localStorage.getItem('aboramez_admin_theme_id');
         var savedTheme = localStorage.getItem('aboramez_admin_theme');
-        if (savedTheme === 'dark') {
+        var darkIds = { 'midnight-slate': true, 'obsidian-gold': true };
+        var themeId = savedThemeId || (savedTheme === 'dark' ? 'midnight-slate' : 'executive-blue');
+        document.documentElement.setAttribute('data-theme-id', themeId);
+        if (darkIds[themeId] || (!savedThemeId && savedTheme === 'dark')) {
           document.documentElement.setAttribute('data-theme', 'dark');
+        }
+        var savedAccent = localStorage.getItem('aboramez_admin_accent');
+        if (savedAccent && savedAccent !== 'default') {
+          document.documentElement.setAttribute('data-accent', savedAccent);
+        }
+        var savedRadius = localStorage.getItem('aboramez_admin_radius');
+        if (savedRadius) {
+          document.documentElement.setAttribute('data-radius', savedRadius);
         }
       } catch (e) {}
       // Inline fallback: if pin-barcode.js fails to load or crashes, these still work
@@ -79,8 +91,9 @@
   <link rel="preload" href="/fonts/InterVariable.woff2?v=4.1" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   <link rel="stylesheet" href="/css/style.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/admin-modern.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/display-settings.css?v=12.6.0">
+  <link rel="stylesheet" href="/css/admin-modern.css?v=12.7.0">
+  <link rel="stylesheet" href="/css/display-settings.css?v=12.7.0">
+  <link rel="stylesheet" href="/css/admin-themes.css?v=12.7.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -328,17 +341,22 @@
 
       <div class="sidebar-scroll-area">
         <nav class="nav-tabs sidebar-nav" role="tablist">
-          <div class="sidebar-group-label">المبيعات والمتجر</div>
+          <!-- قسم المفضلة / المثبتة -->
+          <div class="sidebar-favorites-box" id="sidebarFavoritesBox" style="display:none;">
+            <div class="sidebar-group-label" style="padding-top:0;">⭐ المفضلة / المثبتة</div>
+            <div class="sidebar-favorites-list" id="sidebarFavoritesList"></div>
+          </div>
+
+          <div class="sidebar-group-label">اليومي والبيع</div>
+
+          <button type="button" class="nav-tab-btn" id="tabBtnHomeShortcut" onclick="if(window.goHomeToday)window.goHomeToday()" title="الرئيسية / ملخص اليوم">
+            <span>🏠</span>
+            <span>الرئيسية / اليوم</span>
+          </button>
 
           <button class="nav-tab-btn active" data-tab="catalog" id="tabBtnCatalog" title="كتالوج المنتجات">
             <span>📦</span>
             <span>كتالوج المنتجات</span>
-          </button>
-
-          <button class="nav-tab-btn nav-tab-store" data-tab="store-manager" id="tabBtnStoreManager" title="إدارة المتجر والطلبات">
-            <span>🛍️</span>
-            <span>إدارة المتجر والطلبات</span>
-            <span class="badge" id="adminPendingOrdersBadge" style="display:none; background:#ef4444; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px;">0</span>
           </button>
 
           <button class="nav-tab-btn" data-tab="create-invoice" id="tabBtnCreateInvoice" title="فاتورة جديدة">
@@ -347,12 +365,25 @@
             <span class="badge badge-primary" id="cartCountBadge" style="display:none;">0</span>
           </button>
 
-          <button class="nav-tab-btn" data-tab="receipts" id="tabBtnReceipts" title="سند قبض">
-            <span>💰</span>
-            <span>سند قبض</span>
+          <button class="nav-tab-btn" data-tab="invoices-list" id="tabBtnInvoicesList" title="سجل الفواتير">
+            <span>📑</span>
+            <span>سجل الفواتير</span>
           </button>
 
-          <div class="sidebar-group-label">المخزون والعملاء</div>
+          <button class="nav-tab-btn" data-tab="receipts" id="tabBtnReceipts" title="سندات القبض والصرف">
+            <span>💰</span>
+            <span>سندات القبض والصرف</span>
+          </button>
+
+          <div class="sidebar-group-label">المتجر الإلكتروني</div>
+
+          <button class="nav-tab-btn nav-tab-store" data-tab="store-manager" id="tabBtnStoreManager" title="إدارة المتجر والطلبات">
+            <span>🛍️</span>
+            <span>إدارة المتجر والطلبات</span>
+            <span class="badge" id="adminPendingOrdersBadge" style="display:none; background:#ef4444; color:#fff; font-size:0.7rem; padding:2px 6px; border-radius:10px;">0</span>
+          </button>
+
+          <div class="sidebar-group-label">الزبائن والمستودع</div>
 
           <button class="nav-tab-btn" data-tab="customers" id="tabBtnCustomers" title="ديون وأرصدة الزبائن">
             <span>👥</span>
@@ -366,28 +397,23 @@
             <span class="badge badge-warning" id="inventoryModifiedBadge" style="display:none;">0</span>
           </button>
 
-          <button class="nav-tab-btn" data-tab="invoices-list" id="tabBtnInvoicesList" title="سجل الفواتير">
-            <span>📑</span>
-            <span>سجل الفواتير</span>
-          </button>
-
           <button class="nav-tab-btn" data-tab="warranties" id="tabBtnWarranties" title="الكفالات">
             <span>🛡️</span>
             <span>الكفالات</span>
             <span class="badge badge-warning" id="activeWarrantiesBadge" style="display:none;">0</span>
           </button>
 
-          <button class="nav-tab-btn" data-tab="brands-audit" id="tabBtnBrandsAudit" title="مراجعة وتصنيف الماركات">
-            <span>🏷️</span>
-            <span>مراجعة وتصنيف الماركات</span>
-            <span class="badge badge-warning" id="brandsAuditBadge" style="display:none;">0</span>
-          </button>
-
-          <div class="sidebar-group-label">التقارير والإعدادات</div>
+          <div class="sidebar-group-label">الإدارة والأدوات</div>
 
           <button class="nav-tab-btn" data-tab="dashboard" id="tabBtnDashboard" title="الإحصائيات والأرباح">
             <span>📊</span>
             <span>الإحصائيات والأرباح</span>
+          </button>
+
+          <button class="nav-tab-btn" data-tab="brands-audit" id="tabBtnBrandsAudit" title="أدوات التدقيق (الماركات)">
+            <span>🏷️</span>
+            <span>أدوات التدقيق (الماركات)</span>
+            <span class="badge badge-warning" id="brandsAuditBadge" style="display:none;">0</span>
           </button>
 
           <button class="nav-tab-btn" data-tab="settings" id="tabBtnSettings" title="الإعدادات">
@@ -412,10 +438,13 @@
             <span id="dbStatusText">قاعدة البيانات: جاري الفحص...</span>
           </div>
         </div>
-        <div style="font-size: 0.7rem; font-weight: 700; color: var(--adm-text-muted); display: flex; justify-content: space-between; align-items: center; padding-top: 0.25rem; border-top: 1px dashed var(--adm-border);">
-          <span>اختصار البحث الشامل</span>
-          <kbd style="background: var(--adm-bg-muted); border: 1px solid var(--adm-border-strong); border-radius: 5px; padding: 1px 6px; font-size: 0.68rem; color: var(--adm-text-secondary); font-family: monospace;">Ctrl + K</kbd>
-        </div>
+        <button type="button" onclick="if(window.openShortcutsModal)window.openShortcutsModal()" style="width:100%; background:transparent; border:none; border-top: 1px dashed var(--adm-border); font-family:inherit; font-size: 0.7rem; font-weight: 700; color: var(--adm-text-muted); display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0 0; cursor: pointer;" title="عرض جميع اختصارات لوحة المفاتيح (?)">
+          <span>اختصارات البحث والنظام</span>
+          <span style="display:inline-flex; gap:4px;">
+            <kbd style="background: var(--adm-bg-muted); border: 1px solid var(--adm-border-strong); border-radius: 5px; padding: 1px 6px; font-size: 0.66rem; color: var(--adm-text-secondary); font-family: monospace;">Ctrl+K</kbd>
+            <kbd style="background: var(--adm-bg-muted); border: 1px solid var(--adm-border-strong); border-radius: 5px; padding: 1px 5px; font-size: 0.66rem; color: var(--adm-text-secondary); font-family: monospace;">?</kbd>
+          </span>
+        </button>
       </div>
     </aside>
 
@@ -517,6 +546,65 @@
           <button type="button" class="btn btn-sm btn-primary" onclick="openAddProductModal()">➕ صنف جديد</button>
         </div>
       </div>
+
+      <!-- ملخص اليوم السريع + 4 أزرار وصول سريع (قابل للإخفاء من زر العرض) -->
+      <div class="today-summary-strip" id="todaySummaryStrip">
+        <div class="today-summary-head">
+          <div class="today-summary-title">
+            <span>⚡</span>
+            <span>ملخص اليوم السريع</span>
+          </div>
+          <div class="today-quick-actions">
+            <button type="button" class="today-qa-btn primary" onclick="switchTab('create-invoice')">🧾 فاتورة جديدة</button>
+            <button type="button" class="today-qa-btn" onclick="switchTab('receipts')">💰 سند قبض</button>
+            <button type="button" class="today-qa-btn" onclick="openAddProductModal()">➕ إضافة صنف</button>
+            <button type="button" class="today-qa-btn" onclick="openGlobalSearchModal()">🔍 بحث شامل</button>
+          </div>
+        </div>
+        <div class="today-summary-grid">
+          <button type="button" class="today-summary-card" onclick="switchTab('invoices-list')">
+            <div class="today-card-icon is-sales">
+              <svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            </div>
+            <div class="today-card-meta">
+              <span class="today-summary-label">مبيعات اليوم</span>
+              <span class="today-summary-val" id="todaySalesValue">—</span>
+              <span class="today-summary-sub" id="todaySalesSub">جاري الحساب...</span>
+            </div>
+          </button>
+          <button type="button" class="today-summary-card" onclick="switchTab('store-manager')">
+            <div class="today-card-icon is-orders">
+              <svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            </div>
+            <div class="today-card-meta">
+              <span class="today-summary-label">طلبات المتجر المعلّقة</span>
+              <span class="today-summary-val" id="todayOrdersValue">0 طلب</span>
+              <span class="today-summary-sub">اضغط لإدارة الطلبات</span>
+            </div>
+          </button>
+          <button type="button" class="today-summary-card" onclick="if(window.setCatalogStockFilter)window.setCatalogStockFilter('low_stock')">
+            <div class="today-card-icon is-low">
+              <svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            </div>
+            <div class="today-card-meta">
+              <span class="today-summary-label">أصناف قاربت على النفاد</span>
+              <span class="today-summary-val" id="todayLowStockValue">—</span>
+              <span class="today-summary-sub" id="todayLowStockSub">اضغط لعرضها</span>
+            </div>
+          </button>
+          <button type="button" class="today-summary-card" onclick="switchTab('customers')">
+            <div class="today-card-icon is-debt">
+              <svg class="adm-nav-svg" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div class="today-card-meta">
+              <span class="today-summary-label">ديون مستحقة للزبائن</span>
+              <span class="today-summary-val" id="todayDebtValue">—</span>
+              <span class="today-summary-sub" id="todayDebtSub">كشف الأرصدة والذمم</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
       <!-- Toolbar: Search & Action -->
       <div class="catalog-toolbar" style="margin-bottom: 0.75rem;">
         <div class="search-box" style="flex: 1; min-width: 260px;">
@@ -525,11 +613,6 @@
         </div>
 
         <div>
-          
-          <button type="button" class="btn" id="btnToggleAllCapital" onclick="toggleAllCatalogCapital()" style="border: 2px solid #7c3aed; color: #7c3aed; background: #faf5ff; font-weight: 800; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; white-space: nowrap; margin-left: 0.5rem;" title="إظهار أو إخفاء سعر رأس المال لجميع الأصناف دفعة واحدة">
-            <span id="btnToggleAllCapitalIcon" style="font-size: 1.15rem;">🔒</span>
-            <span id="btnToggleAllCapitalText">إظهار / إخفاء رأس المال</span>
-          </button>
           <button class="btn btn-primary" onclick="openAddProductModal()">
             <span>➕</span>
             <span>إضافة منتج جديد</span>
@@ -623,26 +706,54 @@
       </div>
 
       <!-- Products Grid -->
-            <!-- شريط خيارات طريقة عرض الأصناف -->
+      <!-- شرائح الفلترة الذكية السريعة للمخزون -->
+      <div class="catalog-quick-filters" id="catalogQuickFilters">
+        <button type="button" class="qf-chip active" data-stock-filter="all" onclick="setCatalogStockFilter('all')">
+          <span>الكل</span>
+          <span class="qf-count" id="qfCountAll">0</span>
+        </button>
+        <button type="button" class="qf-chip" data-stock-filter="in_stock" onclick="setCatalogStockFilter('in_stock')">
+          <span>✓ المتوفر فقط</span>
+          <span class="qf-count" id="qfCountInStock">0</span>
+        </button>
+        <button type="button" class="qf-chip is-warning" data-stock-filter="low_stock" onclick="setCatalogStockFilter('low_stock')">
+          <span>⚡ أقل من 3 قطع</span>
+          <span class="qf-count" id="qfCountLowStock">0</span>
+        </button>
+        <button type="button" class="qf-chip is-danger" data-stock-filter="out_of_stock" onclick="setCatalogStockFilter('out_of_stock')">
+          <span>⚠️ نفد من المخزون</span>
+          <span class="qf-count" id="qfCountOutOfStock">0</span>
+        </button>
+        <button type="button" class="qf-chip" data-stock-filter="recent" onclick="setCatalogStockFilter('recent')">
+          <span>🕒 مضاف مؤخراً</span>
+          <span class="qf-count" id="qfCountRecent">0</span>
+        </button>
+      </div>
+
+      <!-- شريط خيارات طريقة عرض الأصناف (موحد وأنيق بدون تكرار) -->
       <div class="catalog-view-mode-bar" id="catalogViewModeBar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem;">
         <span class="view-mode-label">
           <span>👁️</span>
-          <span>طريقة عرض الأصناف:</span>
+          <span>عرض الأصناف:</span>
         </span>
         <div class="view-mode-switcher-group">
-          <button type="button" class="btn-view-toggle active" id="btnViewList" onclick="setCatalogViewMode('list')" title="عرض كل صنف في صف لوحده مع صورة كبيرة">
+          <button type="button" class="btn-view-toggle active" id="btnViewList" onclick="setCatalogViewMode('list')" title="عرض كل صنف في صف عريض مع صورة كبيرة">
             <span>📋</span>
-            <span>صنف لكل صف (عرض عريض)</span>
+            <span>قائمة</span>
           </button>
-          <button type="button" class="btn-view-toggle" id="btnViewGrid" onclick="setCatalogViewMode('grid')" title="عرض الأصناف في شبكة وتصنيفات">
+          <button type="button" class="btn-view-toggle" id="btnViewGrid" onclick="setCatalogViewMode('grid')" title="عرض الأصناف في شبكة بطاقات">
             <span>🔲</span>
-            <span>شبكة التصنيفات</span>
+            <span>شبكة</span>
+          </button>
+          <button type="button" class="btn-view-toggle" id="btnViewTable" onclick="setCatalogViewMode('table')" title="عرض جدول مضغوط وسريع للمراجعة والمبيعات">
+            <span>📊</span>
+            <span>جدول مضغوط</span>
           </button>
         </div>
-              <!-- زر إظهار وإخفاء سعر رأس المال بالكتالوج على الأصناف من الخارج -->
-        <button type="button" class="btn" id="btnToggleAllCapitalBar" onclick="toggleAllCatalogCapital()" style="border: 2px solid #7c3aed; color: #7c3aed; background: #faf5ff; font-weight: 800; display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 1rem; border-radius: 8px; cursor: pointer; white-space: nowrap; margin-right: auto; box-shadow: 0 2px 4px rgba(124, 58, 237, 0.1);" title="إظهار أو إخفاء سعر رأس المال لجميع الأصناف بالكتالوج من الخارج">
-          <span class="btnToggleAllCapitalIcon" style="font-size: 1.15rem;">🔒</span>
-          <span class="btnToggleAllCapitalText">إظهار / إخفاء رأس المال</span>
+        <!-- زر موحّد لإظهار وإخفاء سعر رأس المال لجميع الأصناف -->
+        <button type="button" class="btn btn-capital-toggle" id="btnToggleAllCapital" onclick="toggleAllCatalogCapital()" style="margin-right: auto;" title="إظهار أو إخفاء سعر رأس المال والربح لجميع الأصناف دفعة واحدة">
+          <span id="btnToggleAllCapitalIcon" class="btnToggleAllCapitalIcon" style="font-size: 1.05rem;">🔒</span>
+          <span id="btnToggleAllCapitalText" class="btnToggleAllCapitalText">إظهار / إخفاء رأس المال</span>
         </button>
       </div>
 
@@ -1045,6 +1156,18 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- شريط ملخص وإتمام عائم أسفل الفاتورة الجديدة على الجوال والتابلت -->
+      <div class="invoice-mobile-sticky-bar" id="invoiceMobileStickyBar" aria-label="ملخص الفاتورة السريع">
+        <div class="inv-mobile-bar-meta">
+          <span class="inv-mobile-bar-qty" id="mobStickyInvQty">0 قطعة</span>
+          <span class="inv-mobile-bar-total" id="mobStickyInvTotal">0 شيكل</span>
+        </div>
+        <button type="button" class="btn btn-success inv-mobile-bar-btn" onclick="submitInvoice()">
+          <span>💾</span>
+          <span>حفظ الفاتورة</span>
+        </button>
       </div>
     </section>
 
@@ -5101,13 +5224,13 @@
   <script src="/js/warranties.js?v=12.4.0" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.6.1" defer></script>
-  <script src="/js/pwa.js?v=12.4.0" defer></script>
+  <script src="/js/app.js?v=12.7.0" defer></script>
+  <script src="/js/pwa.js?v=12.7.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
   <script src="/js/pin-barcode.js?v=12.5.1" defer></script>
-  <script src="/js/admin-ui.js?v=12.4.0" defer></script>
-  <script src="/js/display-settings.js?v=12.6.0" defer></script>
+  <script src="/js/admin-ui.js?v=12.7.0" defer></script>
+  <script src="/js/display-settings.js?v=12.7.0" defer></script>
 
 
 

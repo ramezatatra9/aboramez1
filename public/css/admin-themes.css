@@ -1,0 +1,1662 @@
+/* =====================================================================
+   Abu Ramez Admin — Multi-Theme Design System & Visual Polish Layer
+   Strictly scoped to Admin Panel (public/index.html). Never touches store.html.
+   ===================================================================== */
+
+/* ─── 1. Global Radius & Semantic Default Tokens ─── */
+:root {
+  --adm-radius-xs: 6px;
+  --adm-radius-sm: 8px;
+  --adm-radius-md: 12px;
+  --adm-radius-lg: 16px;
+  --adm-radius-xl: 20px;
+
+  --adm-glass-bg: rgba(255, 255, 255, 0.82);
+  --adm-glass-border: rgba(15, 23, 42, 0.08);
+  --adm-glass-nav-bg: rgba(255, 255, 255, 0.88);
+
+  --adm-success: #059669;
+  --adm-success-soft: rgba(5, 150, 105, 0.12);
+  --adm-success-border: rgba(5, 150, 105, 0.3);
+  --adm-success-text: #047857;
+
+  --adm-warning: #d97706;
+  --adm-warning-soft: rgba(217, 119, 6, 0.12);
+  --adm-warning-border: rgba(217, 119, 6, 0.32);
+  --adm-warning-text: #b45309;
+
+  --adm-danger: #dc2626;
+  --adm-danger-soft: rgba(220, 38, 38, 0.11);
+  --adm-danger-border: rgba(220, 38, 38, 0.3);
+  --adm-danger-text: #b91c1c;
+
+  --adm-info: #0284c7;
+  --adm-info-soft: rgba(2, 132, 199, 0.11);
+  --adm-info-border: rgba(2, 132, 199, 0.3);
+  --adm-info-text: #0369a1;
+
+  --adm-purple: #7c3aed;
+  --adm-purple-soft: rgba(124, 58, 237, 0.1);
+  --adm-purple-border: rgba(124, 58, 237, 0.32);
+  --adm-purple-text: #6d28d9;
+
+  --adm-primary-rgb: 37, 99, 235;
+  --adm-scrollbar-track: transparent;
+  --adm-scrollbar-thumb: rgba(100, 116, 139, 0.32);
+  --adm-scrollbar-thumb-hover: rgba(100, 116, 139, 0.55);
+}
+
+/* ─── 2. Corner Radius Presets ─── */
+html[data-radius="sharp"] {
+  --adm-radius-xs: 3px;
+  --adm-radius-sm: 4px;
+  --adm-radius-md: 6px;
+  --adm-radius-lg: 8px;
+  --adm-radius-xl: 10px;
+}
+
+html[data-radius="soft"] {
+  --adm-radius-xs: 6px;
+  --adm-radius-sm: 8px;
+  --adm-radius-md: 12px;
+  --adm-radius-lg: 16px;
+  --adm-radius-xl: 20px;
+}
+
+html[data-radius="rounded"] {
+  --adm-radius-xs: 10px;
+  --adm-radius-sm: 14px;
+  --adm-radius-md: 18px;
+  --adm-radius-lg: 24px;
+  --adm-radius-xl: 28px;
+}
+
+/* Apply corner radius tokens smoothly */
+body:not(.auth-locked):not(.public-view-mode) .card,
+body:not(.auth-locked):not(.public-view-mode) .stat-card,
+body:not(.auth-locked):not(.public-view-mode) .product-card,
+body:not(.auth-locked):not(.public-view-mode) .section-page-header,
+body:not(.auth-locked):not(.public-view-mode) .today-summary-card,
+body:not(.auth-locked):not(.public-view-mode) .modal-card {
+  border-radius: var(--adm-radius-lg) !important;
+}
+
+body:not(.auth-locked):not(.public-view-mode) .btn,
+body:not(.auth-locked):not(.public-view-mode) .form-control,
+body:not(.auth-locked):not(.public-view-mode) .app-sidebar .nav-tab-btn,
+body:not(.auth-locked):not(.public-view-mode) .header-search-btn,
+body:not(.auth-locked):not(.public-view-mode) .btn-theme-toggle,
+body:not(.auth-locked):not(.public-view-mode) .btn-display-settings,
+body:not(.auth-locked):not(.public-view-mode) .header-store-btn {
+  border-radius: var(--adm-radius-md) !important;
+}
+
+/* ─── 3. The 6 Preset Themes ─── */
+
+/* Theme 1: Executive Blue (Default Light) */
+html[data-theme-id="executive-blue"] {
+  color-scheme: light;
+  --adm-bg-app: #f4f7fb;
+  --adm-bg-surface: #ffffff;
+  --adm-bg-elevated: #ffffff;
+  --adm-bg-subtle: #f8fafc;
+  --adm-bg-muted: #f1f5f9;
+  --adm-border: #e2e8f0;
+  --adm-border-strong: #cbd5e1;
+  --adm-text: #0f172a;
+  --adm-text-secondary: #334155;
+  --adm-text-muted: #64748b;
+  --adm-primary: #2563eb;
+  --adm-primary-hover: #1d4ed8;
+  --adm-primary-rgb: 37, 99, 235;
+  --adm-primary-soft: rgba(37, 99, 235, 0.1);
+  --adm-primary-border: rgba(37, 99, 235, 0.28);
+  --adm-glass-bg: rgba(255, 255, 255, 0.82);
+  --adm-glass-nav-bg: rgba(255, 255, 255, 0.88);
+  --bg-main: #f4f7fb;
+  --bg-card: #ffffff;
+  --bg-input: #f8fafc;
+  --bg-hover: #f1f5f9;
+  --border-color: #e2e8f0;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+}
+
+/* Theme 2: Emerald POS (Comfortable Light Green) */
+html[data-theme-id="emerald-pos"] {
+  color-scheme: light;
+  --adm-bg-app: #f3f8f6;
+  --adm-bg-surface: #ffffff;
+  --adm-bg-elevated: #f9fcfa;
+  --adm-bg-subtle: #eff6f3;
+  --adm-bg-muted: #e6f1ec;
+  --adm-border: #d1e3db;
+  --adm-border-strong: #b6d1c5;
+  --adm-text: #0b241b;
+  --adm-text-secondary: #26483c;
+  --adm-text-muted: #4f7064;
+  --adm-primary: #059669;
+  --adm-primary-hover: #047857;
+  --adm-primary-rgb: 5, 150, 105;
+  --adm-primary-soft: rgba(5, 150, 105, 0.11);
+  --adm-primary-border: rgba(5, 150, 105, 0.3);
+  --adm-glass-bg: rgba(249, 252, 250, 0.84);
+  --adm-glass-nav-bg: rgba(255, 255, 255, 0.9);
+  --bg-main: #f3f8f6;
+  --bg-card: #ffffff;
+  --bg-input: #f4faf7;
+  --bg-hover: #e6f1ec;
+  --border-color: #d1e3db;
+  --text-main: #0b241b;
+  --text-muted: #4f7064;
+  --primary: #059669;
+  --primary-dark: #047857;
+  --adm-scrollbar-thumb: rgba(5, 150, 105, 0.3);
+  --adm-scrollbar-thumb-hover: rgba(5, 150, 105, 0.52);
+}
+
+/* Theme 3: Warm Paper (Calm Ivory & Amber) */
+html[data-theme-id="warm-paper"] {
+  color-scheme: light;
+  --adm-bg-app: #f7f5f2;
+  --adm-bg-surface: #fffdfa;
+  --adm-bg-elevated: #fffbf5;
+  --adm-bg-subtle: #f3efe9;
+  --adm-bg-muted: #ebe4db;
+  --adm-border: #dfd6ca;
+  --adm-border-strong: #c8bba9;
+  --adm-text: #27211a;
+  --adm-text-secondary: #4c4237;
+  --adm-text-muted: #766959;
+  --adm-primary: #b45309;
+  --adm-primary-hover: #92400e;
+  --adm-primary-rgb: 180, 83, 9;
+  --adm-primary-soft: rgba(180, 83, 9, 0.11);
+  --adm-primary-border: rgba(180, 83, 9, 0.3);
+  --adm-glass-bg: rgba(255, 253, 250, 0.85);
+  --adm-glass-nav-bg: rgba(255, 252, 247, 0.9);
+  --bg-main: #f7f5f2;
+  --bg-card: #fffdfa;
+  --bg-input: #f6f2ec;
+  --bg-hover: #ebe4db;
+  --border-color: #dfd6ca;
+  --text-main: #27211a;
+  --text-muted: #766959;
+  --primary: #b45309;
+  --primary-dark: #92400e;
+  --adm-scrollbar-thumb: rgba(180, 83, 9, 0.28);
+  --adm-scrollbar-thumb-hover: rgba(180, 83, 9, 0.48);
+}
+
+/* Theme 4: Royal Indigo (Modern Storefront Vibe) */
+html[data-theme-id="royal-indigo"] {
+  color-scheme: light;
+  --adm-bg-app: #f5f6fb;
+  --adm-bg-surface: #ffffff;
+  --adm-bg-elevated: #fafaff;
+  --adm-bg-subtle: #f1f2f9;
+  --adm-bg-muted: #e8eaf5;
+  --adm-border: #d9dcef;
+  --adm-border-strong: #bfc4e0;
+  --adm-text: #161830;
+  --adm-text-secondary: #373c5c;
+  --adm-text-muted: #656b8e;
+  --adm-primary: #4f46e5;
+  --adm-primary-hover: #4338ca;
+  --adm-primary-rgb: 79, 70, 229;
+  --adm-primary-soft: rgba(79, 70, 229, 0.11);
+  --adm-primary-border: rgba(79, 70, 229, 0.3);
+  --adm-glass-bg: rgba(255, 255, 255, 0.84);
+  --adm-glass-nav-bg: rgba(255, 255, 255, 0.9);
+  --bg-main: #f5f6fb;
+  --bg-card: #ffffff;
+  --bg-input: #f4f5fb;
+  --bg-hover: #e8eaf5;
+  --border-color: #d9dcef;
+  --text-main: #161830;
+  --text-muted: #656b8e;
+  --primary: #4f46e5;
+  --primary-dark: #4338ca;
+  --adm-scrollbar-thumb: rgba(79, 70, 229, 0.28);
+  --adm-scrollbar-thumb-hover: rgba(79, 70, 229, 0.48);
+}
+
+/* Shared Dark Semantic Tokens */
+html[data-theme="dark"] {
+  --adm-glass-bg: rgba(17, 24, 39, 0.8);
+  --adm-glass-border: rgba(148, 163, 184, 0.16);
+  --adm-glass-nav-bg: rgba(15, 23, 42, 0.86);
+
+  --adm-success: #10b981;
+  --adm-success-soft: rgba(16, 185, 129, 0.16);
+  --adm-success-border: rgba(52, 211, 153, 0.35);
+  --adm-success-text: #6ee7b7;
+
+  --adm-warning: #f59e0b;
+  --adm-warning-soft: rgba(245, 158, 11, 0.16);
+  --adm-warning-border: rgba(251, 191, 36, 0.35);
+  --adm-warning-text: #fcd34d;
+
+  --adm-danger: #ef4444;
+  --adm-danger-soft: rgba(239, 68, 68, 0.16);
+  --adm-danger-border: rgba(248, 113, 113, 0.35);
+  --adm-danger-text: #fca5a5;
+
+  --adm-info: #38bdf8;
+  --adm-info-soft: rgba(56, 189, 248, 0.15);
+  --adm-info-border: rgba(56, 189, 248, 0.35);
+  --adm-info-text: #7dd3fc;
+
+  --adm-purple: #a78bfa;
+  --adm-purple-soft: rgba(139, 92, 246, 0.18);
+  --adm-purple-border: rgba(167, 139, 250, 0.38);
+  --adm-purple-text: #ddd6fe;
+
+  --adm-primary-rgb: 59, 130, 246;
+  --adm-scrollbar-thumb: rgba(148, 163, 184, 0.28);
+  --adm-scrollbar-thumb-hover: rgba(148, 163, 184, 0.48);
+}
+
+/* Theme 5: Midnight Slate (Refined Dark Blue) */
+html[data-theme-id="midnight-slate"] {
+  color-scheme: dark;
+  --adm-bg-app: #0b1120;
+  --adm-bg-surface: #111827;
+  --adm-bg-elevated: #172033;
+  --adm-bg-subtle: #1b2538;
+  --adm-bg-muted: #1e293b;
+  --adm-border: rgba(148, 163, 184, 0.16);
+  --adm-border-strong: rgba(148, 163, 184, 0.28);
+  --adm-text: #f1f5f9;
+  --adm-text-secondary: #cbd5e1;
+  --adm-text-muted: #94a3b8;
+  --adm-primary: #3b82f6;
+  --adm-primary-hover: #60a5fa;
+  --adm-primary-rgb: 59, 130, 246;
+  --adm-primary-soft: rgba(59, 130, 246, 0.17);
+  --adm-primary-border: rgba(96, 165, 250, 0.36);
+  --adm-glass-bg: rgba(17, 24, 39, 0.8);
+  --adm-glass-nav-bg: rgba(11, 17, 32, 0.88);
+  --bg-main: #0b1120;
+  --bg-card: #111827;
+  --bg-input: #1b2538;
+  --bg-hover: #1e293b;
+  --border-color: rgba(148, 163, 184, 0.18);
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-dark: #2563eb;
+}
+
+/* Theme 6: Obsidian Gold (Luxury Charcoal & Gold) */
+html[data-theme-id="obsidian-gold"] {
+  color-scheme: dark;
+  --adm-bg-app: #111113;
+  --adm-bg-surface: #18181b;
+  --adm-bg-elevated: #202024;
+  --adm-bg-subtle: #252529;
+  --adm-bg-muted: #27272a;
+  --adm-border: rgba(212, 212, 216, 0.14);
+  --adm-border-strong: rgba(212, 212, 216, 0.26);
+  --adm-text: #fafaf9;
+  --adm-text-secondary: #d4d4d8;
+  --adm-text-muted: #a1a1aa;
+  --adm-primary: #d97706;
+  --adm-primary-hover: #f59e0b;
+  --adm-primary-rgb: 217, 119, 6;
+  --adm-primary-soft: rgba(217, 119, 6, 0.18);
+  --adm-primary-border: rgba(245, 158, 11, 0.4);
+  --adm-glass-bg: rgba(24, 24, 27, 0.82);
+  --adm-glass-nav-bg: rgba(17, 17, 19, 0.9);
+  --bg-main: #111113;
+  --bg-card: #18181b;
+  --bg-input: #232327;
+  --bg-hover: #27272a;
+  --border-color: rgba(212, 212, 216, 0.15);
+  --text-main: #fafaf9;
+  --text-muted: #a1a1aa;
+  --primary: #d97706;
+  --primary-dark: #b45309;
+  --adm-scrollbar-thumb: rgba(217, 119, 6, 0.34);
+  --adm-scrollbar-thumb-hover: rgba(245, 158, 11, 0.56);
+}
+
+/* ─── 4. Independent Accent Color Overrides ─── */
+html[data-accent="blue"] {
+  --adm-primary: #2563eb;
+  --adm-primary-hover: #1d4ed8;
+  --adm-primary-rgb: 37, 99, 235;
+  --adm-primary-soft: rgba(37, 99, 235, 0.12);
+  --adm-primary-border: rgba(37, 99, 235, 0.34);
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+}
+html[data-theme="dark"][data-accent="blue"] {
+  --adm-primary: #3b82f6;
+  --adm-primary-hover: #60a5fa;
+  --adm-primary-rgb: 59, 130, 246;
+  --adm-primary-soft: rgba(59, 130, 246, 0.18);
+  --adm-primary-border: rgba(96, 165, 250, 0.38);
+}
+
+html[data-accent="emerald"] {
+  --adm-primary: #059669;
+  --adm-primary-hover: #047857;
+  --adm-primary-rgb: 5, 150, 105;
+  --adm-primary-soft: rgba(5, 150, 105, 0.12);
+  --adm-primary-border: rgba(5, 150, 105, 0.34);
+  --primary: #059669;
+  --primary-dark: #047857;
+}
+html[data-theme="dark"][data-accent="emerald"] {
+  --adm-primary: #10b981;
+  --adm-primary-hover: #34d399;
+  --adm-primary-rgb: 16, 185, 129;
+  --adm-primary-soft: rgba(16, 185, 129, 0.18);
+  --adm-primary-border: rgba(52, 211, 153, 0.38);
+}
+
+html[data-accent="amber"] {
+  --adm-primary: #d97706;
+  --adm-primary-hover: #b45309;
+  --adm-primary-rgb: 217, 119, 6;
+  --adm-primary-soft: rgba(217, 119, 6, 0.12);
+  --adm-primary-border: rgba(217, 119, 6, 0.34);
+  --primary: #d97706;
+  --primary-dark: #b45309;
+}
+html[data-theme="dark"][data-accent="amber"] {
+  --adm-primary: #f59e0b;
+  --adm-primary-hover: #fbbf24;
+  --adm-primary-rgb: 245, 158, 11;
+  --adm-primary-soft: rgba(245, 158, 11, 0.18);
+  --adm-primary-border: rgba(251, 191, 36, 0.4);
+}
+
+html[data-accent="crimson"] {
+  --adm-primary: #be123c;
+  --adm-primary-hover: #9f1239;
+  --adm-primary-rgb: 190, 18, 60;
+  --adm-primary-soft: rgba(190, 18, 60, 0.11);
+  --adm-primary-border: rgba(190, 18, 60, 0.32);
+  --primary: #be123c;
+  --primary-dark: #9f1239;
+}
+html[data-theme="dark"][data-accent="crimson"] {
+  --adm-primary: #f43f5e;
+  --adm-primary-hover: #fb7185;
+  --adm-primary-rgb: 244, 63, 94;
+  --adm-primary-soft: rgba(244, 63, 94, 0.18);
+  --adm-primary-border: rgba(251, 113, 133, 0.4);
+}
+
+html[data-accent="violet"] {
+  --adm-primary: #7c3aed;
+  --adm-primary-hover: #6d28d9;
+  --adm-primary-rgb: 124, 58, 237;
+  --adm-primary-soft: rgba(124, 58, 237, 0.12);
+  --adm-primary-border: rgba(124, 58, 237, 0.34);
+  --primary: #7c3aed;
+  --primary-dark: #6d28d9;
+}
+html[data-theme="dark"][data-accent="violet"] {
+  --adm-primary: #8b5cf6;
+  --adm-primary-hover: #a78bfa;
+  --adm-primary-rgb: 139, 92, 246;
+  --adm-primary-soft: rgba(139, 92, 246, 0.18);
+  --adm-primary-border: rgba(167, 139, 250, 0.4);
+}
+
+/* Primary-driven gradients & buttons follow the active theme/accent */
+.sidebar-brand-link .brand-icon,
+.app-sidebar .nav-tab-btn.nav-tab-store.active,
+.header-store-btn,
+.ds-btn-done,
+.btn-primary {
+  background: linear-gradient(135deg, var(--adm-primary), var(--adm-primary-hover)) !important;
+  border-color: var(--adm-primary) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(var(--adm-primary-rgb), 0.28) !important;
+}
+
+.app-sidebar .nav-tab-btn.nav-tab-store {
+  background: var(--adm-primary-soft) !important;
+  border-color: var(--adm-primary-border) !important;
+  color: var(--adm-primary) !important;
+}
+
+.chip.active,
+.btn-view-toggle.active,
+.ds-chip.active {
+  background: var(--adm-primary) !important;
+  border-color: var(--adm-primary) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(var(--adm-primary-rgb), 0.24) !important;
+}
+
+.section-page-icon {
+  background: var(--adm-primary-soft) !important;
+  border-color: var(--adm-primary-border) !important;
+  color: var(--adm-primary) !important;
+}
+
+/* ─── 5. Glassmorphism for Topbar & Mobile Bottom Nav ─── */
+.app-header {
+  background: var(--adm-glass-bg) !important;
+  backdrop-filter: blur(16px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(150%) !important;
+  border-bottom: 1px solid var(--adm-border) !important;
+}
+
+.mobile-bottom-nav {
+  background: var(--adm-glass-nav-bg) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border-top: 1px solid var(--adm-border) !important;
+  padding-top: 0.35rem !important;
+  padding-bottom: calc(0.35rem + env(safe-area-inset-bottom, 0px)) !important;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.08) !important;
+}
+
+html[data-theme="dark"] .mobile-bottom-nav {
+  box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.42) !important;
+}
+
+.mobile-bottom-nav .mob-nav-btn {
+  position: relative;
+  border-radius: 12px;
+  transition: color 0.18s ease, background-color 0.18s ease, transform 0.12s ease;
+  color: var(--adm-text-muted) !important;
+}
+
+.mobile-bottom-nav .mob-nav-btn.active {
+  color: var(--adm-primary) !important;
+  background: var(--adm-primary-soft);
+}
+
+.mobile-bottom-nav .mob-nav-btn.active::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--adm-primary);
+}
+
+/* ─── 6. Unified Theme-Matched Scrollbars ─── */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--adm-scrollbar-thumb) var(--adm-scrollbar-track);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--adm-scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--adm-scrollbar-thumb);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--adm-scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+/* ─── 7. Tabular Numerals Everywhere for Perfect Alignment ─── */
+.price-val,
+.sell-val,
+.cost-val,
+.profit-val,
+.summary-row strong,
+.summary-row span,
+#sumTotalAmount,
+#sumTotalCost,
+#sumTotalProfit,
+#sumTotalQty,
+.kpi-value,
+.stat-value,
+.cust-kpi-value,
+.badge,
+.today-summary-val,
+.inv-mobile-bar-total,
+.inv-mobile-bar-qty,
+table td,
+table th,
+input[type="number"],
+.quantity-input,
+.product-code,
+.catalog-table-price,
+.catalog-table-stock {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── 8. Smooth Tab Transitions (Respects Reduced Motion) ─── */
+@keyframes admTabFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-content.active {
+  animation: admTabFadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-content.active,
+  .adm-skeleton-shimmer,
+  .kpi-skeleton {
+    animation: none !important;
+    transition: none !important;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ─── 9. Unified Inline SVG Icons for Sidebar & Bottom Nav ─── */
+.adm-nav-svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+  display: block;
+}
+
+.mob-nav-icon .adm-nav-svg {
+  width: 21px;
+  height: 21px;
+  margin: 0 auto;
+}
+
+/* ─── 10. Sidebar Pinned Favorites & Pin Star ─── */
+.sidebar-favorites-box {
+  margin-bottom: 0.45rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px dashed var(--adm-border-strong);
+}
+
+.sidebar-favorites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.sidebar-fav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.46rem 0.65rem;
+  border-radius: var(--adm-radius-md);
+  border: 1px solid var(--adm-primary-border);
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: start;
+  transition: transform 0.14s ease, background-color 0.16s ease;
+}
+
+.sidebar-fav-item:hover {
+  transform: translateX(-2px);
+}
+
+.sidebar-fav-item .fav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-fav-item .fav-unpin {
+  font-size: 0.72rem;
+  opacity: 0.68;
+  padding: 0 3px;
+}
+.sidebar-fav-item .fav-unpin:hover {
+  opacity: 1;
+  color: var(--adm-danger);
+}
+
+.app-sidebar .nav-tab-btn .nav-pin-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  opacity: 0;
+  color: var(--adm-text-muted);
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.app-sidebar .nav-tab-btn:hover .nav-pin-star,
+.app-sidebar .nav-tab-btn .nav-pin-star.pinned {
+  opacity: 1;
+}
+
+.app-sidebar .nav-tab-btn .nav-pin-star.pinned {
+  color: #f59e0b;
+}
+
+.app-sidebar .nav-tab-btn .nav-pin-star:hover {
+  background: var(--adm-bg-muted);
+  color: #f59e0b;
+}
+
+body.sidebar-collapsed .sidebar-favorites-box,
+body.sidebar-collapsed .app-sidebar .nav-tab-btn .nav-pin-star {
+  display: none !important;
+}
+
+/* ─── 11. Today / Home Smart Summary Strip ─── */
+.today-summary-strip {
+  margin-bottom: 1rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: var(--adm-radius-lg);
+  background: var(--adm-bg-surface);
+  border: 1px solid var(--adm-border);
+  box-shadow: var(--adm-shadow-sm);
+}
+
+body.adm-hide-today-summary .today-summary-strip {
+  display: none !important;
+}
+
+.today-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+
+.today-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--adm-text);
+}
+
+.today-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.today-qa-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.72rem;
+  border-radius: var(--adm-radius-sm);
+  border: 1px solid var(--adm-border-strong);
+  background: var(--adm-bg-subtle);
+  color: var(--adm-text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.today-qa-btn:hover {
+  border-color: var(--adm-primary-border);
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+}
+
+.today-qa-btn.primary {
+  background: var(--adm-primary);
+  border-color: var(--adm-primary);
+  color: #ffffff;
+}
+
+.today-qa-btn.primary:hover {
+  background: var(--adm-primary-hover);
+  color: #ffffff;
+}
+
+.today-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+@media (max-width: 900px) {
+  .today-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.today-summary-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-bg-subtle);
+  cursor: pointer;
+  text-align: start;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  font-family: inherit;
+  width: 100%;
+}
+
+.today-summary-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--adm-primary-border);
+  box-shadow: var(--adm-shadow-sm);
+}
+
+.today-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--adm-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.today-card-icon.is-sales {
+  background: var(--adm-success-soft);
+  color: var(--adm-success);
+}
+.today-card-icon.is-orders {
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+}
+.today-card-icon.is-low {
+  background: var(--adm-warning-soft);
+  color: var(--adm-warning);
+}
+.today-card-icon.is-debt {
+  background: var(--adm-danger-soft);
+  color: var(--adm-danger);
+}
+
+.today-card-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.today-summary-label {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--adm-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.today-summary-val {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: var(--adm-text);
+  line-height: 1.2;
+}
+
+.today-summary-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--adm-text-muted);
+}
+
+/* ─── 12. Catalog Quick Stock Filter Chips & Unified Capital Toggle ─── */
+.catalog-quick-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.qf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--adm-border-strong);
+  background: var(--adm-bg-surface);
+  color: var(--adm-text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.qf-chip:hover {
+  border-color: var(--adm-primary-border);
+  color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+}
+
+.qf-chip.active {
+  background: var(--adm-primary);
+  border-color: var(--adm-primary);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(var(--adm-primary-rgb), 0.24);
+}
+
+.qf-chip .qf-count {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(100, 116, 139, 0.14);
+  color: inherit;
+}
+
+.qf-chip.active .qf-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.qf-chip.is-danger.active {
+  background: var(--adm-danger);
+  border-color: var(--adm-danger);
+}
+
+.qf-chip.is-warning.active {
+  background: var(--adm-warning);
+  border-color: var(--adm-warning);
+}
+
+.btn-capital-toggle {
+  border: 1.5px solid var(--adm-purple-border) !important;
+  color: var(--adm-purple-text) !important;
+  background: var(--adm-purple-soft) !important;
+  font-weight: 800 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.46rem 0.9rem;
+  border-radius: var(--adm-radius-md);
+  cursor: pointer;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  transition: all 0.16s ease;
+}
+
+.btn-capital-toggle:hover {
+  border-color: var(--adm-purple) !important;
+  transform: translateY(-1px);
+}
+
+/* Semantic catalog cost/profit boxes (perfect in ALL themes) */
+.prod-cost-field {
+  cursor: pointer;
+  background: var(--adm-purple-soft) !important;
+  border: 1.5px dashed var(--adm-purple-border) !important;
+  border-radius: var(--adm-radius-sm) !important;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.prod-cost-field .price-label {
+  color: var(--adm-purple-text) !important;
+  font-weight: 800;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cost-hidden-hint {
+  color: var(--adm-purple-text) !important;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: var(--adm-purple-soft) !important;
+  border: 1px solid var(--adm-purple-border);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.cost-val {
+  color: var(--adm-danger-text) !important;
+  font-weight: 900;
+  background: var(--adm-danger-soft) !important;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--adm-danger-border) !important;
+  font-size: 0.92rem;
+}
+
+.catalog-pagination-box {
+  grid-column: 1 / -1;
+  background: var(--adm-bg-surface) !important;
+  border: 1px solid var(--adm-border) !important;
+  border-radius: var(--adm-radius-md) !important;
+  color: var(--adm-text-muted) !important;
+}
+
+.catalog-pagination-box strong {
+  color: var(--adm-text) !important;
+}
+
+/* ─── 13. Catalog 3rd View Mode: Compact Table View ─── */
+.products-grid.view-table-mode {
+  display: block !important;
+  grid-template-columns: none !important;
+}
+
+.catalog-table-wrap {
+  background: var(--adm-bg-surface);
+  border: 1px solid var(--adm-border);
+  border-radius: var(--adm-radius-lg);
+  overflow: auto;
+  max-height: 75vh;
+  box-shadow: var(--adm-shadow-sm);
+}
+
+.catalog-compact-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.85rem;
+}
+
+.catalog-compact-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--adm-bg-muted);
+  color: var(--adm-text-secondary);
+  border-bottom: 1.5px solid var(--adm-border-strong);
+  padding: 0.72rem 0.7rem;
+  font-weight: 800;
+  font-size: 0.78rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.catalog-compact-table tbody td {
+  padding: 0.56rem 0.7rem;
+  border-bottom: 1px solid var(--adm-border);
+  color: var(--adm-text);
+  vertical-align: middle;
+}
+
+.catalog-compact-table tbody tr {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.catalog-compact-table tbody tr:hover td {
+  background: var(--adm-primary-soft);
+}
+
+.catalog-compact-table tbody tr.is-out-of-stock {
+  opacity: 0.78;
+}
+
+.catalog-table-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--adm-radius-sm);
+  object-fit: contain;
+  background: #ffffff;
+  border: 1px solid var(--adm-border);
+  padding: 2px;
+  display: block;
+}
+
+.catalog-table-name {
+  font-weight: 800;
+  color: var(--adm-text);
+  line-height: 1.3;
+}
+
+.catalog-table-sub {
+  font-size: 0.73rem;
+  color: var(--adm-text-muted);
+  margin-top: 2px;
+}
+
+.catalog-table-stock {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-weight: 800;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.catalog-table-stock.ok {
+  background: var(--adm-success-soft);
+  color: var(--adm-success-text);
+  border: 1px solid var(--adm-success-border);
+}
+
+.catalog-table-stock.low {
+  background: var(--adm-warning-soft);
+  color: var(--adm-warning-text);
+  border: 1px solid var(--adm-warning-border);
+}
+
+.catalog-table-stock.zero {
+  background: var(--adm-danger-soft);
+  color: var(--adm-danger-text);
+  border: 1px solid var(--adm-danger-border);
+}
+
+.catalog-table-price {
+  font-weight: 900;
+  color: var(--adm-primary);
+  white-space: nowrap;
+}
+
+/* ─── 14. Catalog Skeleton Loaders ─── */
+@keyframes admSkeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.adm-skeleton-grid {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem;
+  width: 100%;
+}
+
+.adm-skeleton-card {
+  background: var(--adm-bg-surface);
+  border: 1px solid var(--adm-border);
+  border-radius: var(--adm-radius-lg);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.adm-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--adm-bg-muted) 25%,
+    var(--adm-border) 50%,
+    var(--adm-bg-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: admSkeletonShimmer 1.3s ease-in-out infinite;
+  border-radius: var(--adm-radius-sm);
+}
+
+.adm-sk-img { height: 150px; width: 100%; }
+.adm-sk-line { height: 14px; width: 85%; }
+.adm-sk-line.short { width: 45%; }
+.adm-sk-box { height: 42px; width: 100%; }
+
+/* ─── 15. Polished Empty States ─── */
+.empty-state,
+.adm-empty-state {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2.6rem 1.4rem;
+  background: var(--adm-bg-surface);
+  border: 1.5px dashed var(--adm-border-strong);
+  border-radius: var(--adm-radius-lg);
+  color: var(--adm-text-muted);
+  gap: 0.55rem;
+}
+
+.empty-state-icon,
+.adm-empty-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--adm-primary-soft);
+  color: var(--adm-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.empty-state h3,
+.adm-empty-state h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--adm-text);
+}
+
+.empty-state p,
+.adm-empty-state p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--adm-text-muted);
+  max-width: 380px;
+}
+
+/* ─── 16. Mobile Sticky Invoice Summary Bar ─── */
+.invoice-mobile-sticky-bar {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  #tab-create-invoice.active .invoice-mobile-sticky-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    position: fixed;
+    left: 0.65rem;
+    right: 0.65rem;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    z-index: 1080;
+    padding: 0.65rem 0.9rem;
+    border-radius: var(--adm-radius-lg);
+    background: var(--adm-glass-nav-bg);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--adm-primary-border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  }
+
+  body.adm-hide-bottom-nav #tab-create-invoice.active .invoice-mobile-sticky-bar {
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #tab-create-invoice.active {
+    padding-bottom: 72px;
+  }
+
+  .inv-mobile-bar-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .inv-mobile-bar-qty {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--adm-text-muted);
+  }
+
+  .inv-mobile-bar-total {
+    font-size: 1rem;
+    font-weight: 900;
+    color: var(--adm-primary);
+    white-space: nowrap;
+  }
+
+  .inv-mobile-bar-btn {
+    padding: 0.58rem 1rem !important;
+    font-size: 0.84rem !important;
+    font-weight: 800 !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+
+/* ─── 17. Floating Quick Action FAB (+) & Back-to-Top ─── */
+.adm-fab-container {
+  position: fixed;
+  inset-inline-end: 18px;
+  bottom: 22px;
+  z-index: 1090;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+@media (max-width: 768px) {
+  .adm-fab-container {
+    inset-inline-end: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+  body.adm-hide-bottom-nav .adm-fab-container {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  #tab-create-invoice.active ~ .adm-fab-container,
+  body[data-active-tab="create-invoice"] .adm-fab-container {
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+body.adm-hide-fab .adm-fab-container,
+body.auth-locked .adm-fab-container,
+body.public-view-mode .adm-fab-container {
+  display: none !important;
+}
+
+.adm-fab-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  opacity: 0;
+  transform: translateY(12px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  align-items: flex-end;
+}
+
+.adm-fab-container.open .adm-fab-menu {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.adm-fab-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 999px;
+  background: var(--adm-bg-surface);
+  color: var(--adm-text);
+  border: 1px solid var(--adm-border-strong);
+  box-shadow: var(--adm-shadow-md);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.adm-fab-item:hover {
+  border-color: var(--adm-primary);
+  color: var(--adm-primary);
+  transform: translateX(-2px);
+}
+
+.adm-fab-main,
+.adm-back-top-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(var(--adm-primary-rgb), 0.38);
+  transition: transform 0.18s ease, opacity 0.2s ease, background-color 0.18s ease;
+}
+
+.adm-fab-main {
+  background: linear-gradient(135deg, var(--adm-primary), var(--adm-primary-hover));
+  color: #ffffff;
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.adm-fab-container.open .adm-fab-main {
+  transform: rotate(45deg);
+}
+
+.adm-back-top-btn {
+  width: 40px;
+  height: 40px;
+  background: var(--adm-bg-surface);
+  color: var(--adm-text);
+  border: 1px solid var(--adm-border-strong);
+  box-shadow: var(--adm-shadow-md);
+  font-size: 1rem;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px);
+}
+
+.adm-back-top-btn.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.adm-back-top-btn:hover {
+  border-color: var(--adm-primary);
+  color: var(--adm-primary);
+}
+
+/* ─── 18. Sticky Table Headers Across Key Admin Sections ─── */
+#tab-invoices-list .table-responsive,
+#tab-inventory .table-responsive,
+#tab-customers .table-responsive,
+#tab-receipts .table-responsive,
+#tab-warranties .table-responsive {
+  max-height: 74vh;
+  overflow: auto;
+}
+
+#tab-invoices-list thead th,
+#tab-inventory thead th,
+#tab-customers thead th,
+#tab-receipts thead th,
+#tab-warranties thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--adm-bg-muted) !important;
+  backdrop-filter: blur(8px);
+}
+
+/* ─── 19. Toasts & PWA Update Notification Polish ─── */
+.toast {
+  border-radius: var(--adm-radius-md) !important;
+  border: 1px solid var(--adm-border) !important;
+  box-shadow: var(--adm-shadow-lg) !important;
+  backdrop-filter: blur(12px);
+}
+
+html[data-theme="dark"] .toast {
+  background: var(--adm-bg-elevated) !important;
+  color: var(--adm-text) !important;
+  border-color: var(--adm-border-strong) !important;
+}
+
+.pwa-toast.pwa-toast-update {
+  background: linear-gradient(135deg, var(--adm-primary), var(--adm-primary-hover)) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  border-radius: var(--adm-radius-md) !important;
+  box-shadow: var(--adm-shadow-lg) !important;
+}
+
+/* ─── 20. Deep Dark Mode Fixes for Remaining Inline Light UI ─── */
+html[data-theme="dark"] #dbAlertBanner {
+  background: var(--adm-warning-soft) !important;
+  color: var(--adm-warning-text) !important;
+  border-color: var(--adm-warning-border) !important;
+}
+
+html[data-theme="dark"] #mobMoreSheet .sheet-item-btn[onclick*="store-manager"] {
+  background: var(--adm-primary-soft) !important;
+  border-color: var(--adm-primary-border) !important;
+}
+
+html[data-theme="dark"] #mobMoreSheet .sheet-item-btn[onclick*="store-manager"] .sheet-item-title,
+html[data-theme="dark"] #mobMoreSheet .sheet-item-btn[onclick*="store-manager"] .sheet-item-desc {
+  color: var(--adm-text) !important;
+}
+
+html[data-theme="dark"] #tab-invoices-list tr[style*="background:#faf5ff"],
+html[data-theme="dark"] #tab-invoices-list tr[style*="background: #faf5ff"] {
+  background: var(--adm-purple-soft) !important;
+}
+html[data-theme="dark"] #tab-invoices-list tr[style*="background:#f0fdf4"],
+html[data-theme="dark"] #tab-invoices-list tr[style*="background: #f0fdf4"] {
+  background: var(--adm-success-soft) !important;
+}
+html[data-theme="dark"] #tab-invoices-list tr[style*="background:#fff7ed"],
+html[data-theme="dark"] #tab-invoices-list tr[style*="background: #fff7ed"] {
+  background: var(--adm-warning-soft) !important;
+}
+
+html[data-theme="dark"] .inv-number-badge[style*="#faf5ff"] {
+  background: var(--adm-purple-soft) !important;
+  border-color: var(--adm-purple-border) !important;
+}
+
+html[data-theme="dark"] .badge[style*="#eff6ff"] {
+  background: var(--adm-info-soft) !important;
+  color: var(--adm-info-text) !important;
+  border-color: var(--adm-info-border) !important;
+}
+html[data-theme="dark"] .badge[style*="#f0fdf4"] {
+  background: var(--adm-success-soft) !important;
+  color: var(--adm-success-text) !important;
+  border-color: var(--adm-success-border) !important;
+}
+html[data-theme="dark"] .badge[style*="#fef2f2"] {
+  background: var(--adm-danger-soft) !important;
+  color: var(--adm-danger-text) !important;
+  border-color: var(--adm-danger-border) !important;
+}
+
+html[data-theme="dark"] #modalAiImageStudio .modal-card div[style*="background: #faf5ff"],
+html[data-theme="dark"] #modalAiImageStudio .modal-card div[style*="background:#faf5ff"] {
+  background: var(--adm-purple-soft) !important;
+  border-color: var(--adm-purple-border) !important;
+}
+
+html[data-theme="dark"] #modalAiImageStudio .modal-card div[style*="background: #f8fafc"],
+html[data-theme="dark"] #modalAiImageStudio .modal-card div[style*="background:#f8fafc"] {
+  background: var(--adm-bg-elevated) !important;
+  border-color: var(--adm-border) !important;
+}
+
+html[data-theme="dark"] #tab-create-invoice #quotationHintText {
+  color: var(--adm-purple-text) !important;
+}
+
+html[data-theme="dark"] .zero-stock-divider {
+  background: var(--adm-danger-soft) !important;
+  border-color: var(--adm-danger-border) !important;
+  color: var(--adm-danger-text) !important;
+}
+
+html[data-theme="dark"] #catalogBrandActiveHint,
+html[data-theme="dark"] #inventoryBrandActiveHint {
+  background: var(--adm-primary-soft) !important;
+  border-color: var(--adm-primary-border) !important;
+  color: var(--adm-text) !important;
+}
+
+/* ─── 21. Keyboard Shortcuts Guide Modal (?) ─── */
+.adm-shortcuts-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100120;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(5px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.adm-shortcuts-backdrop.open {
+  display: flex;
+}
+
+.adm-shortcuts-modal {
+  width: min(460px, 94vw);
+  background: var(--adm-bg-surface);
+  color: var(--adm-text);
+  border: 1px solid var(--adm-border-strong);
+  border-radius: var(--adm-radius-xl);
+  box-shadow: var(--adm-shadow-lg);
+  padding: 1.25rem 1.35rem;
+  direction: rtl;
+}
+
+.adm-shortcuts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid var(--adm-border);
+}
+
+.adm-shortcuts-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.adm-shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.adm-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--adm-radius-sm);
+  background: var(--adm-bg-subtle);
+  border: 1px solid var(--adm-border);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.adm-shortcut-row kbd {
+  background: var(--adm-bg-surface);
+  border: 1px solid var(--adm-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 0.76rem;
+  font-family: monospace;
+  color: var(--adm-text);
+  direction: ltr;
+}
+
+/* ─── 22. Theme Swatch Cards inside Display Customizer ─── */
+.ds-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.ds-theme-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 11px;
+  border: 1.5px solid var(--adm-border);
+  background: var(--adm-bg-surface);
+  color: var(--adm-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+  transition: all 0.16s ease;
+}
+
+.ds-theme-card:hover {
+  border-color: var(--adm-primary-border);
+}
+
+.ds-theme-card.active {
+  border-color: var(--adm-primary);
+  background: var(--adm-primary-soft);
+  box-shadow: 0 0 0 1px var(--adm-primary);
+}
+
+.ds-theme-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  position: relative;
+  overflow: hidden;
+}
+
+.ds-theme-swatch::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  left: 0;
+  height: 44%;
+  background: var(--swatch-primary, #2563eb);
+}
+
+.ds-accent-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ds-accent-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--adm-border-strong);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  position: relative;
+}
+
+.ds-accent-dot:hover {
+  transform: scale(1.1);
+}
+
+.ds-accent-dot.active {
+  transform: scale(1.12);
+  border-color: var(--adm-text);
+  box-shadow: 0 0 0 3px var(--adm-primary-soft);
+}
+
+.ds-accent-dot.is-default {
+  background: conic-gradient(#2563eb, #059669, #d97706, #be123c, #7c3aed, #2563eb);
+}
+
+/* ─── 23. Print & PDF Safety ─── */
+@media print {
+  .adm-fab-container,
+  .invoice-mobile-sticky-bar,
+  .today-summary-strip,
+  .catalog-quick-filters,
+  .sidebar-favorites-box,
+  .nav-pin-star,
+  .adm-shortcuts-backdrop,
+  .btn-capital-toggle,
+  .btn-display-settings,
+  .display-settings-drawer,
+  .display-settings-backdrop,
+  .mobile-bottom-nav {
+    display: none !important;
+  }
+}
