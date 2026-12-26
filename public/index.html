@@ -80,6 +80,7 @@
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   <link rel="stylesheet" href="/css/style.css?v=12.4.0">
   <link rel="stylesheet" href="/css/admin-modern.css?v=12.4.0">
+  <link rel="stylesheet" href="/css/display-settings.css?v=12.6.0">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -455,6 +456,12 @@
               <button type="button" class="btn-theme-toggle" id="themeToggleBtn" onclick="toggleAdminTheme()" title="تبديل المظهر (فاتح / داكن)" aria-label="تبديل المظهر الفاتح والداكن">
                 <span id="themeToggleIcon">🌙</span>
                 <span class="theme-label-text" id="themeToggleText">داكن</span>
+              </button>
+
+              <!-- زر تخصيص العرض والخط وحجم الشاشة والأقسام -->
+              <button type="button" class="btn-display-settings" id="displaySettingsBtn" onclick="toggleDisplaySettings()" title="تخصيص العرض والخط وحجم الشاشة والأقسام" aria-label="تخصيص العرض والخط وحجم الشاشة والأقسام">
+                <span>🎛️</span>
+                <span class="display-label-text">العرض</span>
               </button>
 
               <!-- زر المستخدم الحالي وقفل الشاشة الفوري -->
@@ -4677,6 +4684,11 @@
         <span class="sheet-item-title">الإعدادات العامة</span>
         <span class="sheet-item-desc">تيليجرام، النسخ الاحتياطي</span>
       </button>
+      <button type="button" class="sheet-item-btn" onclick="openDisplaySettings()" style="grid-column: span 2; border: 1.5px solid var(--adm-primary-border, rgba(37,99,235,0.35)); background: var(--adm-primary-soft, rgba(37,99,235,0.08));">
+        <span class="sheet-item-icon">🎛️</span>
+        <span class="sheet-item-title">تخصيص العرض والشاشة والأقسام</span>
+        <span class="sheet-item-desc">حجم الخط، التكبير (Zoom)، عرض الصفحة وإظهار/إخفاء الأقسام</span>
+      </button>
     </div>
   </div>
 
@@ -5095,6 +5107,7 @@
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
   <script src="/js/pin-barcode.js?v=12.5.1" defer></script>
   <script src="/js/admin-ui.js?v=12.4.0" defer></script>
+  <script src="/js/display-settings.js?v=12.6.0" defer></script>
 
 
 

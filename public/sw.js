@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v12.5.1';
+const CACHE_VERSION = 'aboramez-pos-v12.6.0';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -16,8 +16,10 @@ const CORE_ASSETS = [
   '/fonts/thmanyah-sans-Black.woff2',
   '/css/style.css',
   '/css/admin-modern.css',
+  '/css/display-settings.css',
   '/js/app.js',
   '/js/admin-ui.js',
+  '/js/display-settings.js',
   '/js/html2pdf.bundle.min.js',
   '/js/pin-barcode.js',
   '/js/html5-qrcode.min.js',
