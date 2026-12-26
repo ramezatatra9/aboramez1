@@ -1,0 +1,54 @@
+name: Publish Mobile Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build workflow run ID containing aboramez-admin-apk and aboramez-admin-ios-ipa'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag'
+        required: false
+        default: 'v1.0.0'
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish APK & IPA Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts from build run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          mkdir -p dist
+          gh run download "$RUN_ID" --repo "${{ github.repository }}" -n aboramez-admin-apk -D dist
+          gh run download "$RUN_ID" --repo "${{ github.repository }}" -n aboramez-admin-ios-ipa -D dist
+          ls -lh dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          NOTES="ملفات التثبيت المباشرة لتطبيق لوحة إدارة شركة أبو رامز (https://admin-aboramez.ramez.pro):
+
+          - **Android (APK):** اضغط على \`aboramez-admin.apk\` للتحميل والتثبيت مباشرة.
+          - **iPhone (IPA غير موقّع):** اضغط على \`aboramez-admin-unsigned.ipa\` للتحميل، ثم ثبّته عبر Sideloadly أو AltStore / SideStore أو TrollStore."
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/aboramez-admin.apk dist/aboramez-admin-unsigned.ipa \
+              --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" dist/aboramez-admin.apk dist/aboramez-admin-unsigned.ipa \
+              --repo "${{ github.repository }}" \
+              --target main \
+              --title "تطبيق أبو رامز - الإدارة ($TAG)" \
+              --notes "$NOTES" \
+              --latest
+          fi
