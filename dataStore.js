@@ -5348,6 +5348,14 @@ const dataStore = {
       categories: [],
       brands: [],
       offers: [],
+      featuredConfig: {
+        enabled: true,
+        mode: 'auto',
+        eyebrow: 'مختارات المعرض',
+        title: 'أجهزة مميزة مختارة لك',
+        subtitle: 'أصناف مختارة من معرضنا جاهزة للطلب والتوصيل السريع',
+        productIds: []
+      },
       popupOffer: { enabled: false },
       customProductNames: {},
       customProductCategories: {},
@@ -5363,6 +5371,10 @@ const dataStore = {
       storeSettings: {
         ...(current.storeSettings || {}),
         ...(newConfig.storeSettings || {})
+      },
+      featuredConfig: {
+        ...(current.featuredConfig || {}),
+        ...(newConfig.featuredConfig || {})
       },
       popupOffer: {
         ...(current.popupOffer || {}),

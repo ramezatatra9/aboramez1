@@ -10,9 +10,9 @@
   <meta property="og:title" content="شركة أبو رامز للأجهزة الكهربائية">
   <meta property="og:description" content="تصفّح كافة أقسام المعرض والموديلات المتوفرة بأسعارها المعتمدة واطلب مباشرة.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="/icons/icon-512x512.png">
-  <link rel="icon" type="image/png" href="/icons/favicon-64x64.png">
-  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta property="og:image" content="/images/company-logo.png?v=2">
+  <link rel="icon" type="image/png" href="/icons/favicon-64x64.png?v=2">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2">
 
   <!-- Unified Local Fonts: Thmanyah Sans (Arabic) + Inter Variable (Latin & Tabular Numerals) -->
   <link rel="preload" href="/fonts/thmanyah-sans-Regular.woff2" as="font" type="font/woff2" crossorigin>
@@ -23,7 +23,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/store.css?v=1.0.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.0.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -126,6 +126,9 @@
     <symbol id="i-stove" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8.5h16"/><rect x="7" y="12" width="10" height="6" rx="1"/><circle cx="8" cy="5.7" r="0.8" fill="currentColor" stroke="none"/><circle cx="12" cy="5.7" r="0.8" fill="currentColor" stroke="none"/><circle cx="16" cy="5.7" r="0.8" fill="currentColor" stroke="none"/>
     </symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 3 4 7l4 4"/><path d="M4 7h12"/><path d="m16 21 4-4-4-4"/><path d="M20 17H8"/>
+    </symbol>
     <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v3M20.5 4.5h-3"/>
     </symbol>
@@ -162,12 +165,8 @@
 
       <!-- Brand Logo -->
       <a href="#top" class="brand-link" aria-label="الرئيسية - شركة أبو رامز">
-        <div class="brand-mark" id="brandMarkBox">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4 11.2 12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
-            <path d="M9.2 14.5 12 9.5l2.8 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M10.1 13.2h3.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-          </svg>
+        <div class="brand-mark" id="brandMarkBox" style="background:#000">
+          <img src="/images/company-logo.png?v=2" alt="معرض أبو رامز للأجهزة الكهربائية">
         </div>
         <div class="brand-copy">
           <span class="brand-name" id="headerCompanyName">شركة أبو رامز</span>
@@ -272,11 +271,11 @@
               </p>
               <div class="hero-cta-row">
                 <a href="#productsSection" class="btn-hero-primary">
-                  <span>استكشف الأجهزة</span>
+                  <span id="heroPrimaryBtnText">استكشف الأجهزة</span>
                   <svg class="icon icon-md"><use href="#i-arrow-left"/></svg>
                 </a>
                 <a href="#categoriesSection" class="btn-hero-secondary" id="heroSecondaryBtn">
-                  <span>تصفّح الأقسام</span>
+                  <span id="heroSecondaryBtnText">تصفّح الأقسام</span>
                 </a>
               </div>
             </div>
@@ -295,10 +294,10 @@
           <div class="hero-scrim" aria-hidden="true"></div>
           <div class="container hero-content-wrap">
             <div class="hero-copy">
-              <div class="hero-eyebrow">راحة التبريد وترفيه منزلي استثنائي</div>
-              <h2 class="hero-title">شاشات ومكيفات<br>مصممة لبيتك العصري.</h2>
+              <div class="hero-eyebrow" id="heroSlide2Badge">راحة التبريد وترفيه منزلي استثنائي</div>
+              <h2 class="hero-title" id="heroSlide2Title">شاشات ومكيفات<br>مصممة لبيتك العصري.</h2>
               <p class="hero-subtitle">
-                اكتشف أحدث موديلات الشاشات الذكية وأنظمة التكييف الموفرة للطاقة من أرقى العلامات العالمية، متوفرة للطلب المباشر والتوصيل إلى باب بيتك.
+                <span id="heroSlide2Subtitle">اكتشف أحدث موديلات الشاشات الذكية وأنظمة التكييف الموفرة للطاقة من أرقى العلامات العالمية، متوفرة للطلب المباشر والتوصيل إلى باب بيتك.</span>
               </p>
               <div class="hero-cta-row">
                 <a href="#productsSection" class="btn-hero-primary">
@@ -326,10 +325,10 @@
           <div class="hero-scrim" aria-hidden="true"></div>
           <div class="container hero-content-wrap">
             <div class="hero-copy">
-              <div class="hero-eyebrow">أداء هادئ وعناية فائقة بالملابس</div>
-              <h2 class="hero-title">غسالات ونشافات<br>بأعلى كفاءة وثقة.</h2>
+              <div class="hero-eyebrow" id="heroSlide3Badge">أداء هادئ وعناية فائقة بالملابس</div>
+              <h2 class="hero-title" id="heroSlide3Title">غسالات ونشافات<br>بأعلى كفاءة وثقة.</h2>
               <p class="hero-subtitle">
-                أحدث تقنيات الغسيل والتجفيف بأسعار معتمدة وخيارات متنوعة تناسب كل أسرة، مع فحص كامل للجهاز قبل التسليم وكفالة معتمدة.
+                <span id="heroSlide3Subtitle">أحدث تقنيات الغسيل والتجفيف بأسعار معتمدة وخيارات متنوعة تناسب كل أسرة، مع فحص كامل للجهاز قبل التسليم وكفالة معتمدة.</span>
               </p>
               <div class="hero-cta-row">
                 <a href="#categoriesSection" class="btn-hero-primary">
@@ -373,29 +372,29 @@
           <div class="trust-item">
             <div class="trust-icon"><svg class="icon"><use href="#i-truck"/></svg></div>
             <div>
-              <div class="trust-title">توصيل سريع ومباشر</div>
-              <div class="trust-desc">تغطية لكافة المدن والقرى</div>
+              <div class="trust-title" id="trustTitle1">توصيل سريع ومباشر</div>
+              <div class="trust-desc" id="trustDesc1">تغطية لكافة المدن والقرى</div>
             </div>
           </div>
           <div class="trust-item">
             <div class="trust-icon"><svg class="icon"><use href="#i-shield"/></svg></div>
             <div>
-              <div class="trust-title">بضاعة أصلية ومكفولة</div>
-              <div class="trust-desc">فحص معتمد وكفالة رسمية</div>
+              <div class="trust-title" id="trustTitle2">بضاعة أصلية ومكفولة</div>
+              <div class="trust-desc" id="trustDesc2">فحص معتمد وكفالة رسمية</div>
             </div>
           </div>
           <div class="trust-item">
             <div class="trust-icon"><svg class="icon"><use href="#i-wallet"/></svg></div>
             <div>
-              <div class="trust-title">الدفع عند الاستلام</div>
-              <div class="trust-desc">عاين طلبك ثم ادفع بأمان</div>
+              <div class="trust-title" id="trustTitle3">الدفع عند الاستلام</div>
+              <div class="trust-desc" id="trustDesc3">عاين طلبك ثم ادفع بأمان</div>
             </div>
           </div>
           <div class="trust-item">
             <div class="trust-icon"><svg class="icon"><use href="#i-check-circle"/></svg></div>
             <div>
-              <div class="trust-title">طلب إلكتروني مؤكد</div>
-              <div class="trust-desc">تأكيد فوري ومتابعة مباشرة</div>
+              <div class="trust-title" id="trustTitle4">طلب إلكتروني مؤكد</div>
+              <div class="trust-desc" id="trustDesc4">تأكيد فوري ومتابعة مباشرة</div>
             </div>
           </div>
         </div>
@@ -407,9 +406,9 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow">تسوّق حسب القسم</div>
-            <h2 class="section-title">أقسام المعرض</h2>
-            <p class="section-subtitle">اختر القسم المطلوب لاستعراض كافة الأجهزة والموديلات المتوفرة بأسعارها المعتمدة</p>
+            <div class="section-eyebrow" id="catsEyebrow">تسوّق حسب القسم</div>
+            <h2 class="section-title" id="catsTitle">أقسام المعرض</h2>
+            <p class="section-subtitle" id="catsSubtitle">اختر القسم المطلوب لاستعراض كافة الأجهزة والموديلات المتوفرة بأسعارها المعتمدة</p>
           </div>
           <a href="#productsSection" class="section-link-btn">
             <span>جميع المنتجات</span>
@@ -439,9 +438,9 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow" style="color:var(--gold)">عروض المعرض</div>
-            <h2 class="section-title">أحدث العروض والباقات</h2>
-            <p class="section-subtitle">عروض معتمدة ومباشرة من معرض أبو رامز</p>
+            <div class="section-eyebrow" id="offersEyebrow" style="color:var(--gold)">عروض المعرض</div>
+            <h2 class="section-title" id="offersTitle">أحدث العروض والباقات</h2>
+            <p class="section-subtitle" id="offersSubtitle">عروض معتمدة ومباشرة من معرض أبو رامز</p>
           </div>
         </div>
 
@@ -456,14 +455,14 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow">مختارات المعرض</div>
-            <h2 class="section-title">أجهزة جاهزة للتسليم الفوري</h2>
-            <p class="section-subtitle">أصناف مختارة متوفرة حالياً في مستودعاتنا جاهزة للتوصيل</p>
+            <div class="section-eyebrow" id="featuredEyebrow">مختارات المعرض</div>
+            <h2 class="section-title" id="featuredTitle">أجهزة جاهزة للتسليم الفوري</h2>
+            <p class="section-subtitle" id="featuredSubtitle">أصناف مختارة من معرضنا جاهزة للطلب والتوصيل السريع</p>
           </div>
-          <button type="button" class="section-link-btn" onclick="filterInStockQuick()">
-            <span>عرض المتوفر فقط</span>
+          <a href="#productsSection" class="section-link-btn">
+            <span>تصفّح كافة الأجهزة</span>
             <svg class="icon icon-sm"><use href="#i-arrow-left"/></svg>
-          </button>
+          </a>
         </div>
 
         <div class="featured-strip" id="featuredStrip">
@@ -477,9 +476,9 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow">جودة معتمدة</div>
-            <h2 class="section-title">علامات تجارية في معرضنا</h2>
-            <p class="section-subtitle">اختر ماركتك المفضلة لتصفية النتائج فوراً</p>
+            <div class="section-eyebrow" id="brandsEyebrow">جودة معتمدة</div>
+            <h2 class="section-title" id="brandsTitle">علامات تجارية في معرضنا</h2>
+            <p class="section-subtitle" id="brandsSubtitle">اختر ماركتك المفضلة لتصفية النتائج فوراً</p>
           </div>
         </div>
 
@@ -494,9 +493,9 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow">الأجهزة والموديلات</div>
+            <div class="section-eyebrow" id="productsEyebrow">الأجهزة والموديلات</div>
             <h2 class="section-title" id="productsHeadingTitle">الأصناف المتوفرة بالمعرض</h2>
-            <p class="section-subtitle">جميع الأسعار محدثة ومعتمدة بدون أي تكاليف خفية</p>
+            <p class="section-subtitle" id="productsSubtitle">جميع الأسعار محدثة ومعتمدة بدون أي تكاليف خفية</p>
           </div>
         </div>
 
@@ -508,11 +507,6 @@
           </div>
 
           <div class="toolbar-controls">
-            <button type="button" class="stock-toggle-btn" id="inStockToggleBtn" onclick="toggleInStockOnly()" aria-pressed="false">
-              <svg class="icon icon-sm"><use href="#i-check-circle"/></svg>
-              <span>المتوفر بالمستودع</span>
-            </button>
-
             <label for="sortSelect" class="sr-only">ترتيب المنتجات</label>
             <select class="sort-select" id="sortSelect" onchange="applyFiltersAndSort()">
               <option value="default">الترتيب: المميز الافتراضي</option>
@@ -544,12 +538,8 @@
       <div class="footer-grid">
         <div class="footer-col">
           <div class="footer-brand">
-            <div class="brand-mark" id="footerBrandMark">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 11.2 12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
-                <path d="M9.2 14.5 12 9.5l2.8 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M10.1 13.2h3.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-              </svg>
+            <div class="brand-mark" id="footerBrandMark" style="background:#000">
+              <img src="/images/company-logo.png?v=2" alt="معرض أبو رامز للأجهزة الكهربائية">
             </div>
             <div class="footer-brand-name" id="footerTitle">شركة أبو رامز</div>
           </div>
@@ -594,8 +584,8 @@
         </div>
 
         <div class="footer-col">
-          <h3>التوصيل والضمان والدفع</h3>
-          <p class="footer-policy">
+          <h3 id="footerPolicyTitle">التوصيل والضمان والدفع</h3>
+          <p class="footer-policy" id="footerPolicyText">
             أضف الأجهزة إلى السلة ثم اضغط "تأكيد وإرسال الطلب". يُسجّل طلبك فوراً ويتواصل معك فريق المعرض لتنسيق موعد التوصيل. تخضع جميع الأجهزة للفحص المعتمد قبل التسليم، والدفع نقداً عند الاستلام والمعاينة.
           </p>
         </div>
@@ -749,9 +739,49 @@
     </a>
   </nav>
 
+  <!-- Floating Product Comparison Bar -->
+  <div class="compare-bar" id="compareBar" role="region" aria-label="شريط مقارنة الأجهزة" style="display:none">
+    <div class="compare-bar-inner">
+      <div class="compare-bar-items" id="compareBarItems"></div>
+      <div class="compare-bar-actions">
+        <span class="compare-bar-hint" id="compareBarHint"></span>
+        <button type="button" class="btn-compare-clear" onclick="clearCompare()" aria-label="مسح المقارنة">مسح</button>
+        <button type="button" class="btn-compare-go" id="btnOpenCompareModal" onclick="openCompareModal()">
+          <svg class="icon icon-sm"><use href="#i-compare"/></svg>
+          <span>قارن الآن (<span class="num-en" id="compareCountNum">0</span>)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Product Comparison Modal -->
+  <div class="modal-overlay" id="compareModal" role="dialog" aria-modal="true" aria-labelledby="compareModalTitle" onclick="if(event.target===this)closeCompareModal()">
+    <div class="compare-modal">
+      <div class="compare-modal-head">
+        <div>
+          <h3 id="compareModalTitle" class="compare-modal-title">
+            <svg class="icon icon-md"><use href="#i-compare"/></svg>
+            <span>مقارنة الأجهزة جنباً إلى جنب</span>
+          </h3>
+          <p class="compare-modal-sub">قارن السعر، الماركة، المواصفات وحالة التوفر لاتخاذ القرار الأنسب</p>
+        </div>
+        <div class="compare-modal-head-actions">
+          <label class="compare-diff-toggle">
+            <input type="checkbox" id="compareDiffOnlyChk" onchange="renderCompareModal()">
+            <span>إظهار الفروقات فقط</span>
+          </label>
+          <button type="button" class="pd-close static" onclick="closeCompareModal()" aria-label="إغلاق المقارنة">
+            <svg class="icon icon-md"><use href="#i-x"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="compare-modal-body" id="compareModalBody"></div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=1.0.0" defer></script>
+  <script src="/js/store.js?v=2.0.0" defer></script>
 </body>
 </html>

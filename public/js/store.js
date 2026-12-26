@@ -9,6 +9,9 @@
   const STORE_PAGE_SIZE = 24;
   const CART_KEY = 'aboramez_cart_v1';
   const WISH_KEY = 'aboramez_wishlist_v1';
+  const COMPARE_KEY = 'aboramez_compare_v1';
+  const MAX_COMPARE_ITEMS = 3;
+  const DEFAULT_LOGO_URL = '/images/company-logo.png?v=2';
   const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // State
@@ -17,19 +20,26 @@
   let categoriesList = [];
   let brandsList = [];
   let offersList = [];
+  let featuredConfig = {
+    enabled: true,
+    mode: 'auto',
+    eyebrow: 'مختارات المعرض',
+    title: 'أجهزة مميزة مختارة لك',
+    subtitle: 'أصناف مختارة من معرضنا جاهزة للطلب والتوصيل السريع',
+    productIds: []
+  };
   let storeConfig = {};
   let companySettings = {
-    name: 'شركة أبو رامز',
+    name: 'معرض أبو رامز للأجهزة الكهربائية',
     phone: '',
     whatsapp: '',
     address: '',
     currency: 'شيكل',
-    logo: ''
+    logo: DEFAULT_LOGO_URL
   };
 
   let activeCategory = 'all';
   let activeBrand = 'all';
-  let inStockOnly = false;
   let searchQuery = '';
   let showAllCategories = false;
   let storeCurrentPage = 1;
@@ -37,6 +47,7 @@
 
   let cart = loadStorage(CART_KEY, []);
   let wishlist = loadStorage(WISH_KEY, []);
+  let compareList = loadStorage(COMPARE_KEY, []).slice(0, MAX_COMPARE_ITEMS);
 
   // Hero Slider State
   let heroIndex = 0;
@@ -168,6 +179,9 @@
         categoriesList = Array.isArray(data.categories) ? data.categories : [];
         brandsList = Array.isArray(data.brands) ? data.brands : [];
         offersList = Array.isArray(data.offers) ? data.offers : [];
+        if (data.featuredConfig && typeof data.featuredConfig === 'object') {
+          featuredConfig = { ...featuredConfig, ...data.featuredConfig };
+        }
         storeConfig = data.storeSettings || {};
         if (data.company) {
           companySettings = { ...companySettings, ...data.company };
@@ -182,6 +196,7 @@
         renderBrandsSection();
         renderFooterCategories();
         applyFiltersAndSort();
+        renderCompareBar();
         checkPromoPopup(data.popupOffer);
       } else {
         showCatalogErrorState();
@@ -223,15 +238,14 @@
     setText('footerTitle', name);
     setText('copyCompany', name);
 
-    // Company Logo (if provided by admin settings)
-    const logo = companySettings.logo || '';
-    if (logo) {
-      const html = `<img src="${escapeAttr(logo)}" alt="${escapeAttr(name)}">`;
-      const mark = document.getElementById('brandMarkBox');
-      const fMark = document.getElementById('footerBrandMark');
-      if (mark) { mark.innerHTML = html; mark.style.background = '#fff'; }
-      if (fMark) { fMark.innerHTML = html; fMark.style.background = '#fff'; }
-    }
+    // Permanent Company Logo (falls back to bundled official logo)
+    const logo = companySettings.logo || DEFAULT_LOGO_URL;
+    const logoBg = logo.includes('company-logo') ? '#000' : '#fff';
+    const html = `<img src="${escapeAttr(logo)}" alt="${escapeAttr(name)}" onerror="this.src='${DEFAULT_LOGO_URL}'">`;
+    const mark = document.getElementById('brandMarkBox');
+    const fMark = document.getElementById('footerBrandMark');
+    if (mark) { mark.innerHTML = html; mark.style.background = logoBg; }
+    if (fMark) { fMark.innerHTML = html; fMark.style.background = logoBg; }
 
     // Phone & WhatsApp Links
     const phone = companySettings.phone || '';
@@ -257,19 +271,64 @@
       if (el) el.href = fullWa;
     });
 
-    // Respect admin-configured hero & announcement texts
-    if (storeConfig.heroTitle) {
-      const el = document.getElementById('heroTitle');
-      if (el) el.innerHTML = escapeHtml(storeConfig.heroTitle).replace(/\n/g, '<br>');
-    }
-    if (storeConfig.heroSubtitle) setText('heroSubtitle', storeConfig.heroSubtitle);
-    if (storeConfig.heroBadge) setText('heroBadge', storeConfig.heroBadge);
-    if (storeConfig.announcementText) setText('announcementContent', storeConfig.announcementText);
+    // Apply all Admin CMS storefront texts immediately (no code edit or GitHub push needed)
+    const setHtmlLines = (id, val) => {
+      if (!val) return;
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = escapeHtml(val).replace(/\n/g, '<br>');
+    };
+    const setIf = (id, val) => { if (val) setText(id, val); };
+
+    setHtmlLines('heroTitle', storeConfig.heroTitle);
+    setIf('heroSubtitle', storeConfig.heroSubtitle);
+    setIf('heroBadge', storeConfig.heroBadge);
+    setIf('heroPrimaryBtnText', storeConfig.heroPrimaryBtnText);
+    setIf('heroSecondaryBtnText', storeConfig.heroSecondaryBtnText);
+
+    setIf('heroSlide2Badge', storeConfig.heroSlide2Badge);
+    setHtmlLines('heroSlide2Title', storeConfig.heroSlide2Title);
+    setIf('heroSlide2Subtitle', storeConfig.heroSlide2Subtitle);
+
+    setIf('heroSlide3Badge', storeConfig.heroSlide3Badge);
+    setHtmlLines('heroSlide3Title', storeConfig.heroSlide3Title);
+    setIf('heroSlide3Subtitle', storeConfig.heroSlide3Subtitle);
+
+    setIf('announcementContent', storeConfig.announcementText);
     if (storeConfig.workHours) {
       setText('announcementHoursText', storeConfig.workHours);
       setText('footerHours', storeConfig.workHours);
     }
-    if (storeConfig.aboutText) setText('footerAboutText', storeConfig.aboutText);
+
+    setIf('trustTitle1', storeConfig.trust1Title);
+    setIf('trustDesc1', storeConfig.trust1Desc);
+    setIf('trustTitle2', storeConfig.trust2Title);
+    setIf('trustDesc2', storeConfig.trust2Desc);
+    setIf('trustTitle3', storeConfig.trust3Title);
+    setIf('trustDesc3', storeConfig.trust3Desc);
+    setIf('trustTitle4', storeConfig.trust4Title);
+    setIf('trustDesc4', storeConfig.trust4Desc);
+
+    setIf('catsEyebrow', storeConfig.catsEyebrow);
+    setIf('catsTitle', storeConfig.catsTitle);
+    setIf('catsSubtitle', storeConfig.catsSubtitle);
+
+    setIf('offersEyebrow', storeConfig.offersEyebrow);
+    setIf('offersTitle', storeConfig.offersTitle);
+    setIf('offersSubtitle', storeConfig.offersSubtitle);
+
+    setIf('brandsEyebrow', storeConfig.brandsEyebrow);
+    setIf('brandsTitle', storeConfig.brandsTitle);
+    setIf('brandsSubtitle', storeConfig.brandsSubtitle);
+
+    setIf('productsEyebrow', storeConfig.productsEyebrow);
+    setIf('productsTitle', storeConfig.productsTitle || storeConfig.catalogTitle);
+    setIf('productsHeadingTitle', storeConfig.productsTitle);
+    setIf('productsSubtitle', storeConfig.productsSubtitle);
+
+    setIf('footerAboutText', storeConfig.aboutText);
+    setIf('footerPolicyTitle', storeConfig.footerPolicyTitle);
+    setIf('footerPolicyText', storeConfig.policyText);
+    setIf('copyCompany', storeConfig.copyrightText || name);
   }
 
   function setText(id, val) {
@@ -548,17 +607,40 @@
   }
 
   // ========================================================================
-  // 6. Featured Showroom Picks (Real In-Stock Products With Images)
+  // 6. Featured Showroom Picks (Controlled from Admin Store Manager)
   // ========================================================================
   function renderFeaturedSection() {
     const sec = document.getElementById('featuredSection');
     const strip = document.getElementById('featuredStrip');
     if (!sec || !strip) return;
 
-    const picks = allProducts.filter(p => p.isAvailable && (p.thumb || p.image)).slice(0, 4);
-    if (picks.length < 2) {
+    if (featuredConfig.enabled === false) {
       sec.style.display = 'none';
       return;
+    }
+
+    if (featuredConfig.eyebrow) setText('featuredEyebrow', featuredConfig.eyebrow);
+    if (featuredConfig.title) setText('featuredTitle', featuredConfig.title);
+    if (featuredConfig.subtitle) setText('featuredSubtitle', featuredConfig.subtitle);
+
+    const byId = new Map(allProducts.map(p => [String(p.id), p]));
+    const manualIds = Array.isArray(featuredConfig.productIds) ? featuredConfig.productIds.map(String) : [];
+    let picks = manualIds.map(id => byId.get(id)).filter(Boolean);
+
+    if (featuredConfig.mode === 'manual') {
+      if (picks.length === 0) {
+        sec.style.display = 'none';
+        return;
+      }
+    } else {
+      // Auto mode: manual picks first, then fill up to 4 with in-stock products with images
+      const pickedIds = new Set(picks.map(p => String(p.id)));
+      const autoFill = allProducts.filter(p => !pickedIds.has(String(p.id)) && p.isAvailable && (p.thumb || p.image));
+      picks = [...picks, ...autoFill].slice(0, Math.max(4, manualIds.length));
+      if (picks.length < 2) {
+        sec.style.display = 'none';
+        return;
+      }
     }
 
     sec.style.display = 'block';
@@ -629,17 +711,11 @@
   }
 
   function toggleInStockOnly() {
-    inStockOnly = !inStockOnly;
-    const btn = document.getElementById('inStockToggleBtn');
-    if (btn) {
-      btn.classList.toggle('active', inStockOnly);
-      btn.setAttribute('aria-pressed', String(inStockOnly));
-    }
+    // Removed button from storefront UI; kept as safe no-op for backward compatibility
     applyFiltersAndSort();
   }
 
   function filterInStockQuick() {
-    if (!inStockOnly) toggleInStockOnly();
     const target = document.getElementById('productsSection');
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -744,12 +820,6 @@
   function clearAllFilters() {
     activeCategory = 'all';
     activeBrand = 'all';
-    inStockOnly = false;
-    const btn = document.getElementById('inStockToggleBtn');
-    if (btn) {
-      btn.classList.remove('active');
-      btn.setAttribute('aria-pressed', 'false');
-    }
     clearSearch();
     renderCategoriesSection();
     renderBrandsSection();
@@ -764,7 +834,6 @@
     filteredProducts = allProducts.filter(p => {
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
       if (activeBrand !== 'all' && p.brand !== activeBrand) return false;
-      if (inStockOnly && !p.isAvailable) return false;
       if (q) {
         const hay = `${p.name || ''} ${p.brand || ''} ${p.code || ''} ${p.category || ''} ${p.description || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -805,14 +874,6 @@
         </span>
       `);
     }
-    if (inStockOnly) {
-      chips.push(`
-        <span class="active-chip">
-          <span>متوفر بالمستودع فقط</span>
-          <button type="button" onclick="toggleInStockOnly()" aria-label="إزالة التصفية">${svgIcon('i-x', 'icon icon-sm')}</button>
-        </span>
-      `);
-    }
     if (searchQuery.trim()) {
       chips.push(`
         <span class="active-chip">
@@ -841,6 +902,7 @@
     const img = p.thumb || fullImg;
     const isAvail = Boolean(p.isAvailable);
     const wishActive = isWishlisted(p.id);
+    const cmpActive = isInCompare(p.id);
     const iconId = getCategoryIconId(p.category);
 
     const waMsg = `مرحباً ${companySettings.name}،\nأود طلب الجهاز التالي عبر المتجر:\nالصنف: ${p.name}\nالماركة: ${p.brand || 'عام'}\nالكود: ${p.code || '--'}\nالسعر: ${pricePlain}\nالرابط: ${window.location.origin}/p/${encodeURIComponent(p.id)}`;
@@ -863,6 +925,9 @@
           <div class="product-tools" onclick="event.stopPropagation()">
             <button type="button" class="tool-btn wish-btn ${wishActive ? 'wish-active' : ''}" data-id="${escapeAttr(p.id)}" onclick="toggleWishlist(this.dataset.id)" aria-label="${wishActive ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}" aria-pressed="${wishActive}">
               ${svgIcon('i-heart', 'icon icon-sm')}
+            </button>
+            <button type="button" class="tool-btn cmp-btn ${cmpActive ? 'cmp-active' : ''}" data-id="${escapeAttr(p.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="${cmpActive ? 'إزالة من المقارنة' : 'إضافة للمقارنة'}" title="${cmpActive ? 'إزالة من المقارنة' : 'مقارنة مع جهاز آخر'}" aria-pressed="${cmpActive}">
+              ${svgIcon('i-compare', 'icon icon-sm')}
             </button>
             <button type="button" class="tool-btn qv-btn" data-id="${escapeAttr(p.id)}" onclick="openQuickView(this.dataset.id)" aria-label="معاينة سريعة">
               ${svgIcon('i-eye', 'icon icon-sm')}
@@ -1058,6 +1123,282 @@
         </div>
       `;
     }).join('');
+  }
+
+  // ========================================================================
+  // 10b. Product Comparison (Side-by-Side up to 3 Products)
+  // ========================================================================
+  function isInCompare(id) {
+    return compareList.some(itemId => String(itemId) === String(id));
+  }
+
+  function toggleCompare(id) {
+    const strId = String(id);
+    const idx = compareList.findIndex(x => String(x) === strId);
+    let added = false;
+
+    if (idx === -1) {
+      if (compareList.length >= MAX_COMPARE_ITEMS) {
+        showToast(`يمكنك مقارنة ${MAX_COMPARE_ITEMS} أجهزة كحد أقصى في نفس الوقت`, 'error');
+        return;
+      }
+      compareList.push(strId);
+      added = true;
+      if (compareList.length === 1) {
+        showToast('أُضيف للمقارنة — اختر جهازاً ثانياً للبدء');
+      } else {
+        showToast(`أُضيف للمقارنة (${compareList.length}/${MAX_COMPARE_ITEMS}) — اضغط "قارن الآن"`);
+      }
+    } else {
+      compareList.splice(idx, 1);
+      showToast('تمت الإزالة من المقارنة');
+    }
+
+    saveStorage(COMPARE_KEY, compareList);
+
+    document.querySelectorAll(`.cmp-btn[data-id="${CSS.escape(strId)}"]`).forEach(btn => {
+      btn.classList.toggle('cmp-active', added);
+      btn.setAttribute('aria-pressed', String(added));
+      btn.setAttribute('aria-label', added ? 'إزالة من المقارنة' : 'إضافة للمقارنة');
+    });
+
+    renderCompareBar();
+    if (document.getElementById('compareModal')?.classList.contains('active')) {
+      if (compareList.length < 2) {
+        closeCompareModal();
+      } else {
+        renderCompareModal();
+      }
+    }
+  }
+
+  function clearCompare() {
+    const prev = [...compareList];
+    compareList = [];
+    saveStorage(COMPARE_KEY, compareList);
+    prev.forEach(strId => {
+      document.querySelectorAll(`.cmp-btn[data-id="${CSS.escape(String(strId))}"]`).forEach(btn => {
+        btn.classList.remove('cmp-active');
+        btn.setAttribute('aria-pressed', 'false');
+        btn.setAttribute('aria-label', 'إضافة للمقارنة');
+      });
+    });
+    renderCompareBar();
+    closeCompareModal();
+  }
+
+  function getCompareProducts() {
+    return compareList
+      .map(id => allProducts.find(p => String(p.id) === String(id)))
+      .filter(Boolean);
+  }
+
+  function renderCompareBar() {
+    const bar = document.getElementById('compareBar');
+    const itemsWrap = document.getElementById('compareBarItems');
+    const hint = document.getElementById('compareBarHint');
+    const countNum = document.getElementById('compareCountNum');
+    const goBtn = document.getElementById('btnOpenCompareModal');
+    if (!bar || !itemsWrap) return;
+
+    const products = getCompareProducts();
+    if (!products.length) {
+      bar.style.display = 'none';
+      document.body.classList.remove('has-compare-bar');
+      return;
+    }
+
+    bar.style.display = 'block';
+    document.body.classList.add('has-compare-bar');
+    if (countNum) countNum.textContent = String(products.length);
+    if (goBtn) goBtn.disabled = products.length < 2;
+    if (hint) {
+      hint.textContent = products.length < 2
+        ? 'اختر جهازاً آخر للمقارنة'
+        : `${products.length} من ${MAX_COMPARE_ITEMS} أجهزة محددة`;
+    }
+
+    itemsWrap.innerHTML = products.map(p => {
+      const img = p.thumb || p.image || '';
+      const thumb = img
+        ? `<img src="${escapeAttr(img)}" alt="${escapeAttr(p.name)}">`
+        : `<span class="cmp-mini-fallback">${svgIcon(getCategoryIconId(p.category), 'icon icon-sm')}</span>`;
+      return `
+        <div class="cmp-mini-pill">
+          ${thumb}
+          <span class="cmp-mini-name">${escapeHtml(p.name)}</span>
+          <button type="button" class="cmp-mini-rm" data-id="${escapeAttr(p.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="إزالة ${escapeAttr(p.name)}">
+            ${svgIcon('i-x', 'icon icon-sm')}
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openCompareModal() {
+    const products = getCompareProducts();
+    if (products.length < 2) {
+      showToast('اختر جهازين على الأقل لإتمام المقارنة', 'error');
+      return;
+    }
+    renderCompareModal();
+    document.getElementById('compareModal')?.classList.add('active');
+    setOverlayLock(true);
+  }
+
+  function closeCompareModal() {
+    document.getElementById('compareModal')?.classList.remove('active');
+    syncBackdrop();
+  }
+
+  function renderCompareModal() {
+    const body = document.getElementById('compareModalBody');
+    if (!body) return;
+    const products = getCompareProducts();
+    const diffOnly = Boolean(document.getElementById('compareDiffOnlyChk')?.checked);
+
+    if (products.length < 2) {
+      body.innerHTML = `<div class="drawer-empty"><h3>اختر جهازين على الأقل للمقارنة</h3></div>`;
+      return;
+    }
+
+    const prices = products.map(p => Math.round(parseFloat(p.sellPrice) || 0)).filter(n => n > 0);
+    const minPrice = prices.length ? Math.min(...prices) : 0;
+    const maxPrice = prices.length ? Math.max(...prices) : 0;
+
+    const rows = [
+      {
+        label: 'السعر',
+        values: products.map(p => {
+          const val = Math.round(parseFloat(p.sellPrice) || 0);
+          const isBest = val > 0 && val === minPrice && minPrice !== maxPrice;
+          const diff = val > minPrice && minPrice > 0 ? val - minPrice : 0;
+          return {
+            key: String(val),
+            html: `<div class="cmp-price ${isBest ? 'best' : ''}">
+              ${formatMoney(val)}
+              ${isBest ? '<span class="cmp-best-tag">الأقل سعراً</span>' : ''}
+              ${diff > 0 ? `<span class="cmp-diff-tag">+${diff.toLocaleString('en-US')} ${escapeHtml(companySettings.currency || 'شيكل')}</span>` : ''}
+            </div>`
+          };
+        })
+      },
+      {
+        label: 'الماركة',
+        values: products.map(p => {
+          const v = (p.brand && p.brand !== 'عام') ? p.brand : 'غير محدد';
+          return { key: v, html: `<strong>${escapeHtml(v)}</strong>` };
+        })
+      },
+      {
+        label: 'القسم',
+        values: products.map(p => {
+          const v = p.category || 'عام';
+          return { key: v, html: escapeHtml(v) };
+        })
+      },
+      {
+        label: 'الكود / الموديل',
+        values: products.map(p => {
+          const v = p.code || '—';
+          return { key: v, html: `<span class="num-en">${escapeHtml(v)}</span>` };
+        })
+      },
+      {
+        label: 'حالة التوفر',
+        values: products.map(p => {
+          const v = p.isAvailable ? 'متوفر' : 'بالطلب';
+          return {
+            key: v,
+            html: p.isAvailable
+              ? '<span class="status-pill in-stock">متوفر</span>'
+              : '<span class="status-pill special">بالطلب</span>'
+          };
+        })
+      }
+    ];
+
+    if (products.some(p => p.warranty)) {
+      rows.push({
+        label: 'الكفالة',
+        values: products.map(p => {
+          const v = p.warranty || '—';
+          return { key: v, html: escapeHtml(v) };
+        })
+      });
+    }
+
+    if (products.some(p => p.description)) {
+      rows.push({
+        label: 'المواصفات / الوصف',
+        values: products.map(p => {
+          const v = p.description || '—';
+          return { key: v, html: `<div class="cmp-desc">${escapeHtml(v)}</div>` };
+        })
+      });
+    }
+
+    const visibleRows = diffOnly
+      ? rows.filter(r => new Set(r.values.map(v => v.key)).size > 1)
+      : rows;
+
+    const headCols = products.map(p => {
+      const img = p.thumb || p.image || '';
+      const waMsg = `مرحباً ${companySettings.name}،\nأود الاستفسار عن: ${p.name}\nالسعر: ${formatMoneyPlain(p.sellPrice)}`;
+      return `
+        <th>
+          <div class="cmp-col-head">
+            <button type="button" class="cmp-col-rm" data-id="${escapeAttr(p.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="إزالة من المقارنة">
+              ${svgIcon('i-x', 'icon icon-sm')}
+            </button>
+            <div class="cmp-col-img" data-id="${escapeAttr(p.id)}" onclick="closeCompareModal(); openQuickView(this.dataset.id);">
+              ${img ? `<img src="${escapeAttr(img)}" alt="${escapeAttr(p.name)}">` : svgIcon(getCategoryIconId(p.category), 'icon icon-lg')}
+            </div>
+            <div class="cmp-col-name" data-id="${escapeAttr(p.id)}" onclick="closeCompareModal(); openQuickView(this.dataset.id);">${escapeHtml(p.name)}</div>
+            <div class="cmp-col-actions">
+              <button type="button" class="btn-card-add" style="height:36px;font-size:0.78rem" data-id="${escapeAttr(p.id)}" onclick="addToCart(this.dataset.id)">
+                ${svgIcon('i-cart', 'icon icon-sm')}
+                <span>أضف للسلة</span>
+              </button>
+              <a href="${escapeAttr(buildWaUrl(waMsg))}" target="_blank" rel="noopener" class="btn-card-wa" style="width:36px;height:36px" aria-label="واتساب">
+                ${svgIcon('i-wa', 'icon icon-sm')}
+              </a>
+            </div>
+          </div>
+        </th>
+      `;
+    }).join('');
+
+    const bodyRows = visibleRows.length
+      ? visibleRows.map(r => {
+          const isDiff = new Set(r.values.map(v => v.key)).size > 1;
+          return `<tr class="${isDiff ? 'is-diff' : ''}">
+            <th class="cmp-row-label">${escapeHtml(r.label)}</th>
+            ${r.values.map(v => `<td>${v.html}</td>`).join('')}
+          </tr>`;
+        }).join('')
+      : `<tr><td colspan="${products.length + 1}" style="text-align:center;padding:24px;color:var(--muted)">جميع الخصائص الظاهرة متطابقة بين هذه الأجهزة.</td></tr>`;
+
+    body.innerHTML = `
+      <div class="cmp-table-wrap">
+        <table class="cmp-table">
+          <thead>
+            <tr>
+              <th class="cmp-row-label corner">المقارنة</th>
+              ${headCols}
+            </tr>
+          </thead>
+          <tbody>
+            ${bodyRows}
+          </tbody>
+        </table>
+      </div>
+      ${minPrice > 0 && maxPrice > minPrice ? `
+        <div class="cmp-summary-note">
+          فرق السعر بين الأقل والأعلى: <strong><span class="num-en">${(maxPrice - minPrice).toLocaleString('en-US')}</span> ${escapeHtml(companySettings.currency || 'شيكل')}</strong>
+        </div>
+      ` : ''}
+    `;
   }
 
   // ========================================================================
@@ -1355,6 +1696,7 @@
     const discountPct = getProductDiscountPct(prod);
     const isAvail = Boolean(prod.isAvailable);
     const wishActive = isWishlisted(prod.id);
+    const cmpActive = isInCompare(prod.id);
     const previewUrl = `${window.location.origin}/p/${encodeURIComponent(prod.id)}`;
     const waMsg = `مرحباً ${companySettings.name}،\nأود الاستفسار وطلب الجهاز التالي:\nالصنف: ${prod.name}\nالماركة: ${prod.brand || 'عام'}\nالكود: ${prod.code || '--'}\nالسعر: ${formatMoneyPlain(prod.sellPrice)}\nالرابط: ${previewUrl}`;
     const waUrl = buildWaUrl(waMsg);
@@ -1420,6 +1762,9 @@
             <button type="button" class="btn-primary-full" data-id="${escapeAttr(prod.id)}" onclick="addToCart(this.dataset.id); closeQuickView(); openCartDrawer();">
               ${svgIcon('i-cart', 'icon icon-md')}
               <span>إضافة إلى السلة والطلب</span>
+            </button>
+            <button type="button" class="icon-action-btn cmp-btn ${cmpActive ? 'cmp-active' : ''}" style="width:48px;height:48px" data-id="${escapeAttr(prod.id)}" onclick="toggleCompare(this.dataset.id)" aria-label="مقارنة مع جهاز آخر" title="مقارنة مع جهاز آخر" aria-pressed="${cmpActive}">
+              ${svgIcon('i-compare', 'icon icon-md')}
             </button>
             <button type="button" class="icon-action-btn wish-btn ${wishActive ? 'wish-active' : ''}" style="width:48px;height:48px" data-id="${escapeAttr(prod.id)}" onclick="toggleWishlist(this.dataset.id)" aria-label="المفضلة">
               ${svgIcon('i-heart', 'icon icon-md')}
@@ -1634,6 +1979,7 @@
     if (e.key === 'Escape') {
       closePromoPopup();
       closeQuickView();
+      closeCompareModal();
       closeAllDrawers();
       closeCatsDropdown();
       hideSearchSuggestions();
@@ -1679,6 +2025,11 @@
     toggleWishlist,
     openWishlistDrawer,
     closeWishlistDrawer,
+    toggleCompare,
+    clearCompare,
+    openCompareModal,
+    closeCompareModal,
+    renderCompareModal,
     openCartDrawer,
     closeCartDrawer,
     closeAllDrawers,

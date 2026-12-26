@@ -304,7 +304,7 @@ function renderProductPreviewHtml(product, settings, req) {
 
   <header class="header">
     <div class="brand-logo">
-      <span class="icon">💼</span>
+      <img src="${escapeHtml(settings.companyLogo || '/images/company-logo.png?v=2')}" alt="${escapeHtml(companyName)}" style="width:42px;height:42px;border-radius:10px;background:#000;object-fit:contain;display:block;">
       <div>
         <div class="name">${escapeHtml(companyName)}</div>
         <div class="sub">معاينة تفاصيل الصنف الرسمية</div>
@@ -1070,7 +1070,7 @@ function renderPublicCatalogHtml(products, settings, req) {
 </head>
 <body>
   <header class="header">
-    <div class="brand-title">💼 ${escapeHtml(companyName)}</div>
+    <div class="brand-title" style="display:flex;align-items:center;gap:0.65rem;"><img src="/images/company-logo.png?v=2" alt="${escapeHtml(companyName)}" style="width:38px;height:38px;border-radius:10px;background:#000;object-fit:contain;display:block;"><span>${escapeHtml(companyName)}</span></div>
     ${companyPhone ? `<a href="https://wa.me/${cleanPhone}" target="_blank" style="text-decoration:none; color:#25D366; font-weight:800; font-size:0.95rem;">💬 تواصل واتساب</a>` : ''}
   </header>
 

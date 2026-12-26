@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v12.8.0';
+const CACHE_VERSION = 'aboramez-pos-v12.9.0';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -26,10 +26,12 @@ const CORE_ASSETS = [
   '/js/pin-barcode.js',
   '/js/html5-qrcode.min.js',
   '/manifest.json',
+  '/images/company-logo.png',
   '/icons/icon.svg',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
-  '/icons/apple-touch-icon.png'
+  '/icons/apple-touch-icon.png',
+  '/icons/favicon-64x64.png'
 ];
 
 // مرحلة التثبيت: حفظ الملفات الأساسية في الكاش

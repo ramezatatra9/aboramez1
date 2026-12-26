@@ -696,6 +696,131 @@ app.get('/api/admin/sync-monitor', requireAdmin, async (req, res) => {
 // Ù†Ù‚Ø·Ø© ÙˆØµÙˆÙ„ Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† Ø§Ù„Ø¹Ø§Ù… (Public Store API - Almnar Style)
 // Ø¨ÙŠØ§Ù†Ø§Øª Ø¢Ù…Ù†Ø© 100% Ø¨Ø­Ø¬Ø¨ ÙƒØ§Ù…Ù„ Ù„Ø£Ø³Ø¹Ø§Ø± Ø§Ù„ØªÙƒÙ„ÙØ© ÙˆØ§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ† + Ø¯Ø¹Ù… Ø§Ù„Ø£Ù‚Ø³Ø§Ù… ÙˆØ§Ù„Ù…Ø§Ø±ÙƒØ§Øª ÙˆØ§Ù„Ø¹Ø±ÙˆØ¶
 // ================================================================
+const PERMANENT_COMPANY_LOGO = '/images/company-logo.png';
+const IGNORED_AUTO_BRANDS = new Set(['', 'عام', 'أخرى', 'غير محدد', 'other', 'general', 'unknown', 'بدون ماركة']);
+
+function normalizeTaxonomyKey(val) {
+  return String(val || '').trim().toLowerCase();
+}
+
+function resolveStoreCategories(rawCategories, productsForDiscovery) {
+  const configured = Array.isArray(rawCategories) ? rawCategories : [];
+  const hiddenKeys = new Set();
+  const knownKeys = new Set();
+
+  const activeConfigured = configured
+    .filter(c => {
+      if (!c) return false;
+      if (c.isVisible === false) {
+        [c.name, c.storeName, c.originalName].forEach(k => {
+          const nk = normalizeTaxonomyKey(k);
+          if (nk) hiddenKeys.add(nk);
+        });
+        return false;
+      }
+      return true;
+    })
+    .map(c => {
+      const displayName = String(c.storeName || c.name || '').trim();
+      [c.name, c.storeName, c.originalName, displayName].forEach(k => {
+        const nk = normalizeTaxonomyKey(k);
+        if (nk) knownKeys.add(nk);
+      });
+      return {
+        id: c.id,
+        name: displayName,
+        originalName: c.name || displayName,
+        storeName: displayName,
+        image: c.image || '',
+        sortOrder: parseInt(c.sortOrder) || 99,
+        customProductIds: Array.isArray(c.customProductIds) ? c.customProductIds.map(String) : []
+      };
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const autoMap = new Map();
+  (productsForDiscovery || []).forEach(p => {
+    const rawCat = String((p && p.category) || '').trim();
+    if (!rawCat) return;
+    const nk = normalizeTaxonomyKey(rawCat);
+    if (!nk || hiddenKeys.has(nk) || knownKeys.has(nk)) return;
+    if (!autoMap.has(nk)) {
+      const fallbackImg = (p && (p.thumb || p.image)) || '';
+      autoMap.set(nk, { name: rawCat, count: 0, image: fallbackImg });
+    }
+    const entry = autoMap.get(nk);
+    entry.count += 1;
+    if (!entry.image && (p.thumb || p.image)) entry.image = p.thumb || p.image;
+  });
+
+  const autoCategories = Array.from(autoMap.values())
+    .sort((a, b) => b.count - a.count)
+    .map((entry, idx) => ({
+      id: 'auto_cat_' + idx + '_' + encodeURIComponent(entry.name),
+      name: entry.name,
+      originalName: entry.name,
+      storeName: entry.name,
+      image: entry.image || '',
+      sortOrder: 100 + idx,
+      customProductIds: [],
+      isAuto: true,
+      productCount: entry.count
+    }));
+
+  return [...activeConfigured, ...autoCategories];
+}
+
+function resolveStoreBrands(rawBrands, productsForDiscovery) {
+  const configured = Array.isArray(rawBrands) ? rawBrands : [];
+  const hiddenKeys = new Set();
+  const knownKeys = new Set();
+  const counts = new Map();
+
+  (productsForDiscovery || []).forEach(p => {
+    const rawBrand = String((p && p.brand) || '').trim();
+    const nk = normalizeTaxonomyKey(rawBrand);
+    if (!nk || IGNORED_AUTO_BRANDS.has(nk)) return;
+    if (!counts.has(nk)) counts.set(nk, { name: rawBrand, count: 0 });
+    counts.get(nk).count += 1;
+  });
+
+  const activeConfigured = configured
+    .filter(b => {
+      if (!b) return false;
+      if (b.isVisible === false) {
+        const nk = normalizeTaxonomyKey(b.name);
+        if (nk) hiddenKeys.add(nk);
+        return false;
+      }
+      return true;
+    })
+    .map((b, idx) => {
+      const nk = normalizeTaxonomyKey(b.name);
+      if (nk) knownKeys.add(nk);
+      return {
+        ...b,
+        sortOrder: parseInt(b.sortOrder) || (idx + 1),
+        productCount: (counts.get(nk) && counts.get(nk).count) || 0
+      };
+    })
+    .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
+  const autoBrands = Array.from(counts.entries())
+    .filter(([nk]) => !hiddenKeys.has(nk) && !knownKeys.has(nk))
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([_, entry], idx) => ({
+      id: 'auto_brand_' + idx + '_' + encodeURIComponent(entry.name),
+      name: entry.name,
+      logo: '',
+      isVisible: true,
+      sortOrder: 100 + idx,
+      isAuto: true,
+      productCount: entry.count
+    }));
+
+  return [...activeConfigured, ...autoBrands];
+}
+
 app.get('/api/public/store-data', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
@@ -710,9 +835,9 @@ app.get('/api/public/store-data', async (req, res) => {
     const customNames = storeConfig.customProductNames || {};
     const customCategories = storeConfig.customProductCategories || {};
 
-    // 1. Ø¬Ù„Ø¨ Ø§Ù„Ø£Ù‚Ø³Ø§Ù… ÙˆØ§Ù„Ù…Ø§Ø±ÙƒØ§Øª Ø§Ù„ÙØ¹Ø§Ù„Ø© Ø£ÙˆÙ„Ø§Ù‹ Ù„ØªØ­Ø¯ÙŠØ¯ Ø§Ù„Ø£Ù‚Ø³Ø§Ù… Ø§Ù„Ù…Ø®ØµØµØ© Ù„Ù„Ø£ØµÙ†Ø§Ù
-    const activeCategories = (storeConfig.categories || [])
-      .filter(c => c.isVisible !== false)
+    // 1. الأقسام المخصصة أولاً لتحديد الربط الدقيق للأصناف
+    const configuredCategories = (storeConfig.categories || [])
+      .filter(c => c && c.isVisible !== false)
       .map(c => ({
         id: c.id,
         name: c.storeName || c.name,
@@ -724,15 +849,11 @@ app.get('/api/public/store-data', async (req, res) => {
       }))
       .sort((a, b) => a.sortOrder - b.sortOrder);
 
-    const activeBrands = (storeConfig.brands || [])
-      .filter(b => b.isVisible !== false)
-      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-
     const activeOffers = (storeConfig.offers || [])
-      .filter(o => o.isVisible !== false)
-      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+      .filter(o => o && o.isVisible !== false)
+      .sort((a, b) => (parseInt(a.sortOrder) || 0) - (parseInt(b.sortOrder) || 0));
 
-    // 2. ÙÙ„ØªØ±Ø© Ø§Ù„Ø£ØµÙ†Ø§Ù: Ø¹Ø±Ø¶ Ø§Ù„Ù…ØªÙˆÙØ± Ø¨Ø§Ù„Ù…Ø³ØªÙˆØ¯Ø¹ ÙÙ‚Ø· (stock > 0) + Ù…Ø§ Ø­Ø¯Ø¯ØªÙ‡ Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹
+    // 2. فلترة الأصناف: المتوفر بالمستودع + ما حددته الإدارة يدوياً
     const publicProducts = products
       .filter(p => {
         if (!p || !p.name) return false;
@@ -750,13 +871,12 @@ app.get('/api/public/store-data', async (req, res) => {
         const displayName = customNames[String(p.id)] || p.name;
         const sellPrice = Math.round(parseFloat(p.sellPrice) || 0);
 
-        // ØªØ­Ø¯ÙŠØ¯ Ø§Ù„Ù‚Ø³Ù… Ø§Ù„Ø°ÙŠ ÙŠÙ†ØªÙ…ÙŠ Ù„Ù‡ Ø§Ù„ØµÙ†Ù ÙÙŠ Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† (Ø£ÙˆÙ„ÙˆÙŠØ© Ù…Ø·Ù„Ù‚Ø© Ù„Ù„Ù‚Ø³Ù… Ø§Ù„Ù…Ø®ØµØµ Ù„Ù…Ù†Ø¹ Ø§Ù„ØªÙƒØ±Ø§Ø±)
         let prodStoreCategory = null;
         const pIdStr = String(p.id);
         if (customCategories[pIdStr]) {
           prodStoreCategory = customCategories[pIdStr];
         } else {
-          for (const c of activeCategories) {
+          for (const c of configuredCategories) {
             if (Array.isArray(c.customProductIds) && c.customProductIds.includes(pIdStr)) {
               prodStoreCategory = c.name;
               break;
@@ -764,21 +884,24 @@ app.get('/api/public/store-data', async (req, res) => {
           }
         }
         if (!prodStoreCategory) {
-          const matched = activeCategories.find(c => c.originalName === p.category || c.name === p.category || c.id === p.category);
-          prodStoreCategory = matched ? matched.name : (p.category || 'Ø¹Ø§Ù…');
+          const matched = configuredCategories.find(c => c.originalName === p.category || c.name === p.category || c.id === p.category);
+          prodStoreCategory = matched ? matched.name : (p.category || 'عام');
         }
 
+        const primaryImage = p.image || (Array.isArray(p.images) && p.images[0]) || '';
         return {
           id: p.id,
           name: displayName,
           originalName: p.name,
-          brand: p.brand || 'Ø¹Ø§Ù…',
+          brand: p.brand || 'عام',
           code: p.code || '',
           category: prodStoreCategory,
           sellPrice: sellPrice,
-          image: p.image || (Array.isArray(p.images) && p.images[0]) || '',
-          thumb: p.thumb || dataStore.deriveProductThumbUrl(p.image || (Array.isArray(p.images) && p.images[0]) || ''),
-          images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (p.image ? [p.image] : []),
+          oldPrice: p.oldPrice || p.originalPrice || p.compareAtPrice || undefined,
+          warranty: p.warranty || '',
+          image: primaryImage,
+          thumb: p.thumb || dataStore.deriveProductThumbUrl(primaryImage),
+          images: Array.isArray(p.images) && p.images.length > 0 ? p.images : (primaryImage ? [primaryImage] : []),
           description: p.description || '',
           stock: stock,
           isAvailable: stock > 0,
@@ -786,21 +909,36 @@ app.get('/api/public/store-data', async (req, res) => {
         };
       });
 
+    // دمج الأقسام والماركات المخصصة مع المستخرجة تلقائياً من الأصناف المعروضة
+    const activeCategories = resolveStoreCategories(storeConfig.categories, publicProducts);
+    const activeBrands = resolveStoreBrands(storeConfig.brands, publicProducts);
+
+    const featuredConfig = {
+      enabled: true,
+      mode: 'auto',
+      eyebrow: 'مختارات المعرض',
+      title: 'أجهزة مميزة مختارة لك',
+      subtitle: 'أصناف مختارة من معرضنا جاهزة للطلب والتوصيل السريع',
+      productIds: [],
+      ...(storeConfig.featuredConfig || {})
+    };
+
     res.json({
       success: true,
       products: publicProducts,
       categories: activeCategories,
       brands: activeBrands,
       offers: activeOffers,
+      featuredConfig,
       popupOffer: storeConfig.popupOffer || { enabled: false },
       storeSettings: storeConfig.storeSettings || {},
       company: {
-        name: settings.companyName || '',
+        name: settings.companyName || 'معرض أبو رامز للأجهزة الكهربائية',
         phone: (storeConfig.storeSettings && storeConfig.storeSettings.phone) || settings.companyPhone || '',
         whatsapp: (storeConfig.storeSettings && storeConfig.storeSettings.whatsapp) || settings.companyPhone || '',
         address: (storeConfig.storeSettings && storeConfig.storeSettings.address) || settings.companyAddress || '',
         currency: (storeConfig.storeSettings && storeConfig.storeSettings.currency) || settings.currency || 'شيكل',
-        logo: (storeConfig.storeSettings && storeConfig.storeSettings.companyLogo) || settings.companyLogo || ''
+        logo: (storeConfig.storeSettings && storeConfig.storeSettings.companyLogo) || settings.companyLogo || PERMANENT_COMPANY_LOGO
       }
     });
   } catch (err) {
@@ -925,21 +1063,91 @@ app.get(['/api/admin/store-config', '/api/store-config'], async (req, res) => {
 // 1.1 جلب أقسام المتجر النشطة
 app.get(['/api/categories', '/api/public/categories'], async (req, res) => {
   try {
-    const config = typeof dataStore.getStoreConfigAsync === 'function'
-      ? await dataStore.getStoreConfigAsync()
-      : dataStore.getStoreConfig();
-    const categories = (config.categories || [])
-      .filter(c => c.isVisible !== false)
-      .map(c => ({
-        id: c.id,
-        name: c.storeName || c.name,
-        originalName: c.name,
-        storeName: c.storeName || c.name,
-        image: c.image || '',
-        sortOrder: parseInt(c.sortOrder) || 99
-      }))
-      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const [config, products] = await Promise.all([
+      typeof dataStore.getStoreConfigAsync === 'function' ? dataStore.getStoreConfigAsync() : Promise.resolve(dataStore.getStoreConfig()),
+      typeof dataStore.getProductsAsync === 'function' ? dataStore.getProductsAsync() : Promise.resolve(dataStore.getProducts() || [])
+    ]);
+    const visibleProducts = (products || []).filter(p => p && p.name && !p.isSuspended);
+    const categories = resolveStoreCategories(config.categories, visibleProducts);
     res.json({ success: true, categories });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// مزامنة وجلب الأقسام والماركات الفعلية من الأصناف إلى إعدادات المتجر بنقرة واحدة
+app.post('/api/admin/store/sync-taxonomy', async (req, res) => {
+  try {
+    const target = (req.body && req.body.target) || 'all'; // 'categories' | 'brands' | 'all'
+    const [currentConfig, products] = await Promise.all([
+      typeof dataStore.getStoreConfigAsync === 'function' ? dataStore.getStoreConfigAsync() : Promise.resolve(dataStore.getStoreConfig()),
+      typeof dataStore.getProductsAsync === 'function' ? dataStore.getProductsAsync() : Promise.resolve(dataStore.getProducts() || [])
+    ]);
+    const activeProds = (products || []).filter(p => p && p.name && !p.isSuspended);
+    const nextCats = Array.isArray(currentConfig.categories) ? [...currentConfig.categories] : [];
+    const nextBrands = Array.isArray(currentConfig.brands) ? [...currentConfig.brands] : [];
+    let addedCategories = 0;
+    let addedBrands = 0;
+
+    if (target === 'all' || target === 'categories') {
+      const existingCatKeys = new Set();
+      nextCats.forEach(c => {
+        [c.name, c.storeName, c.originalName].forEach(k => {
+          const nk = normalizeTaxonomyKey(k);
+          if (nk) existingCatKeys.add(nk);
+        });
+      });
+      const discovered = resolveStoreCategories([], activeProds);
+      discovered.forEach(dc => {
+        const nk = normalizeTaxonomyKey(dc.name);
+        if (!nk || existingCatKeys.has(nk)) return;
+        existingCatKeys.add(nk);
+        nextCats.push({
+          id: 'cat_' + Date.now() + '_' + addedCategories,
+          name: dc.name,
+          storeName: dc.name,
+          image: dc.image || '',
+          isVisible: true,
+          sortOrder: nextCats.length + 1,
+          customProductIds: []
+        });
+        addedCategories++;
+      });
+    }
+
+    if (target === 'all' || target === 'brands') {
+      const existingBrandKeys = new Set();
+      nextBrands.forEach(b => {
+        const nk = normalizeTaxonomyKey(b.name);
+        if (nk) existingBrandKeys.add(nk);
+      });
+      const discovered = resolveStoreBrands([], activeProds);
+      discovered.forEach(db => {
+        const nk = normalizeTaxonomyKey(db.name);
+        if (!nk || existingBrandKeys.has(nk)) return;
+        existingBrandKeys.add(nk);
+        nextBrands.push({
+          id: 'brand_' + Date.now() + '_' + addedBrands,
+          name: db.name,
+          logo: '',
+          isVisible: true,
+          sortOrder: nextBrands.length + 1
+        });
+        addedBrands++;
+      });
+    }
+
+    const updated = await dataStore.saveStoreConfig({
+      categories: nextCats,
+      brands: nextBrands
+    });
+    res.json({
+      success: true,
+      config: updated,
+      addedCategories,
+      addedBrands,
+      message: `تمت المزامنة: +${addedCategories} قسم، +${addedBrands} ماركة`
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

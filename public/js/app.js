@@ -570,7 +570,7 @@ function buildPrintableInvoiceHtml(inv) {
           <td style="vertical-align: middle; text-align: right; width: 60%;">
             <table style="border-collapse: collapse;">
               <tr>
-                <td style="font-size: 36px; vertical-align: middle; padding-left: 12px; width: 45px;">💼</td>
+                <td style="vertical-align: middle; padding-left: 12px; width: 58px;"><img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="شعار الشركة" style="width:52px;height:52px;border-radius:10px;background:#000;object-fit:contain;display:block;"></td>
                 <td style="vertical-align: middle;">
                   <h1 style="font-size: 22px; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
                   <div style="font-size: 13px; color: #475569; margin-top: 3px;">
@@ -687,7 +687,7 @@ function buildPrintableReceiptHtml(receipt) {
           <td style="vertical-align: middle; text-align: right; width: 60%;">
             <table style="border-collapse: collapse;">
               <tr>
-                <td style="font-size: 38px; vertical-align: middle; padding-left: 12px; width: 45px;">💼</td>
+                <td style="vertical-align: middle; padding-left: 12px; width: 58px;"><img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="شعار الشركة" style="width:52px;height:52px;border-radius:10px;background:#000;object-fit:contain;display:block;"></td>
                 <td style="vertical-align: middle;">
                   <h1 style="font-size: 22px; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
                   <div style="font-size: 13px; color: #475569; margin-top: 3px;">
@@ -1632,11 +1632,9 @@ function applySettingsToUI() {
 
   const brandIconEl = document.getElementById('adminHeaderBrandIcon');
   if (brandIconEl) {
-    if (state.settings.companyLogo) {
-      brandIconEl.innerHTML = '<img src="' + escapeHtml(state.settings.companyLogo) + '" alt="" style="max-height:36px; max-width:36px; object-fit:contain; border-radius:8px;">';
-    } else {
-      brandIconEl.textContent = '💼';
-    }
+    const _hdrLogo = state.settings.companyLogo || '/images/company-logo.png?v=2';
+    brandIconEl.style.background = _hdrLogo.includes('company-logo') ? '#000' : '';
+    brandIconEl.innerHTML = '<img src="' + escapeHtml(_hdrLogo) + '" alt="معرض أبو رامز" style="max-height:36px; max-width:36px; object-fit:contain; border-radius:8px;">';
   }
 
   const logoInput = document.getElementById('cfgCompanyLogo');
@@ -6104,7 +6102,7 @@ function viewReceipt(id) {
   container.innerHTML = `
     <div class="receipt-header-row">
       <div style="display: flex; align-items: center; gap: 1rem;">
-        <div style="font-size: 2.2rem;">💼</div>
+        <img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="معرض أبو رامز" style="width:56px;height:56px;border-radius:12px;background:#000;object-fit:contain;display:block;">
         <div>
           <h2 style="font-size: 1.35rem; font-weight: 800; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h2>
           <div style="font-size: 0.85rem; color: #64748b; margin-top: 0.2rem;">
@@ -11659,12 +11657,13 @@ const STORE_SUBTAB_TITLES = {
   'categories': 'أقسام المعرض والصور | إدارة المتجر',
   'brands': 'العلامات التجارية والماركات | إدارة المتجر',
   'offers': 'العروض والنافذة المنبثقة | إدارة المتجر',
+  'featured': 'مختارات المعرض | إدارة المتجر',
   'products': 'تخصيص أسماء الأصناف والظهور | إدارة المتجر',
   'settings': 'نصوص وبيانات المتجر العامة | إدارة المتجر'
 };
 
 function switchStoreSubtab(subId, updateUrl = true) {
-  const validSub = ['orders', 'categories', 'brands', 'offers', 'products', 'settings'].includes(subId) ? subId : 'orders';
+  const validSub = ['orders', 'categories', 'brands', 'offers', 'featured', 'products', 'settings'].includes(subId) ? subId : 'orders';
 
   document.querySelectorAll('.store-pane').forEach(el => el.style.display = 'none');
   document.querySelectorAll('.store-subtab-btn').forEach(b => {
@@ -11711,6 +11710,8 @@ function refreshStoreSubtabContent(subId) {
     renderAdminBrands(_storeManagerConfig.brands || []);
   } else if (subId === 'offers') {
     renderAdminOffers(_storeManagerConfig.offers || []);
+  } else if (subId === 'featured') {
+    loadFeaturedTabData();
   } else if (subId === 'products') {
     if (_storeManagerAllProducts.length === 0) {
       loadStoreProductsForTable();
@@ -11756,6 +11757,7 @@ async function loadAdminStoreManager() {
       renderAdminCategories(_storeManagerConfig.categories || []);
       renderAdminBrands(_storeManagerConfig.brands || []);
       renderAdminOffers(_storeManagerConfig.offers || []);
+      populateFeaturedForm(_storeManagerConfig);
     }
 
     if (ordersRes.success) {
@@ -12351,6 +12353,7 @@ function renderAdminBrands(brands) {
           <button type="button" class="btn btn-sm ${isVisible ? 'btn-warning' : 'btn-success'}" onclick="toggleBrandVisibility('${escapeJsStr(b.id)}', ${!isVisible})">
             ${isVisible ? 'إخفاء' : 'إظهار'}
           </button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminBrand('${escapeJsStr(b.id)}')" title="حذف الماركة">🗑️</button>
         </div>
       </div>
     `;
@@ -12399,26 +12402,74 @@ async function openAddBrandModal() {
 }
 
 // ----------------------------------------------------------------
-// Offers & Popup Settings
+// Taxonomy Sync (Import Categories & Brands from Real Products)
+// ----------------------------------------------------------------
+async function syncStoreTaxonomy(target = 'all') {
+  try {
+    showToast('جاري مزامنة وجلب البيانات من المنتجات...', 'info');
+    const res = await fetch('/api/admin/store/sync-taxonomy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      throw new Error(data.error || 'تعذر المزامنة');
+    }
+    _storeManagerConfig = data.config || _storeManagerConfig;
+    renderAdminCategories(_storeManagerConfig.categories || []);
+    renderAdminBrands(_storeManagerConfig.brands || []);
+    showToast(data.message || 'تمت المزامنة بنجاح!', 'success');
+  } catch (err) {
+    showToast('خطأ في المزامنة: ' + err.message, 'error');
+  }
+}
+
+async function deleteAdminBrand(brandId) {
+  if (!confirm('هل تريد حذف هذه الماركة من قائمة الماركات المخصصة؟')) return;
+  _storeManagerConfig.brands = (_storeManagerConfig.brands || []).filter(b => String(b.id) !== String(brandId));
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminBrands(_storeManagerConfig.brands);
+  showToast('تم حذف الماركة', 'info');
+}
+
+// ----------------------------------------------------------------
+// Offers & Popup Settings (Modal Editor + Order + Visibility)
 // ----------------------------------------------------------------
 function renderAdminOffers(offers) {
   const container = document.getElementById('adminOffersListWrap');
   if (!container) return;
 
-  container.innerHTML = offers.map(o => {
-    const img = o.image || 'https://images.unsplash.com/photo-1588854337236-6889d631faa8?w=500';
+  if (!offers || offers.length === 0) {
+    container.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2rem; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:12px; color:#64748b; font-weight:700;">لا توجد بطاقات عروض مضافة حالياً. اضغط "➕ إضافة بطاقة عرض جديدة" للبدء.</div>`;
+    return;
+  }
+
+  const sorted = [...offers].sort((a, b) => (parseInt(a.sortOrder) || 0) - (parseInt(b.sortOrder) || 0));
+  container.innerHTML = sorted.map((o, idx) => {
+    const img = o.image || '/images/store/hero-kitchen.jpg';
+    const isVis = o.isVisible !== false;
     return `
-      <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; display:flex; flex-direction:column;">
-        <img src="${escapeHtml(img)}" alt="" style="width:100%; height:130px; object-fit:cover;">
-        <div style="padding:1rem; flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+      <div style="background:#ffffff; border:1.5px solid ${isVis ? '#e2e8f0' : '#fca5a5'}; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; opacity:${isVis ? '1' : '0.78'};">
+        <div style="position:relative;">
+          <img src="${escapeHtml(img)}" alt="" style="width:100%; height:135px; object-fit:cover;">
+          <span style="position:absolute; top:8px; right:8px; background:${isVis ? '#15803d' : '#b91c1c'}; color:#fff; font-size:0.72rem; font-weight:800; padding:2px 8px; border-radius:6px;">
+            ${isVis ? 'معروض ✓' : 'مخفي'}
+          </span>
+        </div>
+        <div style="padding:1rem; flex:1; display:flex; flex-direction:column; justify-content:space-between; gap:0.75rem;">
           <div>
             <span style="background:#fef2f2; color:#dc2626; font-size:0.75rem; font-weight:800; padding:2px 7px; border-radius:4px;">${escapeHtml(o.badge || 'عرض خاص')}</span>
             <h4 style="margin:0.5rem 0 0.25rem; font-weight:800; color:#0f172a;">${escapeHtml(o.title)}</h4>
-            <p style="font-size:0.85rem; color:#64748b; margin:0 0 0.5rem;">${escapeHtml(o.subtitle || '')}</p>
+            <p style="font-size:0.85rem; color:#64748b; margin:0;">${escapeHtml(o.subtitle || '')}</p>
+            <div style="font-size:0.78rem; color:#2563eb; font-weight:700; margin-top:0.4rem;">القسم: ${escapeHtml(o.linkCategory || 'جميع الأقسام')}</div>
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #f1f5f9; padding-top:0.5rem;">
-            <span style="font-size:0.8rem; color:#2563eb; font-weight:700;">قسم: ${escapeHtml(o.linkCategory || 'عام')}</span>
-            <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminOffer('${escapeJsStr(o.id)}')">🗑️ حذف</button>
+          <div style="display:flex; flex-wrap:wrap; gap:0.35rem; border-top:1px solid #f1f5f9; padding-top:0.65rem;">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="moveAdminOffer('${escapeJsStr(o.id)}', -1)" title="تقديم" ${idx === 0 ? 'disabled' : ''}>⬆</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="moveAdminOffer('${escapeJsStr(o.id)}', 1)" title="تأخير" ${idx === sorted.length - 1 ? 'disabled' : ''}>⬇</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick="openEditOfferModal('${escapeJsStr(o.id)}')">✏️ تعديل</button>
+            <button type="button" class="btn btn-sm ${isVis ? 'btn-warning' : 'btn-success'}" onclick="toggleAdminOfferVisibility('${escapeJsStr(o.id)}', ${!isVis})">${isVis ? 'إخفاء' : 'إظهار'}</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteAdminOffer('${escapeJsStr(o.id)}')">🗑️</button>
           </div>
         </div>
       </div>
@@ -12426,30 +12477,126 @@ function renderAdminOffers(offers) {
   }).join('');
 }
 
-async function openAddOfferModal() {
-  const title = prompt('أدخل عنوان العرض الترويجي:');
-  if (!title || !title.trim()) return;
-  const subtitle = prompt('أدخل النص التوضيحي للعرض:', 'حسومات وعروض حصرية');
-  const image = prompt('أدخل رابط صورة العرض:', 'https://images.unsplash.com/photo-1588854337236-6889d631faa8?w=800');
-  const badge = prompt('أدخل شارة العرض (Badge):', '🔥 عرض مميز');
-  const linkCategory = prompt('أدخل اسم القسم المرتبط بالعرض (اختياري):', 'غسالات');
+function populateOfferCategorySelect(selectedVal = '') {
+  const sel = document.getElementById('editOfferCategory');
+  if (!sel) return;
+  const cats = (_storeManagerConfig && Array.isArray(_storeManagerConfig.categories)) ? _storeManagerConfig.categories : [];
+  const names = new Set();
+  cats.forEach(c => {
+    const n = c.storeName || c.name;
+    if (n) names.add(n);
+  });
+  (_storeManagerAllProducts || []).forEach(p => { if (p && p.category) names.add(p.category); });
+  let opts = `<option value="">جميع الأجهزة (بدون تصفية قسم)</option>`;
+  Array.from(names).forEach(n => {
+    opts += `<option value="${escapeHtml(n)}" ${n === selectedVal ? 'selected' : ''}>${escapeHtml(n)}</option>`;
+  });
+  if (selectedVal && !names.has(selectedVal)) {
+    opts += `<option value="${escapeHtml(selectedVal)}" selected>${escapeHtml(selectedVal)}</option>`;
+  }
+  sel.innerHTML = opts;
+}
 
-  const newOffer = {
-    id: 'offer_' + Date.now(),
-    title: title.trim(),
-    subtitle: subtitle ? subtitle.trim() : '',
-    image: image ? image.trim() : '',
-    badge: badge ? badge.trim() : 'عرض خاص',
-    linkCategory: linkCategory ? linkCategory.trim() : '',
-    isVisible: true,
-    sortOrder: (_storeManagerConfig.offers || []).length + 1
+function openAddOfferModal() {
+  document.getElementById('offerEditorModalTitle').textContent = '➕ إضافة بطاقة عرض جديدة';
+  document.getElementById('editOfferId').value = '';
+  document.getElementById('editOfferTitle').value = '';
+  document.getElementById('editOfferSubtitle').value = '';
+  document.getElementById('editOfferBadge').value = 'عرض مميز';
+  document.getElementById('editOfferImage').value = '';
+  document.getElementById('editOfferVisible').checked = true;
+  populateOfferCategorySelect('');
+  document.getElementById('adminOfferEditorModal').style.display = 'flex';
+}
+
+function openEditOfferModal(offerId) {
+  const o = (_storeManagerConfig.offers || []).find(x => String(x.id) === String(offerId));
+  if (!o) return;
+  document.getElementById('offerEditorModalTitle').textContent = '✏️ تعديل بطاقة العرض';
+  document.getElementById('editOfferId').value = o.id;
+  document.getElementById('editOfferTitle').value = o.title || '';
+  document.getElementById('editOfferSubtitle').value = o.subtitle || '';
+  document.getElementById('editOfferBadge').value = o.badge || 'عرض خاص';
+  document.getElementById('editOfferImage').value = o.image || '';
+  document.getElementById('editOfferVisible').checked = o.isVisible !== false;
+  populateOfferCategorySelect(o.linkCategory || '');
+  document.getElementById('adminOfferEditorModal').style.display = 'flex';
+}
+
+function closeOfferEditorModal() {
+  const m = document.getElementById('adminOfferEditorModal');
+  if (m) m.style.display = 'none';
+}
+
+async function saveAdminOfferFromModal() {
+  const title = (document.getElementById('editOfferTitle').value || '').trim();
+  if (!title) {
+    showToast('يرجى إدخال عنوان العرض', 'error');
+    return;
+  }
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.offers)) _storeManagerConfig.offers = [];
+
+  const editId = (document.getElementById('editOfferId').value || '').trim();
+  const payload = {
+    title,
+    subtitle: (document.getElementById('editOfferSubtitle').value || '').trim(),
+    badge: (document.getElementById('editOfferBadge').value || '').trim() || 'عرض خاص',
+    linkCategory: (document.getElementById('editOfferCategory').value || '').trim(),
+    image: (document.getElementById('editOfferImage').value || '').trim(),
+    isVisible: Boolean(document.getElementById('editOfferVisible').checked)
   };
 
-  if (!_storeManagerConfig.offers) _storeManagerConfig.offers = [];
-  _storeManagerConfig.offers.push(newOffer);
+  if (editId) {
+    const idx = _storeManagerConfig.offers.findIndex(o => String(o.id) === editId);
+    if (idx !== -1) {
+      _storeManagerConfig.offers[idx] = { ..._storeManagerConfig.offers[idx], ...payload };
+    }
+  } else {
+    _storeManagerConfig.offers.push({
+      id: 'offer_' + Date.now(),
+      ...payload,
+      sortOrder: _storeManagerConfig.offers.length + 1
+    });
+  }
+
+  await saveStoreConfigToServer(_storeManagerConfig);
+  closeOfferEditorModal();
+  renderAdminOffers(_storeManagerConfig.offers);
+  showToast(editId ? 'تم تحديث العرض بنجاح!' : 'تمت إضافة العرض بنجاح!', 'success');
+}
+
+async function toggleAdminOfferVisibility(offerId, isVisible) {
+  const o = (_storeManagerConfig.offers || []).find(x => String(x.id) === String(offerId));
+  if (!o) return;
+  o.isVisible = Boolean(isVisible);
   await saveStoreConfigToServer(_storeManagerConfig);
   renderAdminOffers(_storeManagerConfig.offers);
-  showToast('تمت إضافة بطاقة العرض بنجاح!', 'success');
+  showToast(isVisible ? 'تم إظهار العرض' : 'تم إخفاء العرض', 'info');
+}
+
+async function moveAdminOffer(offerId, dir) {
+  const offers = (_storeManagerConfig.offers || []).sort((a, b) => (parseInt(a.sortOrder) || 0) - (parseInt(b.sortOrder) || 0));
+  const idx = offers.findIndex(x => String(x.id) === String(offerId));
+  const target = idx + dir;
+  if (idx === -1 || target < 0 || target >= offers.length) return;
+  const tmp = offers[idx];
+  offers[idx] = offers[target];
+  offers[target] = tmp;
+  offers.forEach((o, i) => { o.sortOrder = i + 1; });
+  _storeManagerConfig.offers = offers;
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminOffers(_storeManagerConfig.offers);
+}
+
+async function saveAdminOffersHeadings() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!_storeManagerConfig.storeSettings) _storeManagerConfig.storeSettings = {};
+  _storeManagerConfig.storeSettings.offersEyebrow = (document.getElementById('adminOffersEyebrow')?.value || '').trim();
+  _storeManagerConfig.storeSettings.offersTitle = (document.getElementById('adminOffersTitle')?.value || '').trim();
+  _storeManagerConfig.storeSettings.offersSubtitle = (document.getElementById('adminOffersSubtitle')?.value || '').trim();
+  await saveStoreConfigToServer(_storeManagerConfig);
+  showToast('تم حفظ عناوين قسم العروض بنجاح!', 'success');
 }
 
 async function deleteAdminOffer(offerId) {
@@ -12474,6 +12621,156 @@ async function saveAdminPopupSettings() {
 
   await saveStoreConfigToServer(_storeManagerConfig);
   showToast('تم حفظ ونشر إعدادات النافذة المنبثقة بنجاح!', 'success');
+}
+
+// ----------------------------------------------------------------
+// Featured Showroom Picks Management (مختارات المعرض)
+// ----------------------------------------------------------------
+let _adminFeaturedIds = [];
+
+async function loadFeaturedTabData() {
+  if (_storeManagerAllProducts.length === 0) {
+    try {
+      const res = await fetch('/api/products', { cache: 'no-store' });
+      const data = await res.json();
+      if (data && data.success) _storeManagerAllProducts = data.products || [];
+    } catch (_) {}
+  }
+  populateFeaturedForm(_storeManagerConfig || {});
+}
+
+function populateFeaturedForm(config) {
+  const fc = (config && config.featuredConfig) || {};
+  const enabledEl = document.getElementById('adminFeaturedEnabled');
+  const modeEl = document.getElementById('adminFeaturedMode');
+  if (enabledEl) enabledEl.checked = fc.enabled !== false;
+  if (modeEl) modeEl.value = fc.mode === 'manual' ? 'manual' : 'auto';
+  if (document.getElementById('adminFeaturedEyebrow')) document.getElementById('adminFeaturedEyebrow').value = fc.eyebrow || 'مختارات المعرض';
+  if (document.getElementById('adminFeaturedTitle')) document.getElementById('adminFeaturedTitle').value = fc.title || 'أجهزة مميزة مختارة لك';
+  if (document.getElementById('adminFeaturedSubtitle')) document.getElementById('adminFeaturedSubtitle').value = fc.subtitle || 'أصناف مختارة من معرضنا جاهزة للطلب والتوصيل السريع';
+  _adminFeaturedIds = Array.isArray(fc.productIds) ? fc.productIds.map(String) : [];
+  renderAdminFeaturedSelected();
+  renderAdminFeaturedPicker();
+}
+
+function getAllKnownProductsForAdmin() {
+  return (_storeManagerAllProducts && _storeManagerAllProducts.length > 0)
+    ? _storeManagerAllProducts
+    : (typeof state !== 'undefined' && Array.isArray(state.products) ? state.products : []);
+}
+
+function renderAdminFeaturedSelected() {
+  const wrap = document.getElementById('adminFeaturedSelectedList');
+  const cnt = document.getElementById('adminFeaturedCount');
+  if (cnt) cnt.textContent = _adminFeaturedIds.length;
+  if (!wrap) return;
+
+  if (!_adminFeaturedIds.length) {
+    wrap.innerHTML = `<div style="text-align:center; padding:1.5rem; color:#64748b; font-size:0.86rem;">لم يتم اختيار أجهزة محددة بعد.<br>اختر من القائمة المقابلة أو اترك الوضع "تلقائي + يدوي".</div>`;
+    return;
+  }
+
+  const byId = new Map(getAllKnownProductsForAdmin().map(p => [String(p.id), p]));
+  wrap.innerHTML = _adminFeaturedIds.map((id, idx) => {
+    const p = byId.get(String(id));
+    const name = p ? p.name : ('صنف #' + id);
+    const img = p ? (p.thumb || p.image || (Array.isArray(p.images) && p.images[0]) || '') : '';
+    const price = p ? Math.round(parseFloat(p.sellPrice) || 0).toLocaleString('en-US') + ' ₪' : '';
+    return `
+      <div style="display:flex; align-items:center; gap:0.65rem; background:#fff; border:1px solid #dbeafe; border-radius:10px; padding:0.55rem 0.7rem;">
+        ${img ? `<img src="${escapeHtml(img)}" style="width:42px;height:42px;border-radius:8px;object-fit:contain;background:#f8fafc;border:1px solid #e2e8f0;flex-shrink:0;">` : `<div style="width:42px;height:42px;border-radius:8px;background:#f1f5f9;display:grid;place-items:center;flex-shrink:0;">📦</div>`}
+        <div style="flex:1; min-width:0;">
+          <div style="font-weight:800; font-size:0.86rem; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${idx + 1}. ${escapeHtml(name)}</div>
+          <div style="font-size:0.78rem; color:#1d4ed8; font-weight:700;">${price}</div>
+        </div>
+        <div style="display:flex; gap:0.25rem; flex-shrink:0;">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="moveAdminFeaturedPick(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} style="padding:2px 7px;">⬆</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="moveAdminFeaturedPick(${idx}, 1)" ${idx === _adminFeaturedIds.length - 1 ? 'disabled' : ''} style="padding:2px 7px;">⬇</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="removeAdminFeaturedPick('${escapeJsStr(id)}')" style="padding:2px 7px;">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderAdminFeaturedPicker() {
+  const wrap = document.getElementById('adminFeaturedPickerList');
+  if (!wrap) return;
+  const q = (document.getElementById('adminFeaturedSearch')?.value || '').trim().toLowerCase();
+  const selectedSet = new Set(_adminFeaturedIds.map(String));
+  const list = getAllKnownProductsForAdmin().filter(p => {
+    if (!p || !p.name || p.isSuspended) return false;
+    if (!q) return true;
+    return `${p.name || ''} ${p.code || ''} ${p.brand || ''} ${p.category || ''}`.toLowerCase().includes(q);
+  }).slice(0, 35);
+
+  if (!list.length) {
+    wrap.innerHTML = `<div style="text-align:center; padding:1.25rem; color:#64748b; font-size:0.85rem;">لا توجد نتائج مطابقة</div>`;
+    return;
+  }
+
+  wrap.innerHTML = list.map(p => {
+    const isSel = selectedSet.has(String(p.id));
+    const img = p.thumb || p.image || (Array.isArray(p.images) && p.images[0]) || '';
+    const price = Math.round(parseFloat(p.sellPrice) || 0).toLocaleString('en-US');
+    return `
+      <div style="display:flex; align-items:center; gap:0.65rem; background:${isSel ? '#eff6ff' : '#fff'}; border:1px solid ${isSel ? '#93c5fd' : '#e2e8f0'}; border-radius:10px; padding:0.5rem 0.65rem;">
+        ${img ? `<img src="${escapeHtml(img)}" style="width:38px;height:38px;border-radius:8px;object-fit:contain;background:#f8fafc;flex-shrink:0;">` : `<div style="width:38px;height:38px;border-radius:8px;background:#f1f5f9;display:grid;place-items:center;flex-shrink:0;">📦</div>`}
+        <div style="flex:1; min-width:0;">
+          <div style="font-weight:700; font-size:0.84rem; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.name)}</div>
+          <div style="font-size:0.75rem; color:#64748b;">${escapeHtml(p.brand || '')} • ${price} ₪</div>
+        </div>
+        ${isSel
+          ? `<button type="button" class="btn btn-sm btn-danger" onclick="removeAdminFeaturedPick('${escapeJsStr(p.id)}')" style="white-space:nowrap;">إزالة</button>`
+          : `<button type="button" class="btn btn-sm btn-primary" onclick="addAdminFeaturedPick('${escapeJsStr(p.id)}')" style="white-space:nowrap;">➕ إضافة</button>`}
+      </div>
+    `;
+  }).join('');
+}
+
+function addAdminFeaturedPick(productId) {
+  const id = String(productId);
+  if (!_adminFeaturedIds.includes(id)) _adminFeaturedIds.push(id);
+  renderAdminFeaturedSelected();
+  renderAdminFeaturedPicker();
+}
+
+function removeAdminFeaturedPick(productId) {
+  const id = String(productId);
+  _adminFeaturedIds = _adminFeaturedIds.filter(x => String(x) !== id);
+  renderAdminFeaturedSelected();
+  renderAdminFeaturedPicker();
+}
+
+function moveAdminFeaturedPick(idx, dir) {
+  const target = idx + dir;
+  if (idx < 0 || target < 0 || target >= _adminFeaturedIds.length) return;
+  const tmp = _adminFeaturedIds[idx];
+  _adminFeaturedIds[idx] = _adminFeaturedIds[target];
+  _adminFeaturedIds[target] = tmp;
+  renderAdminFeaturedSelected();
+}
+
+function clearAdminFeaturedPicks() {
+  if (!_adminFeaturedIds.length) return;
+  if (!confirm('هل تريد مسح جميع الأجهزة المختارة من قائمة مختارات المعرض؟')) return;
+  _adminFeaturedIds = [];
+  renderAdminFeaturedSelected();
+  renderAdminFeaturedPicker();
+}
+
+async function saveAdminFeaturedConfig() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  _storeManagerConfig.featuredConfig = {
+    enabled: Boolean(document.getElementById('adminFeaturedEnabled')?.checked),
+    mode: document.getElementById('adminFeaturedMode')?.value === 'manual' ? 'manual' : 'auto',
+    eyebrow: (document.getElementById('adminFeaturedEyebrow')?.value || '').trim() || 'مختارات المعرض',
+    title: (document.getElementById('adminFeaturedTitle')?.value || '').trim() || 'أجهزة مميزة مختارة لك',
+    subtitle: (document.getElementById('adminFeaturedSubtitle')?.value || '').trim(),
+    productIds: [..._adminFeaturedIds]
+  };
+  await saveStoreConfigToServer(_storeManagerConfig);
+  showToast('تم حفظ ونشر قسم مختارات المعرض بنجاح!', 'success');
 }
 
 // ----------------------------------------------------------------
@@ -12640,21 +12937,55 @@ async function toggleProductManualShow(productId, checkbox) {
 // ----------------------------------------------------------------
 // General Store Settings (Hero, Contact, Ticker)
 // ----------------------------------------------------------------
+const CMS_FIELD_MAP = [
+  ['adminStoreLogo', 'companyLogo'],
+  ['adminAnnouncementText', 'announcementText'],
+  ['adminStorePhone', 'phone'],
+  ['adminStoreWa', 'whatsapp'],
+  ['adminStoreAddress', 'address'],
+  ['adminStoreWorkHours', 'workHours'],
+  ['adminHeroBadge', 'heroBadge'],
+  ['adminHeroTitle', 'heroTitle'],
+  ['adminHeroSubtitle', 'heroSubtitle'],
+  ['adminHeroPrimaryBtnText', 'heroPrimaryBtnText'],
+  ['adminHeroSecondaryBtnText', 'heroSecondaryBtnText'],
+  ['adminHeroSlide2Badge', 'heroSlide2Badge'],
+  ['adminHeroSlide2Title', 'heroSlide2Title'],
+  ['adminHeroSlide2Subtitle', 'heroSlide2Subtitle'],
+  ['adminHeroSlide3Badge', 'heroSlide3Badge'],
+  ['adminHeroSlide3Title', 'heroSlide3Title'],
+  ['adminHeroSlide3Subtitle', 'heroSlide3Subtitle'],
+  ['adminCatsEyebrow', 'catsEyebrow'],
+  ['adminCatsTitle', 'catsTitle'],
+  ['adminCatsSubtitle', 'catsSubtitle'],
+  ['adminOffersEyebrow', 'offersEyebrow'],
+  ['adminOffersTitle', 'offersTitle'],
+  ['adminOffersSubtitle', 'offersSubtitle'],
+  ['adminBrandsEyebrow', 'brandsEyebrow'],
+  ['adminBrandsTitle', 'brandsTitle'],
+  ['adminBrandsSubtitle', 'brandsSubtitle'],
+  ['adminProductsEyebrow', 'productsEyebrow'],
+  ['adminProductsTitle', 'productsTitle'],
+  ['adminProductsSubtitle', 'productsSubtitle'],
+  ['adminStoreAboutText', 'aboutText'],
+  ['adminStorePolicyTitle', 'footerPolicyTitle'],
+  ['adminStorePolicyText', 'policyText'],
+  ['adminStoreCopyrightText', 'copyrightText']
+];
+
 function populateStoreSettingsForm(config) {
   const s = config.storeSettings || {};
   const p = config.popupOffer || {};
 
-  // Settings
-  if (document.getElementById('adminStoreLogo')) document.getElementById('adminStoreLogo').value = s.companyLogo || '';
-  if (document.getElementById('adminHeroTitle')) document.getElementById('adminHeroTitle').value = s.heroTitle || '';
-  if (document.getElementById('adminHeroSubtitle')) document.getElementById('adminHeroSubtitle').value = s.heroSubtitle || '';
-  if (document.getElementById('adminHeroBadge')) document.getElementById('adminHeroBadge').value = s.heroBadge || '';
-  if (document.getElementById('adminAnnouncementText')) document.getElementById('adminAnnouncementText').value = s.announcementText || '';
-  if (document.getElementById('adminStorePhone')) document.getElementById('adminStorePhone').value = s.phone || '';
-  if (document.getElementById('adminStoreWa')) document.getElementById('adminStoreWa').value = s.whatsapp || '';
-  if (document.getElementById('adminStoreAddress')) document.getElementById('adminStoreAddress').value = s.address || '';
-  if (document.getElementById('adminStoreWorkHours')) document.getElementById('adminStoreWorkHours').value = s.workHours || '';
-  if (document.getElementById('adminStoreAboutText')) document.getElementById('adminStoreAboutText').value = s.aboutText || '';
+  CMS_FIELD_MAP.forEach(([elId, key]) => {
+    const el = document.getElementById(elId);
+    if (el) el.value = s[key] || '';
+  });
+
+  const preview = document.getElementById('adminStoreLogoPreview');
+  if (preview) {
+    preview.src = s.companyLogo || '/images/company-logo.png?v=2';
+  }
 
   // Popup
   if (document.getElementById('adminPopupEnabled')) document.getElementById('adminPopupEnabled').checked = Boolean(p.enabled);
@@ -12665,20 +12996,27 @@ function populateStoreSettingsForm(config) {
   if (document.getElementById('adminPopupButtonText')) document.getElementById('adminPopupButtonText').value = p.buttonText || '';
 }
 
+function resetAdminStoreLogo() {
+  const input = document.getElementById('adminStoreLogo');
+  const preview = document.getElementById('adminStoreLogoPreview');
+  if (input) input.value = '/images/company-logo.png';
+  if (preview) preview.src = '/images/company-logo.png?v=2';
+  showToast('تمت إعادة شعار الشركة الرسمي — اضغط حفظ للتثبيت', 'info');
+}
+
 async function saveAdminGeneralStoreSettings() {
   if (!_storeManagerConfig) _storeManagerConfig = {};
   if (!_storeManagerConfig.storeSettings) _storeManagerConfig.storeSettings = {};
 
-  _storeManagerConfig.storeSettings.companyLogo = (document.getElementById('adminStoreLogo')?.value || '').trim();
-  _storeManagerConfig.storeSettings.heroTitle = (document.getElementById('adminHeroTitle').value || '').trim();
-  _storeManagerConfig.storeSettings.heroSubtitle = (document.getElementById('adminHeroSubtitle').value || '').trim();
-  _storeManagerConfig.storeSettings.heroBadge = (document.getElementById('adminHeroBadge').value || '').trim();
-  _storeManagerConfig.storeSettings.announcementText = (document.getElementById('adminAnnouncementText').value || '').trim();
-  _storeManagerConfig.storeSettings.phone = (document.getElementById('adminStorePhone').value || '').trim();
-  _storeManagerConfig.storeSettings.whatsapp = (document.getElementById('adminStoreWa').value || '').trim();
-  _storeManagerConfig.storeSettings.address = (document.getElementById('adminStoreAddress').value || '').trim();
-  _storeManagerConfig.storeSettings.workHours = (document.getElementById('adminStoreWorkHours').value || '').trim();
-  _storeManagerConfig.storeSettings.aboutText = (document.getElementById('adminStoreAboutText').value || '').trim();
+  CMS_FIELD_MAP.forEach(([elId, key]) => {
+    const el = document.getElementById(elId);
+    if (el) _storeManagerConfig.storeSettings[key] = (el.value || '').trim();
+  });
+
+  const preview = document.getElementById('adminStoreLogoPreview');
+  if (preview) {
+    preview.src = _storeManagerConfig.storeSettings.companyLogo || '/images/company-logo.png?v=2';
+  }
 
   await saveStoreConfigToServer(_storeManagerConfig);
   showToast('تم حفظ ونشر إعدادات ونصوص المتجر بنجاح!', 'success');
@@ -12746,7 +13084,23 @@ window.openAddCategoryModal = openAddCategoryModal;
 window.editBrandLogo = editBrandLogo;
 window.toggleBrandVisibility = toggleBrandVisibility;
 window.openAddBrandModal = openAddBrandModal;
+window.syncStoreTaxonomy = syncStoreTaxonomy;
+window.deleteAdminBrand = deleteAdminBrand;
 window.openAddOfferModal = openAddOfferModal;
+window.openEditOfferModal = openEditOfferModal;
+window.closeOfferEditorModal = closeOfferEditorModal;
+window.saveAdminOfferFromModal = saveAdminOfferFromModal;
+window.toggleAdminOfferVisibility = toggleAdminOfferVisibility;
+window.moveAdminOffer = moveAdminOffer;
+window.saveAdminOffersHeadings = saveAdminOffersHeadings;
+window.loadFeaturedTabData = loadFeaturedTabData;
+window.addAdminFeaturedPick = addAdminFeaturedPick;
+window.removeAdminFeaturedPick = removeAdminFeaturedPick;
+window.moveAdminFeaturedPick = moveAdminFeaturedPick;
+window.clearAdminFeaturedPicks = clearAdminFeaturedPicks;
+window.renderAdminFeaturedPicker = renderAdminFeaturedPicker;
+window.saveAdminFeaturedConfig = saveAdminFeaturedConfig;
+window.resetAdminStoreLogo = resetAdminStoreLogo;
 window.deleteAdminOffer = deleteAdminOffer;
 window.saveAdminPopupSettings = saveAdminPopupSettings;
 window.searchStoreProductsTable = searchStoreProductsTable;

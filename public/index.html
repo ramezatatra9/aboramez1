@@ -94,7 +94,7 @@
   <link rel="stylesheet" href="/css/admin-modern.css?v=12.7.0">
   <link rel="stylesheet" href="/css/display-settings.css?v=12.8.0">
   <link rel="stylesheet" href="/css/admin-themes.css?v=12.8.0">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💼</text></svg>">
+  <link rel="icon" type="image/png" href="/icons/favicon-64x64.png?v=2">
   
   <!-- PWA & Mobile Web App Meta Tags -->
   <link rel="manifest" href="/manifest.json">
@@ -103,10 +103,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="أبو رامز">
-  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
-  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=2">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg?v=2">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192x192.png?v=2">
 
 <style id="publicViewModeStyles">
   /* وضع المعاينة العامة النظيفة للزبائن والروابط المشتركة */
@@ -229,7 +229,7 @@
     <div class="pin-lock-container">
       <!-- الشعار والعنوان -->
       <div class="pin-brand-header">
-        <div class="pin-brand-icon">🔒</div>
+        <div class="pin-brand-icon" style="background:#000;padding:4px;overflow:hidden;border-radius:16px;"><img src="/images/company-logo.png?v=2" alt="معرض أبو رامز للأجهزة الكهربائية" style="width:100%;height:100%;object-fit:contain;display:block;"></div>
         <h2 class="pin-brand-title" id="pinLockTitle">تسجيل الدخول الآمن</h2>
         <p class="pin-brand-sub" id="pinLockSubtitle">شركة ابو رامز للأجهزة الكهربائية</p>
       </div>
@@ -303,7 +303,7 @@
   <!-- Public Showcase Header (يظهر فقط عند فتح رابط معاينة عام للزبائن) -->
   <header id="publicShowcaseHeader" style="display: none; background: #0f172a; color: #fff; padding: 0.85rem 1.25rem; align-items: center; justify-content: space-between; border-bottom: 2.5px solid #2563eb; position: sticky; top: 0; z-index: 100000; direction: rtl;">
     <div style="display: flex; align-items: center; gap: 0.75rem;">
-      <span style="font-size: 1.6rem;">💼</span>
+      <img src="/images/company-logo.png?v=2" alt="معرض أبو رامز" style="width:38px;height:38px;border-radius:10px;background:#000;object-fit:contain;display:block;">
       <div>
         <div style="font-weight: 800; font-size: 1.15rem;" id="pubHeaderCompanyName">شركة ابو رامز للأجهزة الكهربائية</div>
         <div style="font-size: 0.75rem; color: #94a3b8;">معاينة رسمية معتمدة من الشركة</div>
@@ -328,7 +328,7 @@
     <aside class="app-sidebar" id="adminSidebar" aria-label="القائمة الجانبية">
       <div class="sidebar-brand-bar">
         <div class="sidebar-brand-link">
-          <div class="brand-icon">💼</div>
+          <div class="brand-icon" style="background:#000;padding:2px;overflow:hidden;border-radius:10px;"><img src="/images/company-logo.png?v=2" alt="معرض أبو رامز" style="width:100%;height:100%;object-fit:contain;display:block;"></div>
           <div class="sidebar-brand-text">
             <span class="sidebar-brand-title">شركة أبو رامز</span>
             <span class="sidebar-brand-sub">لوحة الإدارة والعمليات</span>
@@ -458,7 +458,7 @@
             <div class="topbar-left-group">
               <button type="button" class="mobile-sidebar-toggle-btn" onclick="openAdminSidebarMobile()" aria-label="فتح القائمة الجانبية" title="القائمة الجانبية">☰</button>
               <div class="brand-section">
-                <div class="brand-icon" id="adminHeaderBrandIcon">💼</div>
+                <div class="brand-icon" id="adminHeaderBrandIcon" style="background:#000;padding:2px;overflow:hidden;border-radius:10px;"><img src="/images/company-logo.png?v=2" alt="معرض أبو رامز" style="width:100%;height:100%;object-fit:contain;display:block;"></div>
                 <div>
                   <h1 class="brand-title" id="headerCompanyName">شركة ابو رامز للأجهزة الكهربائية</h1>
                   <p class="brand-subtitle">نظام المبيعات والمخزون وإصدار الفواتير وسندات القبض</p>
@@ -3003,6 +3003,9 @@
         <button type="button" class="btn store-subtab-btn" id="subBtnOffers" onclick="switchStoreSubtab('offers')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
           🎁 العروض والنافذة المنبثقة (Popup)
         </button>
+        <button type="button" class="btn store-subtab-btn" id="subBtnFeatured" onclick="switchStoreSubtab('featured')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
+          ⭐ مختارات المعرض
+        </button>
         <button type="button" class="btn store-subtab-btn" id="subBtnProducts" onclick="switchStoreSubtab('products')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
           🏷️ إدارة أقسام وتصنيفات الأصناف بالمتجر
         </button>
@@ -3057,9 +3060,14 @@
               <h3 style="margin:0; font-weight:800; color:#0f172a;">أقسام المعرض الرئيسية وصورها</h3>
               <p style="color:#64748b; font-size:0.85rem; margin-top:2px; margin-bottom:0;">يمكنك تغيير صورة أي قسم، تفعيله أو إخفاؤه من المتجر العام.</p>
             </div>
-            <button type="button" class="btn btn-primary" onclick="openAddCategoryModal()" style="font-weight:800;">
-              ➕ إضافة قسم جديد
-            </button>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" onclick="syncStoreTaxonomy('categories')" style="font-weight:800;">
+                🔄 مزامنة الأقسام من المنتجات
+              </button>
+              <button type="button" class="btn btn-primary" onclick="openAddCategoryModal()" style="font-weight:800;">
+                ➕ إضافة قسم جديد
+              </button>
+            </div>
           </div>
 
           <div id="adminCategoriesGrid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:1.25rem;">
@@ -3076,9 +3084,14 @@
               <h3 style="margin:0; font-weight:800; color:#0f172a;">العلامات التجارية المعتمدة في المتجر</h3>
               <p style="color:#64748b; font-size:0.85rem; margin-top:2px; margin-bottom:0;">تخصيص شعارات الماركات وتفعيل ظهورها في شريط الماركات.</p>
             </div>
-            <button type="button" class="btn btn-primary" onclick="openAddBrandModal()" style="font-weight:800;">
-              ➕ إضافة ماركة جديدة
-            </button>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" onclick="syncStoreTaxonomy('brands')" style="font-weight:800;">
+                🔄 مزامنة الماركات من المنتجات
+              </button>
+              <button type="button" class="btn btn-primary" onclick="openAddBrandModal()" style="font-weight:800;">
+                ➕ إضافة ماركة جديدة
+              </button>
+            </div>
           </div>
 
           <div id="adminBrandsGrid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:1rem;">
@@ -3148,6 +3161,28 @@
           </div>
         </div>
 
+        <!-- Offers Section Headings -->
+        <div class="card" style="margin-bottom:1.5rem; padding:1.25rem;">
+          <h3 style="margin-top:0; margin-bottom:0.85rem; font-weight:800; color:#0f172a;">عناوين قسم العروض في المتجر</h3>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700; font-size:0.83rem;">الشارة العلوية:</label>
+              <input type="text" id="adminOffersEyebrow" class="form-control" placeholder="عروض المعرض">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700; font-size:0.83rem;">العنوان الرئيسي:</label>
+              <input type="text" id="adminOffersTitle" class="form-control" placeholder="أحدث العروض والباقات">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700; font-size:0.83rem;">الوصف المختصر:</label>
+              <input type="text" id="adminOffersSubtitle" class="form-control" placeholder="عروض معتمدة ومباشرة من معرض أبو رامز">
+            </div>
+          </div>
+          <div style="margin-top:0.85rem;">
+            <button type="button" class="btn btn-success btn-sm" onclick="saveAdminOffersHeadings()" style="font-weight:800;">💾 حفظ عناوين العروض</button>
+          </div>
+        </div>
+
         <!-- Offers Cards List -->
         <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
@@ -3158,6 +3193,66 @@
           </div>
           <div id="adminOffersListWrap" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:1.25rem;">
             <!-- ديناميكي -->
+          </div>
+        </div>
+      </div>
+
+
+      <!-- 4b. SUB-TAB: مختارات المعرض (Featured Picks) -->
+      <div id="storePane-featured" class="store-pane" style="display:none;">
+        <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.25rem;">
+            <div>
+              <h3 style="margin:0; font-weight:800; color:#0f172a;">⭐ التحكم الكامل في قسم "مختارات المعرض"</h3>
+              <p style="color:#64748b; font-size:0.86rem; margin:4px 0 0;">اختر الأجهزة التي تظهر للزبائن في قسم المختارات، غيّر العنوان، أو أخفِ القسم بالكامل بسهولة.</p>
+            </div>
+            <button type="button" class="btn btn-success" onclick="saveAdminFeaturedConfig()" style="font-weight:900; padding:0.7rem 1.4rem;">
+              💾 حفظ ونشر مختارات المعرض
+            </button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:1rem; margin-bottom:1.25rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:1rem;">
+            <label style="display:flex; align-items:center; gap:0.6rem; font-weight:800; cursor:pointer;">
+              <input type="checkbox" id="adminFeaturedEnabled" style="width:19px; height:19px;" checked>
+              <span>إظهار قسم مختارات المعرض للزبائن</span>
+            </label>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700; font-size:0.83rem;">طريقة عرض الأصناف:</label>
+              <select id="adminFeaturedMode" class="form-control" style="font-weight:700;">
+                <option value="auto">تلقائي + يدوي (اختياراتك أولاً ثم تكملة تلقائية)</option>
+                <option value="manual">يدوي بالكامل (فقط الأجهزة التي تختارها)</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700; font-size:0.83rem;">الشارة العلوية:</label>
+              <input type="text" id="adminFeaturedEyebrow" class="form-control" placeholder="مختارات المعرض">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700; font-size:0.83rem;">عنوان القسم:</label>
+              <input type="text" id="adminFeaturedTitle" class="form-control" placeholder="أجهزة مميزة مختارة لك">
+            </div>
+            <div class="form-group" style="margin:0; grid-column:1 / -1;">
+              <label style="font-weight:700; font-size:0.83rem;">الوصف الفرعي:</label>
+              <input type="text" id="adminFeaturedSubtitle" class="form-control" placeholder="أصناف مختارة من معرضنا جاهزة للطلب والتوصيل السريع">
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:1.25rem;">
+            <!-- Selected List -->
+            <div style="border:1.5px solid #dbeafe; background:#f8fbff; border-radius:12px; padding:1rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+                <h4 style="margin:0; font-weight:800; color:#1e40af;">الأجهزة المختارة حالياً (<span id="adminFeaturedCount">0</span>)</h4>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="clearAdminFeaturedPicks()">مسح القائمة</button>
+              </div>
+              <div id="adminFeaturedSelectedList" style="display:flex; flex-direction:column; gap:0.55rem; max-height:420px; overflow-y:auto;"></div>
+            </div>
+
+            <!-- Picker Search -->
+            <div style="border:1.5px solid #e2e8f0; border-radius:12px; padding:1rem;">
+              <h4 style="margin:0 0 0.75rem; font-weight:800; color:#0f172a;">➕ إضافة أجهزة من الكتالوج</h4>
+              <input type="text" id="adminFeaturedSearch" class="form-control" placeholder="ابحث باسم الجهاز، الماركة أو الكود..." oninput="renderAdminFeaturedPicker()" style="margin-bottom:0.75rem;">
+              <div id="adminFeaturedPickerList" style="display:flex; flex-direction:column; gap:0.5rem; max-height:365px; overflow-y:auto;"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -3202,82 +3297,183 @@
         </div>
       </div>
 
-      <!-- 6. SUB-TAB: نصوص وبيانات المتجر العامة -->
+      <!-- 6. SUB-TAB: نصوص وبيانات المتجر العامة (CMS فوري بدون GitHub) -->
       <div id="storePane-settings" class="store-pane" style="display:none;">
         <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
-          <h3 style="margin-top:0; margin-bottom:1.25rem; font-weight:800; color:#0f172a;">نصوص ومعلومات المتجر الرئيسي</h3>
+          <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:0.9rem 1.1rem; margin-bottom:1.25rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
+            <div style="color:#1e40af; font-size:0.88rem; font-weight:700;">
+              💡 عدّل جميع نصوص متجر الزبائن من هنا مباشرة — كل تعديل يُحفظ في قاعدة البيانات ويظهر للزبائن فوراً بدون تعديل الكود أو الرفع إلى GitHub!
+            </div>
+            <button type="button" class="btn btn-success" onclick="saveAdminGeneralStoreSettings()" style="font-weight:900; padding:0.65rem 1.4rem;">
+              💾 حفظ ونشر التعديلات فوراً
+            </button>
+          </div>
 
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:1.25rem;">
-            <div>
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">العنوان الرئيسي للهيرو (Hero Title):</label>
-                <input type="text" id="adminHeroTitle" class="form-control" placeholder="كل ما يحتاجه بيتك، في مكان واحد.">
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">النص الفرعي للهيرو (Hero Subtitle):</label>
-                <textarea id="adminHeroSubtitle" class="form-control" rows="3" placeholder="أفضل الأجهزة الكهربائية بأسعار معتمدة ومكفولة..."></textarea>
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">شارة الهيرو (Hero Badge):</label>
-                <input type="text" id="adminHeroBadge" class="form-control" placeholder="🌟 المعرض التجاري المعتمد 2026">
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">نص شريط الإعلانات العلوي:</label>
-                <input type="text" id="adminAnnouncementText" class="form-control" placeholder="🚚 توصيل سريع • 🛡️ بضاعة أصلية...">
+          <!-- 1. Branding & Contact -->
+          <h4 style="margin:0 0 0.85rem; font-weight:900; color:#0f172a; border-bottom:1.5px solid #e2e8f0; padding-bottom:0.45rem;">1. الشعار والشريط العلوي ومعلومات التواصل</h4>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:1rem; margin-bottom:1.5rem;">
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">شعار المتجر الرسمي (مثبت تلقائياً بشعار الشركة):</label>
+              <div style="display:flex; gap:0.5rem; align-items:center;">
+                <img id="adminStoreLogoPreview" src="/images/company-logo.png?v=2" alt="شعار الشركة" style="width:42px;height:42px;border-radius:8px;background:#000;object-fit:contain;flex-shrink:0;">
+                <input type="text" id="adminStoreLogo" class="form-control" placeholder="/images/company-logo.png">
+                <input type="file" id="storeLogoFileInput" accept="image/*" style="display:none;" onchange="uploadStoreImage(this, 'adminStoreLogo')">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('storeLogoFileInput').click()" style="white-space:nowrap;">📁 رفع</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="resetAdminStoreLogo()" title="إعادة الشعار الرسمي" style="white-space:nowrap;">↺</button>
               </div>
             </div>
-
-            <div>
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">شعار المتجر الرسمي (يظهر في هيدر وفوتر المتجر):</label>
-                <div style="display:flex; gap:0.5rem; align-items:center;">
-                  <input type="text" id="adminStoreLogo" class="form-control" placeholder="https://... أو /uploads/...">
-                  <input type="file" id="storeLogoFileInput" accept="image/*" style="display:none;" onchange="uploadStoreImage(this, 'adminStoreLogo')">
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('storeLogoFileInput').click()" style="white-space:nowrap;">
-                    📁 رفع شعار
-                  </button>
-                </div>
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">رقم هاتف الاتصال المباشر:</label>
-                <input type="text" id="adminStorePhone" class="form-control" placeholder="0599000000">
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">رقم واتساب المعتمد للطلبات:</label>
-                <input type="text" id="adminStoreWa" class="form-control" placeholder="0599000000">
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">عنوان المعرض والمستودع:</label>
-                <input type="text" id="adminStoreAddress" class="form-control" placeholder="جنين / يعبد - الشارع الرئيسي">
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">أوقات العمل وساعات الدوام:</label>
-                <input type="text" id="adminStoreWorkHours" class="form-control" placeholder="يومياً من 8:00 صباحاً حتى 9:00 مساءً">
-              </div>
-
-              <div class="form-group" style="margin-bottom:0.85rem;">
-                <label style="font-weight:700;">نبذة عن المعرض (في الفوتر):</label>
-                <textarea id="adminStoreAboutText" class="form-control" rows="3" placeholder="المعرض المعتمد لتوفير كافة الأجهزة الكهربائية..."></textarea>
-              </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">نص شريط الإعلانات العلوي:</label>
+              <input type="text" id="adminAnnouncementText" class="form-control" placeholder="توصيل سريع لكافة المناطق والدفع عند الاستلام...">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">رقم هاتف الاتصال المباشر:</label>
+              <input type="text" id="adminStorePhone" class="form-control" placeholder="0599000000">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">رقم واتساب المعتمد للطلبات:</label>
+              <input type="text" id="adminStoreWa" class="form-control" placeholder="0599000000">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">عنوان المعرض والمستودع:</label>
+              <input type="text" id="adminStoreAddress" class="form-control" placeholder="يعبد - الشارع الرئيسي">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">أوقات العمل وساعات الدوام:</label>
+              <input type="text" id="adminStoreWorkHours" class="form-control" placeholder="يومياً 8:00 ص - 9:00 م">
             </div>
           </div>
 
-          <div style="margin-top:1.5rem; border-top:1px solid #e2e8f0; padding-top:1.25rem;">
+          <!-- 2. Hero Slides -->
+          <h4 style="margin:0 0 0.85rem; font-weight:900; color:#0f172a; border-bottom:1.5px solid #e2e8f0; padding-bottom:0.45rem;">2. نصوص الواجهة الرئيسية (Hero Slider)</h4>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:1rem; margin-bottom:1.5rem;">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.9rem;">
+              <div style="font-weight:800; color:#1d4ed8; margin-bottom:0.6rem;">الشريحة 1 (الرئيسية)</div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">الشارة:</label><input type="text" id="adminHeroBadge" class="form-control"></div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">العنوان الرئيسي:</label><textarea id="adminHeroTitle" class="form-control" rows="2"></textarea></div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">النص الفرعي:</label><textarea id="adminHeroSubtitle" class="form-control" rows="2"></textarea></div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                <div><label style="font-weight:700;font-size:0.78rem;">الزر الأول:</label><input type="text" id="adminHeroPrimaryBtnText" class="form-control" placeholder="استكشف الأجهزة"></div>
+                <div><label style="font-weight:700;font-size:0.78rem;">الزر الثاني:</label><input type="text" id="adminHeroSecondaryBtnText" class="form-control" placeholder="تصفّح الأقسام"></div>
+              </div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.9rem;">
+              <div style="font-weight:800; color:#1d4ed8; margin-bottom:0.6rem;">الشريحة 2 (شاشات ومكيفات)</div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">الشارة:</label><input type="text" id="adminHeroSlide2Badge" class="form-control"></div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">العنوان:</label><textarea id="adminHeroSlide2Title" class="form-control" rows="2"></textarea></div>
+              <div class="form-group" style="margin:0;"><label style="font-weight:700;font-size:0.82rem;">النص الفرعي:</label><textarea id="adminHeroSlide2Subtitle" class="form-control" rows="2"></textarea></div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.9rem;">
+              <div style="font-weight:800; color:#1d4ed8; margin-bottom:0.6rem;">الشريحة 3 (غسالات ونشافات)</div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">الشارة:</label><input type="text" id="adminHeroSlide3Badge" class="form-control"></div>
+              <div class="form-group" style="margin-bottom:0.6rem;"><label style="font-weight:700;font-size:0.82rem;">العنوان:</label><textarea id="adminHeroSlide3Title" class="form-control" rows="2"></textarea></div>
+              <div class="form-group" style="margin:0;"><label style="font-weight:700;font-size:0.82rem;">النص الفرعي:</label><textarea id="adminHeroSlide3Subtitle" class="form-control" rows="2"></textarea></div>
+            </div>
+          </div>
+
+          <!-- 3. Section Titles -->
+          <h4 style="margin:0 0 0.85rem; font-weight:900; color:#0f172a; border-bottom:1.5px solid #e2e8f0; padding-bottom:0.45rem;">3. عناوين أقسام الصفحة الرئيسية</h4>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:0.85rem; margin-bottom:1.5rem;">
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.85rem;">
+              <div style="font-weight:800; margin-bottom:0.5rem;">قسم الأقسام</div>
+              <input type="text" id="adminCatsEyebrow" class="form-control" placeholder="تسوّق حسب القسم" style="margin-bottom:0.45rem;">
+              <input type="text" id="adminCatsTitle" class="form-control" placeholder="أقسام المعرض" style="margin-bottom:0.45rem;">
+              <input type="text" id="adminCatsSubtitle" class="form-control" placeholder="الوصف الفرعي">
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.85rem;">
+              <div style="font-weight:800; margin-bottom:0.5rem;">قسم الماركات</div>
+              <input type="text" id="adminBrandsEyebrow" class="form-control" placeholder="جودة معتمدة" style="margin-bottom:0.45rem;">
+              <input type="text" id="adminBrandsTitle" class="form-control" placeholder="علامات تجارية في معرضنا" style="margin-bottom:0.45rem;">
+              <input type="text" id="adminBrandsSubtitle" class="form-control" placeholder="الوصف الفرعي">
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.85rem;">
+              <div style="font-weight:800; margin-bottom:0.5rem;">قسم جميع الأجهزة</div>
+              <input type="text" id="adminProductsEyebrow" class="form-control" placeholder="الأجهزة والموديلات" style="margin-bottom:0.45rem;">
+              <input type="text" id="adminProductsTitle" class="form-control" placeholder="الأصناف المتوفرة بالمعرض" style="margin-bottom:0.45rem;">
+              <input type="text" id="adminProductsSubtitle" class="form-control" placeholder="الوصف الفرعي">
+            </div>
+          </div>
+
+          <!-- 4. Footer & Policy -->
+          <h4 style="margin:0 0 0.85rem; font-weight:900; color:#0f172a; border-bottom:1.5px solid #e2e8f0; padding-bottom:0.45rem;">4. نصوص الفوتر وسياسة التوصيل والضمان</h4>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:1rem;">
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">نبذة عن المعرض (في الفوتر):</label>
+              <textarea id="adminStoreAboutText" class="form-control" rows="3"></textarea>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">سياسة التوصيل والضمان والدفع:</label>
+              <textarea id="adminStorePolicyText" class="form-control" rows="3"></textarea>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">عنوان عمود السياسة:</label>
+              <input type="text" id="adminStorePolicyTitle" class="form-control" placeholder="التوصيل والضمان والدفع">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">نص حقوق النشر (أسفل الصفحة):</label>
+              <input type="text" id="adminStoreCopyrightText" class="form-control" placeholder="شركة أبو رامز للأجهزة الكهربائية">
+            </div>
+          </div>
+
+          <div style="margin-top:1.5rem; border-top:1px solid #e2e8f0; padding-top:1.25rem; display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
             <button type="button" class="btn btn-success" onclick="saveAdminGeneralStoreSettings()" style="font-weight:900; font-size:1rem; padding:0.85rem 2rem;">
               💾 حفظ ونشر كافة التعديلات في المتجر فوراً
             </button>
+            <a href="/" target="_blank" class="btn btn-secondary" style="font-weight:800; padding:0.85rem 1.4rem; text-decoration:none;">
+              🌐 معاينة المتجر مباشرة
+            </a>
           </div>
         </div>
       </div>
 
     </section>
+
+    <!-- Modal: Add / Edit Offer Card -->
+    <div id="adminOfferEditorModal" class="modal" style="display:none; align-items:center; justify-content:center;">
+      <div class="modal-content" style="max-width:560px; width:92%; max-height:92vh; overflow-y:auto; border-radius:16px;">
+        <div class="modal-header" style="background:#0f172a; color:#fff; border-radius:14px 14px 0 0; padding:1rem 1.25rem;">
+          <h3 id="offerEditorModalTitle" style="margin:0; font-size:1.15rem; font-weight:800;">إضافة بطاقة عرض جديدة</h3>
+          <button type="button" class="close-btn" onclick="closeOfferEditorModal()" style="color:#fff;">✕</button>
+        </div>
+        <div class="modal-body" style="padding:1.25rem;">
+          <input type="hidden" id="editOfferId">
+          <div class="form-group" style="margin-bottom:0.85rem;">
+            <label style="font-weight:700;">عنوان العرض:</label>
+            <input type="text" id="editOfferTitle" class="form-control" placeholder="مثال: عرض خاص على الغسالات الأوتوماتيك">
+          </div>
+          <div class="form-group" style="margin-bottom:0.85rem;">
+            <label style="font-weight:700;">الوصف التوضيحي:</label>
+            <textarea id="editOfferSubtitle" class="form-control" rows="2" placeholder="خصومات حصرية لفترة محدودة..."></textarea>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.85rem;">
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">شارة العرض (Badge):</label>
+              <input type="text" id="editOfferBadge" class="form-control" placeholder="عرض مميز">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-weight:700;">القسم المرتبط (عند الضغط):</label>
+              <select id="editOfferCategory" class="form-control"></select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0.85rem;">
+            <label style="font-weight:700;">صورة العرض:</label>
+            <div style="display:flex; gap:0.5rem; align-items:center;">
+              <input type="text" id="editOfferImage" class="form-control" placeholder="https://... أو /uploads/...">
+              <input type="file" id="offerImageFileInput" accept="image/*" style="display:none;" onchange="uploadStoreImage(this, 'editOfferImage')">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('offerImageFileInput').click()" style="white-space:nowrap;">📁 رفع صورة</button>
+            </div>
+          </div>
+          <label style="display:flex; align-items:center; gap:0.5rem; font-weight:800; cursor:pointer;">
+            <input type="checkbox" id="editOfferVisible" checked style="width:18px;height:18px;">
+            <span>إظهار العرض في المتجر</span>
+          </label>
+        </div>
+        <div class="modal-footer" style="padding:0.9rem 1.25rem; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between;">
+          <button type="button" class="btn btn-success" onclick="saveAdminOfferFromModal()" style="font-weight:800;">💾 حفظ العرض</button>
+          <button type="button" class="btn btn-secondary" onclick="closeOfferEditorModal()">إلغاء</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Modal: View Order Details -->
     <div id="adminOrderDetailsModal" class="modal" style="display:none; align-items:center; justify-content:center;">
@@ -5635,7 +5831,7 @@
   <script src="/js/warranties.js?v=12.4.0" defer></script>
   <script src="/js/brandsAudit.js?v=11.0.8" defer></script>
   <script src="/js/aiImageStudio.js?v=2.1.0" defer></script>
-  <script src="/js/app.js?v=12.8.0" defer></script>
+  <script src="/js/app.js?v=12.9.0" defer></script>
   <script src="/js/pwa.js?v=12.8.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=3.5.0" defer></script>
