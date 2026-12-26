@@ -111,3 +111,46 @@ jobs:
           name: aboramez-admin-ios-ipa
           path: mobile-app/aboramez-admin-unsigned.ipa
           retention-days: 30
+
+  publish-release:
+    name: Publish Direct Download Release
+    needs: [build-android-apk, build-ios-ipa]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aboramez-admin-apk
+          path: dist
+
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aboramez-admin-ios-ipa
+          path: dist
+
+      - name: List downloaded binaries
+        run: ls -lh dist
+
+      - name: Publish or update GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v1.0.0
+        run: |
+          NOTES="ملفات التثبيت المباشرة لتطبيق لوحة إدارة شركة أبو رامز (https://admin-aboramez.ramez.pro):
+
+          - **Android (APK):** اضغط على \`aboramez-admin.apk\` للتحميل والتثبيت مباشرة.
+          - **iPhone (IPA غير موقّع):** اضغط على \`aboramez-admin-unsigned.ipa\` للتحميل، ثم ثبّته عبر Sideloadly أو AltStore / SideStore أو TrollStore."
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/aboramez-admin.apk dist/aboramez-admin-unsigned.ipa \
+              --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" dist/aboramez-admin.apk dist/aboramez-admin-unsigned.ipa \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "تطبيق أبو رامز - الإدارة ($TAG)" \
+              --notes "$NOTES" \
+              --latest
+          fi
