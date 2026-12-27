@@ -986,6 +986,9 @@ app.get('/api/public/store-data', async (req, res) => {
     const activeBundles = (Array.isArray(storeConfig.bundles) ? storeConfig.bundles : [])
       .filter(b => b && b.enabled !== false && Array.isArray(b.productIds) && b.productIds.length > 0);
 
+    const activeReviews = (Array.isArray(storeConfig.customerReviews) ? storeConfig.customerReviews : [])
+      .filter(r => r && r.author && r.text && (parseFloat(r.rating) || 0) >= 1);
+
     res.json({
       success: true,
       products: publicProducts,
@@ -994,6 +997,7 @@ app.get('/api/public/store-data', async (req, res) => {
       brands: activeBrands,
       offers: activeOffers,
       bundles: activeBundles,
+      customerReviews: activeReviews,
       deliveryZones: activeDeliveryZones,
       featuredConfig,
       popupOffer: storeConfig.popupOffer || { enabled: false },
@@ -5192,14 +5196,104 @@ function buildStoreSeoHeadHtml(req) {
     ]
   };
 
+  const verifiedReviews = (Array.isArray(storeConfig.customerReviews) ? storeConfig.customerReviews : [])
+    .filter(r => r && r.author && r.text && (parseFloat(r.rating) || 0) >= 1 && (parseFloat(r.rating) || 0) <= 5);
+  if (verifiedReviews.length > 0) {
+    const avgRating = Math.round((verifiedReviews.reduce((s, r) => s + Math.min(5, Math.max(1, parseFloat(r.rating) || 5)), 0) / verifiedReviews.length) * 10) / 10;
+    localBusiness.aggregateRating = {
+      '@type': 'AggregateRating',
+      ratingValue: avgRating,
+      reviewCount: verifiedReviews.length,
+      bestRating: 5,
+      worstRating: 1
+    };
+    localBusiness.review = verifiedReviews.slice(0, 8).map(r => ({
+      '@type': 'Review',
+      author: { '@type': 'Person', name: String(r.author) },
+      reviewBody: String(r.text),
+      datePublished: r.date || undefined,
+      reviewRating: {
+        '@type': 'Rating',
+        ratingValue: Math.min(5, Math.max(1, parseFloat(r.rating) || 5)),
+        bestRating: 5,
+        worstRating: 1
+      }
+    }));
+  }
+
+  const homeOgUrl = `${origin}/og-image.png?title=${encodeURIComponent(companyName)}&subtitle=${encodeURIComponent(address + ' • كفالة رسمية وتوصيل سريع والدفع عند الاستلام')}`;
+
   return [
     `<link rel="canonical" href="${escapeXml(canonicalUrl)}">`,
     `<meta property="og:url" content="${escapeXml(canonicalUrl)}">`,
+    `<meta property="og:image" content="${escapeXml(homeOgUrl)}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:image" content="${escapeXml(homeOgUrl)}">`,
     getSafeJsonLdScript(localBusiness),
     getSafeJsonLdScript(faqPage),
     topProducts.length ? getSafeJsonLdScript(itemList) : ''
   ].filter(Boolean).join('\n  ');
 }
+
+// توليد صور OpenGraph ديناميكية (1200x630 PNG) عند مشاركة روابط المتجر أو المنتجات أو الأقسام
+app.get('/og-image.png', async (req, res) => {
+  const settings = (typeof dataStore.getSettings === 'function' ? dataStore.getSettings() : {}) || {};
+  const companyName = String(settings.companyName || 'شركة أبو رامز للأجهزة الكهربائية').slice(0, 56);
+  const title = String(req.query.title || companyName).trim().slice(0, 74);
+  const subtitle = String(req.query.subtitle || 'أجهزة كهربائية ومنزلية أصلية • كفالة رسمية وتوصيل سريع').trim().slice(0, 90);
+  const brand = String(req.query.brand || '').trim().slice(0, 32);
+  const price = String(req.query.price || '').trim().slice(0, 32);
+
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071327"/>
+      <stop offset="55%" stop-color="#0a1931"/>
+      <stop offset="100%" stop-color="#17346c"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f5c542"/>
+      <stop offset="100%" stop-color="#d49b24"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="140" cy="110" r="220" fill="#1d4ed8" opacity="0.18"/>
+  <circle cx="1090" cy="540" r="260" fill="#d49b24" opacity="0.12"/>
+  <rect x="44" y="44" width="1112" height="542" rx="28" fill="none" stroke="url(#gold)" stroke-opacity="0.45" stroke-width="2.5"/>
+  <rect x="92" y="90" width="260" height="46" rx="23" fill="rgba(245,197,66,0.16)" stroke="#f5c542" stroke-opacity="0.6" stroke-width="1.5"/>
+  <text x="222" y="120" text-anchor="middle" fill="#fde68a" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="700">${escapeXml(brand || 'معرض معتمد')}</text>
+  <text x="1108" y="124" text-anchor="end" fill="#e2e8f0" font-family="DejaVu Sans, Arial, sans-serif" font-size="26" font-weight="700">${escapeXml(companyName)}</text>
+  <text x="1108" y="290" text-anchor="end" direction="rtl" fill="#ffffff" font-family="DejaVu Sans, Arial, sans-serif" font-size="54" font-weight="800">${escapeXml(title)}</text>
+  <text x="1108" y="366" text-anchor="end" direction="rtl" fill="#cbd5e1" font-family="DejaVu Sans, Arial, sans-serif" font-size="29" font-weight="500">${escapeXml(subtitle)}</text>
+  ${price ? `
+  <rect x="780" y="430" width="328" height="84" rx="18" fill="url(#gold)"/>
+  <text x="944" y="485" text-anchor="middle" direction="rtl" fill="#0a1931" font-family="DejaVu Sans, Arial, sans-serif" font-size="38" font-weight="900">${escapeXml(price)}</text>
+  ` : `
+  <rect x="760" y="430" width="348" height="72" rx="18" fill="url(#gold)"/>
+  <text x="934" y="476" text-anchor="middle" direction="rtl" fill="#0a1931" font-family="DejaVu Sans, Arial, sans-serif" font-size="28" font-weight="800">اطلب الآن والدفع عند الاستلام</text>
+  `}
+  <text x="92" y="478" text-anchor="start" fill="#93c5fd" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="700">✓ كفالة رسمية   ✓ توصيل سريع   ✓ معاينة قبل الدفع</text>
+</svg>`;
+
+  try {
+    const sharpLib = require('sharp');
+    const pngBuffer = await sharpLib(Buffer.from(svg)).png({ quality: 90 }).toBuffer();
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+    return res.send(pngBuffer);
+  } catch (err) {
+    const fallbackLogo = path.join(__dirname, 'public', 'images', 'company-logo.png');
+    if (fs.existsSync(fallbackLogo)) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.sendFile(fallbackLogo);
+    }
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    return res.send(svg);
+  }
+});
 
 const CATEGORY_SEO_SLUGS = [
   { slug: 'refrigerators', match: ['ثلاجات', 'برادات', 'ثلاجة', 'براد', 'refrigerator', 'fridge'], label: 'ثلاجات وبرادات' },

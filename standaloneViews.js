@@ -135,6 +135,10 @@ function renderProductPreviewHtml(product, settings, req) {
   };
   const productJsonLdScript = JSON.stringify(productJsonLd).replace(/</g, '\\u003c');
 
+  const originUrl = `${protocol}://${host}`;
+  const dynamicOgUrl = `${originUrl}/og-image.png?title=${encodeURIComponent(String(product.name || '').slice(0, 72))}&brand=${encodeURIComponent(String(product.brand || ''))}&price=${encodeURIComponent(priceDisplay)}&subtitle=${encodeURIComponent(isAvailable ? 'متوفر الآن — كفالة رسمية وتوصيل سريع' : 'تواصل معنا لمعرفة موعد التوفر')}`;
+  const previewOgImg = (product.image && /^https?:\/\//i.test(mainImg) && !mainImg.includes('company-logo')) ? dynamicOgUrl : dynamicOgUrl;
+
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -146,16 +150,16 @@ function renderProductPreviewHtml(product, settings, req) {
   <meta property="og:title" content="🛍️ ${escapeHtml(product.name)} | ${escapeHtml(priceDisplay)}">
   <meta property="og:description" content="الماركة: ${escapeHtml(product.brand || 'عام')} | كود: [${escapeHtml(product.code || '--')}] — ${escapeHtml(companyName)}">
   <meta property="og:url" content="${escapeHtml(currentUrl)}">
-  <meta property="og:image" content="${escapeHtml(mainImg)}">
-  <meta property="og:image:secure_url" content="${escapeHtml(mainImg)}">
-  <meta property="og:image:width" content="600">
-  <meta property="og:image:height" content="600">
+  <meta property="og:image" content="${escapeHtml(previewOgImg)}">
+  <meta property="og:image:secure_url" content="${escapeHtml(previewOgImg)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta property="og:type" content="product">
   <meta property="og:site_name" content="${escapeHtml(companyName)}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="🛍️ ${escapeHtml(product.name)} | ${escapeHtml(priceDisplay)}">
   <meta name="twitter:description" content="الماركة: ${escapeHtml(product.brand || 'عام')} — ${escapeHtml(companyName)}">
-  <meta name="twitter:image" content="${escapeHtml(mainImg)}">
+  <meta name="twitter:image" content="${escapeHtml(previewOgImg)}">
   <script type="application/ld+json">${productJsonLdScript}</script>
   
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">

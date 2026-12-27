@@ -25,6 +25,7 @@
   let offersList = [];
   let bundlesList = [];
   let resolvedBundles = [];
+  let customerReviewsList = [];
   let deliveryZonesList = [];
   let selectedDeliveryZoneId = '';
   let selectedDeliveryCity = '';
@@ -194,6 +195,7 @@
         brandsList = Array.isArray(data.brands) ? data.brands : [];
         offersList = Array.isArray(data.offers) ? data.offers : [];
         bundlesList = Array.isArray(data.bundles) ? data.bundles : [];
+        customerReviewsList = Array.isArray(data.customerReviews) ? data.customerReviews : [];
         deliveryZonesList = Array.isArray(data.deliveryZones) ? data.deliveryZones : [];
         if (data.featuredConfig && typeof data.featuredConfig === 'object') {
           featuredConfig = { ...featuredConfig, ...data.featuredConfig };
@@ -209,6 +211,7 @@
         renderMegaAndMobileCategories();
         renderOffersSection();
         renderBundlesSection();
+        renderCustomerReviewsSection();
         renderFeaturedSection();
         renderPopularSection();
         renderRecentSection();
@@ -1072,6 +1075,81 @@
     updateCartBadge(true);
     openCartDrawer();
     showToast(`تمت إضافة "${bundle.title}" (${bundle.items.length} أجهزة) إلى السلة! 🎉`, 'success');
+  }
+
+  // ========================================================================
+  // 5c. Verified Customer Reviews Strip (Google / Facebook)
+  // ========================================================================
+  function renderCustomerReviewsSection() {
+    const wrap = document.getElementById('reviewsContentWrap');
+    const aggBadge = document.getElementById('reviewsAggregateBadge');
+    if (!wrap) return;
+
+    const reviews = (Array.isArray(customerReviewsList) ? customerReviewsList : [])
+      .filter(r => r && r.author && r.text);
+
+    const mapsHref = (storeConfig && storeConfig.googleMapsUrl && /^https?:\/\//i.test(storeConfig.googleMapsUrl))
+      ? storeConfig.googleMapsUrl
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(companySettings.address || 'يعبد - الشارع الرئيسي')}`;
+    const fbHref = (storeConfig && storeConfig.facebookUrl && /^https?:\/\//i.test(storeConfig.facebookUrl))
+      ? storeConfig.facebookUrl
+      : '';
+
+    if (!reviews.length) {
+      if (aggBadge) aggBadge.innerHTML = '';
+      wrap.innerHTML = `
+        <div class="reviews-invite-box">
+          <div class="reviews-invite-copy">
+            <h3>ثقتكم هي رأس مال معرضنا</h3>
+            <p>اطّلع على تجارب زبائننا الحقيقية أو شاركنا تقييمك بعد الشراء عبر Google أو Facebook.</p>
+          </div>
+          <div class="reviews-invite-actions">
+            <a href="${escapeAttr(mapsHref)}" target="_blank" rel="noopener" class="btn-review-link google">
+              <span>⭐ تقييماتنا على Google</span>
+            </a>
+            ${fbHref ? `<a href="${escapeAttr(fbHref)}" target="_blank" rel="noopener" class="btn-review-link facebook"><span>👍 صفحتنا على Facebook</span></a>` : ''}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const avg = Math.round((reviews.reduce((s, r) => s + Math.min(5, Math.max(1, parseFloat(r.rating) || 5)), 0) / reviews.length) * 10) / 10;
+    const avgStars = '★'.repeat(Math.round(avg)) + '☆'.repeat(Math.max(0, 5 - Math.round(avg)));
+
+    if (aggBadge) {
+      aggBadge.innerHTML = `
+        <div class="reviews-agg-badge">
+          <span class="reviews-agg-score num-en">${avg.toFixed(1)}</span>
+          <div>
+            <div class="reviews-stars" aria-label="تقييم ${avg} من 5">${avgStars}</div>
+            <div class="reviews-agg-count">بناءً على ${reviews.length} تقييم موثّق</div>
+          </div>
+        </div>
+      `;
+    }
+
+    wrap.innerHTML = `
+      <div class="reviews-grid">
+        ${reviews.map(r => {
+          const stars = Math.min(5, Math.max(1, Math.round(parseFloat(r.rating) || 5)));
+          const srcRaw = String(r.source || 'Google').toLowerCase();
+          const isFb = srcRaw.includes('face') || srcRaw.includes('فيس');
+          const srcLabel = isFb ? 'Facebook ✓' : 'Google ✓';
+          return `
+            <article class="review-card">
+              <div class="review-card-head">
+                <div class="review-author">${escapeHtml(r.author)}</div>
+                <span class="review-source-pill ${isFb ? 'facebook' : 'google'}">${srcLabel}</span>
+              </div>
+              <div class="reviews-stars" aria-label="${stars} نجوم">${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</div>
+              <p class="review-text">"${escapeHtml(r.text)}"</p>
+              ${r.date ? `<div class="review-date">${escapeHtml(r.date)}</div>` : ''}
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
   }
 
   // ========================================================================

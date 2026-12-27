@@ -5665,7 +5665,10 @@ const dataStore = {
         : (Array.isArray(current.deliveryZones) ? current.deliveryZones : []),
       bundles: Array.isArray(newConfig.bundles)
         ? newConfig.bundles
-        : (Array.isArray(current.bundles) ? current.bundles : [])
+        : (Array.isArray(current.bundles) ? current.bundles : []),
+      customerReviews: Array.isArray(newConfig.customerReviews)
+        ? newConfig.customerReviews
+        : (Array.isArray(current.customerReviews) ? current.customerReviews : [])
     };
     if (getSb()) {
       const res = await syncStoreConfigToSupabase(updated);

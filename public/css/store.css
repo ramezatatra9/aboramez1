@@ -5686,6 +5686,142 @@ body.overlay-open .floating-wa {
   color: #475569;
 }
 
+/* ==========================================================================
+   Verified Customer Reviews Strip (Google / Facebook)
+   ========================================================================== */
+.reviews-section {
+  background: #ffffff;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  padding: 52px 0;
+}
+.reviews-agg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  border-radius: 14px;
+  padding: 8px 14px;
+}
+.reviews-agg-score {
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: #0a1931;
+}
+.reviews-stars {
+  color: #f59e0b;
+  letter-spacing: 1px;
+  font-size: 0.98rem;
+  line-height: 1;
+}
+.reviews-agg-count {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #92400e;
+}
+.reviews-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 16px;
+}
+.review-card {
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.review-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-author {
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: #0a1931;
+}
+.review-source-pill {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.review-source-pill.google {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+.review-source-pill.facebook {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+.review-text {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.7;
+  color: #334155;
+}
+.review-date {
+  margin-top: auto;
+  font-size: 0.74rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.reviews-invite-box {
+  background: linear-gradient(135deg, #0a1931 0%, #172554 100%);
+  color: #fff;
+  border-radius: 20px;
+  padding: 28px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.reviews-invite-copy h3 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+.reviews-invite-copy p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #cbd5e1;
+}
+.reviews-invite-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.btn-review-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 0.86rem;
+  text-decoration: none;
+  transition: transform 0.15s ease;
+}
+.btn-review-link:hover {
+  transform: translateY(-1px);
+}
+.btn-review-link.google {
+  background: #fbbf24;
+  color: #0a1931;
+}
+.btn-review-link.facebook {
+  background: #2563eb;
+  color: #fff;
+}
+
+
 
 
 

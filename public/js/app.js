@@ -11786,6 +11786,7 @@ function refreshStoreSubtabContent(subId) {
     }
   } else if (subId === 'settings') {
     populateStoreSettingsForm(_storeManagerConfig);
+    renderAdminReviews(_storeManagerConfig.customerReviews || []);
   }
 }
 function _old_switchStoreSubtab(subId) {
@@ -11823,6 +11824,8 @@ async function loadAdminStoreManager() {
       renderAdminCategories(_storeManagerConfig.categories || []);
       renderAdminBrands(_storeManagerConfig.brands || []);
       renderAdminOffers(_storeManagerConfig.offers || []);
+      renderAdminBundles(_storeManagerConfig.bundles || []);
+      renderAdminReviews(_storeManagerConfig.customerReviews || []);
       renderAdminDeliveryZones(_storeManagerConfig.deliveryZones || []);
       populateFeaturedForm(_storeManagerConfig);
     }
@@ -13846,7 +13849,85 @@ function copyRestockPhones(groupIdx) {
   }
 }
 
+// ================================================================
+// إدارة تقييمات العملاء الموثّقة (Google / Facebook)
+// ================================================================
+function renderAdminReviews(reviews) {
+  const wrap = document.getElementById('adminReviewsWrap');
+  if (!wrap) return;
+  const list = Array.isArray(reviews) ? reviews : [];
+  if (!list.length) {
+    wrap.innerHTML = `<div style="padding:1rem;background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:0.84rem;text-align:center;">لا توجد تقييمات مضافة بعد — يعرض المتجر حالياً أزرار دعوة التقييم عبر Google وFacebook حتى تضيف تقييمات حقيقية.</div>`;
+    return;
+  }
+  wrap.innerHTML = list.map((r, idx) => `
+    <div style="border:1.5px solid #e2e8f0;border-radius:12px;padding:0.85rem;background:#f8fafc;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.5rem;margin-bottom:0.5rem;">
+        <input type="text" class="form-control" placeholder="اسم العميل" value="${escapeAttr(r.author || '')}" oninput="updateAdminReviewField(${idx}, 'author', this.value)">
+        <select class="form-control" onchange="updateAdminReviewField(${idx}, 'source', this.value)">
+          <option value="Google" ${(r.source || 'Google') === 'Google' ? 'selected' : ''}>Google</option>
+          <option value="Facebook" ${r.source === 'Facebook' ? 'selected' : ''}>Facebook</option>
+        </select>
+        <select class="form-control" onchange="updateAdminReviewField(${idx}, 'rating', parseInt(this.value) || 5)">
+          ${[5,4,3,2,1].map(n => `<option value="${n}" ${(parseInt(r.rating) || 5) === n ? 'selected' : ''}>${n} نجوم</option>`).join('')}
+        </select>
+        <input type="text" class="form-control" placeholder="التاريخ (YYYY-MM-DD)" value="${escapeAttr(r.date || '')}" oninput="updateAdminReviewField(${idx}, 'date', this.value)">
+      </div>
+      <div style="display:flex;gap:0.5rem;align-items:flex-start;">
+        <textarea class="form-control" rows="2" placeholder="نص التقييم الحقيقي كما ورد من العميل..." oninput="updateAdminReviewField(${idx}, 'text', this.value)">${escapeHtml(r.text || '')}</textarea>
+        <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminReview(${idx})">حذف</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function addAdminReviewDraft() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.customerReviews)) _storeManagerConfig.customerReviews = [];
+  _storeManagerConfig.customerReviews.push({
+    author: '',
+    source: 'Google',
+    rating: 5,
+    text: '',
+    date: new Date().toISOString().slice(0, 10)
+  });
+  renderAdminReviews(_storeManagerConfig.customerReviews);
+}
+
+function updateAdminReviewField(idx, field, value) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.customerReviews) || !_storeManagerConfig.customerReviews[idx]) return;
+  _storeManagerConfig.customerReviews[idx][field] = value;
+}
+
+function deleteAdminReview(idx) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.customerReviews)) return;
+  _storeManagerConfig.customerReviews.splice(idx, 1);
+  renderAdminReviews(_storeManagerConfig.customerReviews);
+}
+
+async function saveAdminCustomerReviews() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  const list = (Array.isArray(_storeManagerConfig.customerReviews) ? _storeManagerConfig.customerReviews : [])
+    .map(r => ({
+      author: String(r.author || '').trim(),
+      source: r.source === 'Facebook' ? 'Facebook' : 'Google',
+      rating: Math.min(5, Math.max(1, parseInt(r.rating) || 5)),
+      text: String(r.text || '').trim(),
+      date: String(r.date || '').trim()
+    }))
+    .filter(r => r.author && r.text);
+  _storeManagerConfig.customerReviews = list;
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminReviews(_storeManagerConfig.customerReviews);
+  showToast('تم حفظ ونشر تقييمات العملاء وتحديث AggregateRating بنجاح!', 'success');
+}
+
 // Expose all Store Manager functions globally to window
+window.renderAdminReviews = renderAdminReviews;
+window.addAdminReviewDraft = addAdminReviewDraft;
+window.updateAdminReviewField = updateAdminReviewField;
+window.deleteAdminReview = deleteAdminReview;
+window.saveAdminCustomerReviews = saveAdminCustomerReviews;
 window.loadAdminRestockAlerts = loadAdminRestockAlerts;
 window.renderAdminRestockAlerts = renderAdminRestockAlerts;
 window.markRestockAlertStatus = markRestockAlertStatus;
