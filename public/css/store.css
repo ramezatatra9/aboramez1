@@ -6168,3 +6168,144 @@ img.is-broken {
   padding: 18px;
 }
 
+/* ==========================================================================
+   Installment Calculator & Order Tracking Timeline
+   ========================================================================== */
+.installment-calc-box {
+  margin: 12px 0;
+  border: 1px solid var(--royal-border);
+  border-radius: var(--r-md);
+  background: var(--royal-soft);
+  overflow: hidden;
+}
+
+.installment-calc-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--royal-900);
+  cursor: pointer;
+}
+
+.installment-calc-summary::-webkit-details-marker { display: none; }
+
+.installment-calc-preview {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--royal);
+  font-variant-numeric: tabular-nums;
+}
+
+.installment-calc-body {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--royal-border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inst-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.inst-row select {
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-size: 0.82rem;
+  min-width: 130px;
+}
+
+.inst-output {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--royal-soft);
+  border-radius: var(--r-sm);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--royal-900);
+}
+
+.inst-note {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.track-order-result {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-alt);
+}
+
+.track-order-result.is-error {
+  border-color: rgba(192, 50, 43, 0.35);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.track-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.track-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.track-step-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  flex-shrink: 0;
+}
+
+.track-step.done {
+  color: var(--ok);
+  font-weight: 800;
+}
+
+.track-step.done .track-step-dot {
+  background: var(--ok);
+  box-shadow: 0 0 0 4px rgba(21, 115, 71, 0.14);
+}
+
+.track-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+

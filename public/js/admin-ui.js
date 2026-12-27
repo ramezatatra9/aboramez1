@@ -568,6 +568,41 @@
   window.updateTodaySummary = updateTodaySummary;
   window.updateMobileInvoiceBar = updateMobileInvoiceBar;
   window.toggleAdmFab = toggleAdmFab;
+  async function sendAdminTelegramReport(kind, btn) {
+    const endpoint = kind === 'checks'
+      ? '/api/admin/reports/send-checks-due-telegram'
+      : '/api/admin/reports/send-daily-summary-telegram';
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ جاري الإرسال...';
+    }
+    try {
+      const resp = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.success) {
+        throw new Error(data.error || 'تعذر إرسال التقرير إلى تيليجرام');
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast(data.message || 'تم إرسال التقرير إلى تيليجرام بنجاح', 'success');
+      } else {
+        alert(data.message || 'تم إرسال التقرير إلى تيليجرام بنجاح');
+      }
+    } catch (err) {
+      if (typeof window.showToast === 'function') {
+        window.showToast(err.message || 'حدث خطأ أثناء الإرسال', 'error');
+      } else {
+        alert(err.message || 'حدث خطأ أثناء الإرسال');
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  }
+
+  window.sendAdminTelegramReport = sendAdminTelegramReport;
   window.openShortcutsModal = openShortcutsModal;
   window.closeShortcutsModal = closeShortcutsModal;
 

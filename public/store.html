@@ -24,7 +24,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=13.0.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.7.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.8.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -226,6 +226,7 @@
         <a href="#offersSection" class="nav-link" id="navOffersLink">العروض</a>
         <a href="#brandsSection" class="nav-link">الماركات</a>
         <a href="#productsSection" class="nav-link">جميع الأجهزة</a>
+        <button type="button" class="nav-link" onclick="openTrackOrderModal()">تتبع طلب</button>
       </nav>
 
       <!-- Desktop Smart Search -->
@@ -1037,6 +1038,41 @@
     </div>
   </div>
 
+  <!-- Order Tracking Modal -->
+  <div class="modal-overlay" id="trackOrderModal" role="dialog" aria-modal="true" aria-labelledby="trackOrderTitle" onclick="if(event.target===this)closeTrackOrderModal()">
+    <div class="restock-modal">
+      <button type="button" class="pd-close" onclick="closeTrackOrderModal()" aria-label="إغلاق">
+        <svg class="icon icon-md"><use href="#i-x"/></svg>
+      </button>
+      <div class="restock-modal-head">
+        <div class="restock-icon-circle">
+          <svg class="icon icon-md"><use href="#i-truck"/></svg>
+        </div>
+        <div>
+          <h3 id="trackOrderTitle">تتبع حالة الطلب</h3>
+          <p>أدخل رقم الطلب وآخر 4 أرقام من رقم الهاتف المستخدم عند الطلب</p>
+        </div>
+      </div>
+
+      <form class="restock-form" id="trackOrderForm" onsubmit="submitOrderTracking(event)">
+        <div class="field">
+          <label for="trackOrderIdInput">رقم الطلب *</label>
+          <input type="text" id="trackOrderIdInput" placeholder="مثال: ORD-123456" required autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="trackOrderPhoneInput">آخر 4 أرقام من الهاتف *</label>
+          <input type="tel" id="trackOrderPhoneInput" placeholder="مثال: 3456" required minlength="4" inputmode="numeric" autocomplete="tel">
+        </div>
+        <button type="submit" class="btn-primary-full" id="trackOrderSubmitBtn">
+          <svg class="icon icon-md"><use href="#i-search"/></svg>
+          <span>عرض حالة الطلب</span>
+        </button>
+      </form>
+
+      <div id="trackOrderResult" class="track-order-result" style="display:none"></div>
+    </div>
+  </div>
+
   <!-- Mobile Fixed Bottom Navigation Bar (Safe Area Ready) -->
   <nav class="mobile-bottom-nav" aria-label="التنقل السفلي">
     <a href="#top" class="mbn-item active" onclick="window.scrollTo({top:0,behavior:'smooth'})">
@@ -1111,6 +1147,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.7.0" defer></script>
+  <script src="/js/store.js?v=2.8.0" defer></script>
 </body>
 </html>

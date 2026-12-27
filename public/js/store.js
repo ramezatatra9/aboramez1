@@ -3460,6 +3460,40 @@
             ${oldPrice ? `<span class="pd-price-old">${formatMoneyPlain(oldPrice)}</span>` : ''}
           </div>
 
+          ${(parseFloat(prod.sellPrice) || 0) >= 200 ? `
+            <details class="installment-calc-box" id="qvInstallmentCalc">
+              <summary class="installment-calc-summary">
+                <span>حاسبة الأقساط التقديرية</span>
+                <span class="installment-calc-preview" id="qvInstPreview">من ${Math.ceil(((parseFloat(prod.sellPrice) || 0) * 0.8) / 12)} ${escapeHtml(companySettings.currency || 'شيكل')} / شهر</span>
+              </summary>
+              <div class="installment-calc-body">
+                <div class="inst-row">
+                  <label for="qvInstDown">الدفعة الأولى</label>
+                  <select id="qvInstDown" data-price="${Math.round(parseFloat(prod.sellPrice) || 0)}" onchange="recalcQvInstallment()">
+                    <option value="0">0% (بدون دفعة)</option>
+                    <option value="10">10%</option>
+                    <option value="20" selected>20%</option>
+                    <option value="30">30%</option>
+                    <option value="50">50%</option>
+                  </select>
+                </div>
+                <div class="inst-row">
+                  <label for="qvInstMonths">مدة التقسيط</label>
+                  <select id="qvInstMonths" onchange="recalcQvInstallment()">
+                    <option value="3">3 أشهر</option>
+                    <option value="6">6 أشهر</option>
+                    <option value="9">9 أشهر</option>
+                    <option value="12" selected>12 شهر</option>
+                    <option value="18">18 شهر</option>
+                    <option value="24">24 شهر</option>
+                  </select>
+                </div>
+                <div class="inst-output" id="qvInstOutput"></div>
+                <p class="inst-note">حساب تقديري بدون أرباح تمويلية؛ الشروط النهائية تُؤكَّد عبر المعرض أو واتساب.</p>
+              </div>
+            </details>
+          ` : ''}
+
           <div class="pd-actions">
             ${primaryCtaHtml}
             <button type="button" class="icon-action-btn wish-btn ${wishActive ? 'wish-active' : ''}" style="width:48px;height:48px" data-id="${escapeAttr(prod.id)}" onclick="toggleWishlist(this.dataset.id)" aria-label="المفضلة">
@@ -3522,6 +3556,7 @@
 
     modal.classList.add('active');
     setOverlayLock(true);
+    recalcQvInstallment();
     const scroller = content;
     scroller.scrollTop = 0;
   }
@@ -3900,8 +3935,97 @@
     handlePopupClick,
     setQuickFilter,
     handlePriceRangeInput,
-    setCatalogViewMode
+    setCatalogViewMode,
+    recalcQvInstallment,
+    openTrackOrderModal,
+    closeTrackOrderModal,
+    submitOrderTracking
   });
+
+  function recalcQvInstallment() {
+    const downSel = document.getElementById('qvInstDown');
+    const monthsSel = document.getElementById('qvInstMonths');
+    const out = document.getElementById('qvInstOutput');
+    const preview = document.getElementById('qvInstPreview');
+    if (!downSel || !monthsSel || !out) return;
+    const price = parseFloat(downSel.dataset.price) || 0;
+    const downPct = parseFloat(downSel.value) || 0;
+    const months = Math.max(1, parseInt(monthsSel.value, 10) || 12);
+    const downAmt = Math.round(price * (downPct / 100));
+    const remaining = Math.max(0, price - downAmt);
+    const monthly = Math.ceil(remaining / months);
+    const curr = escapeHtml(companySettings.currency || 'شيكل');
+    out.innerHTML = `<span>الدفعة الأولى: <strong>${downAmt} ${curr}</strong></span><span>القسط: <strong>${monthly} ${curr} / شهر</strong></span>`;
+    if (preview) preview.textContent = `${monthly} ${companySettings.currency || 'شيكل'} / شهر`;
+  }
+
+  function openTrackOrderModal() {
+    const modal = document.getElementById('trackOrderModal');
+    if (!modal) return;
+    const res = document.getElementById('trackOrderResult');
+    if (res) { res.style.display = 'none'; res.innerHTML = ''; res.classList.remove('is-error'); }
+    modal.classList.add('active');
+    setOverlayLock(true);
+    setTimeout(() => document.getElementById('trackOrderIdInput')?.focus(), 100);
+  }
+
+  function closeTrackOrderModal() {
+    document.getElementById('trackOrderModal')?.classList.remove('active');
+    syncBackdrop();
+  }
+
+  async function submitOrderTracking(ev) {
+    ev.preventDefault();
+    const id = (document.getElementById('trackOrderIdInput')?.value || '').trim();
+    const phone = (document.getElementById('trackOrderPhoneInput')?.value || '').trim();
+    const btn = document.getElementById('trackOrderSubmitBtn');
+    const box = document.getElementById('trackOrderResult');
+    if (!box) return;
+    box.classList.remove('is-error');
+    box.style.display = 'block';
+    box.innerHTML = 'جاري البحث عن الطلب...';
+    if (btn) btn.disabled = true;
+    try {
+      const resp = await fetch(`/api/public/orders/track?id=${encodeURIComponent(id)}&phone=${encodeURIComponent(phone)}`);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.success || !data.order) {
+        box.classList.add('is-error');
+        box.textContent = data.error || 'تعذر العثور على الطلب. تأكد من الرقم والهاتف.';
+        return;
+      }
+      const o = data.order;
+      const step = Number(o.statusStep) || 1;
+      const curr = escapeHtml(companySettings.currency || 'شيكل');
+      const steps = [
+        { n: 1, label: 'تم استلام الطلب (قيد المراجعة)' },
+        { n: 2, label: 'تم تأكيد الطلب وتجهيزه' },
+        { n: 3, label: 'خرج مع التوصيل' },
+        { n: 4, label: 'تم التسليم بنجاح' }
+      ];
+      const timelineHtml = step === 0
+        ? `<div class="track-step" style="color:var(--danger);font-weight:800"><span class="track-step-dot" style="background:var(--danger)"></span><span>تم إلغاء الطلب</span></div>`
+        : steps.map(s => `<div class="track-step ${step >= s.n ? 'done' : ''}"><span class="track-step-dot"></span><span>${s.label}</span></div>`).join('');
+      const dateStr = o.createdAt ? new Date(o.createdAt).toLocaleDateString('ar-EG') : '--';
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <strong>طلب #${escapeHtml(o.id)}</strong>
+          <span class="status-pill">${escapeHtml(o.statusLabel)}</span>
+        </div>
+        <div class="track-timeline">${timelineHtml}</div>
+        <div class="track-meta-grid">
+          <div>التاريخ: <strong>${escapeHtml(dateStr)}</strong></div>
+          <div>عدد القطع: <strong>${o.itemsCount || 0}</strong></div>
+          <div>المدينة: <strong>${escapeHtml(o.city || 'غير محددة')}</strong></div>
+          <div>الإجمالي: <strong>${Math.round(o.total || 0)} ${curr}</strong></div>
+        </div>
+      `;
+    } catch (_) {
+      box.classList.add('is-error');
+      box.textContent = 'تعذر الاتصال بالخادم حالياً، يرجى المحاولة بعد قليل.';
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
 
   // Boot
   window.addEventListener('DOMContentLoaded', () => {

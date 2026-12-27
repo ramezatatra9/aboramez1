@@ -1079,6 +1079,74 @@ ${balDesc}${diffText}
     return this.sendHtmlWithFallback(botToken, chatId, lines.join('\n'));
   },
 
+  /**
+   * تقرير يومي مختصر للإدارة عبر تيليجرام
+   */
+  async sendDailySummaryReport(summary, settings) {
+    const botToken = settings?.telegramBotToken;
+    const chatId = settings?.telegramChatId;
+    if (!botToken || !chatId) {
+      return { ok: false, error: 'إعدادات تيليجرام غير مكتملة' };
+    }
+    const companyName = settings?.companyName || 'شركة أبو رامز';
+    const currency = settings?.currency || 'شيكل';
+    const lines = [
+      '📊 <b>الملخص اليومي للإدارة</b>',
+      '🏢 <b>' + escapeHtml(companyName) + '</b>',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      '📅 <b>التاريخ:</b> ' + escapeHtml(summary.dateLabel || ''),
+      '🧾 <b>فواتير اليوم:</b> ' + (summary.invoicesCount || 0) + ' فاتورة',
+      '💵 <b>إجمالي مبيعات اليوم:</b> ' + escapeHtml(String(Math.round(summary.salesTotal || 0))) + ' ' + escapeHtml(currency),
+      '💰 <b>تحصيلات/سندات اليوم:</b> ' + escapeHtml(String(Math.round(summary.receiptsTotal || 0))) + ' ' + escapeHtml(currency) + ' (' + (summary.receiptsCount || 0) + ' سند)',
+      '🛍️ <b>طلبات المتجر المعلقة:</b> ' + (summary.pendingOrdersCount || 0) + ' طلب',
+      '⚠️ <b>أصناف نافدة / منخفضة:</b> ' + (summary.lowStockCount || 0) + ' صنف',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      '🕒 ' + formatDateTime(Date.now())
+    ];
+    return this.sendHtmlWithFallback(botToken, chatId, lines.join('\n'));
+  },
+
+  /**
+   * تنبيه الشيكات المستحقة خلال 7 أيام أو المتأخرة
+   */
+  async sendChecksDueReport(checks, settings) {
+    const botToken = settings?.telegramBotToken;
+    const chatId = settings?.telegramChatId;
+    if (!botToken || !chatId) {
+      return { ok: false, error: 'إعدادات تيليجرام غير مكتملة' };
+    }
+    const companyName = settings?.companyName || 'شركة أبو رامز';
+    const currency = settings?.currency || 'شيكل';
+    const list = Array.isArray(checks) ? checks : [];
+    const header = [
+      '🧾 <b>تقرير استحقاق الشيكات (خلال 7 أيام)</b>',
+      '🏢 <b>' + escapeHtml(companyName) + '</b>',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━'
+    ];
+    if (!list.length) {
+      header.push('✅ لا توجد شيكات مستحقة أو متأخرة خلال الأيام السبعة القادمة.');
+      return this.sendHtmlWithFallback(botToken, chatId, header.join('\n'));
+    }
+    let total = 0;
+    const rows = list.slice(0, 25).map((ch, idx) => {
+      const amt = Number(ch.amount) || 0;
+      total += amt;
+      const due = escapeHtml(ch.dueDate || 'غير محدد');
+      const bank = escapeHtml(ch.bankName || 'بنك غير محدد');
+      const num = escapeHtml(ch.checkNumber || '--');
+      const cust = escapeHtml(ch.customerName || 'زبون');
+      const tag = ch.isOverdue ? '🔴 متأخر' : '🟡 مستحق';
+      return `${idx + 1}. ${tag} | <b>${Math.round(amt)} ${escapeHtml(currency)}</b> — ${cust} (${bank} #${num}) — ${due}`;
+    });
+    const footer = [
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      `📌 <b>الإجمالي (${list.length} شيك):</b> ${Math.round(total)} ${escapeHtml(currency)}`,
+      list.length > 25 ? `<i>... و${list.length - 25} شيك إضافي في لوحة التحكم</i>` : null,
+      '🕒 ' + formatDateTime(Date.now())
+    ].filter(Boolean);
+    return this.sendHtmlWithFallback(botToken, chatId, [...header, ...rows, ...footer].join('\n'));
+  },
+
 };
 
 module.exports = telegramService;

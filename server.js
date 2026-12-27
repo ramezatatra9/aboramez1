@@ -178,6 +178,7 @@ function createSimpleRateLimiter({ windowMs = 60 * 1000, max = 30, message = 'ط
 app.use('/api/auth/login', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 25, message: 'محاولات تسجيل دخول كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
 app.use('/api/public/orders', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 15, message: 'تم إرسال عدة طلبات متتالية، يرجى الانتظار دقيقة.' }));
 app.use('/api/public/restock-alerts', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'طلبات كثيرة، يرجى الانتظار دقيقة.' }));
+app.use('/api/public/orders/track', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 25, message: 'محاولات تتبع كثيرة، يرجى الانتظار دقيقة.' }));
 
 // الملفات الثابتة
 app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '2h', etag: true }));
@@ -1289,6 +1290,164 @@ app.post('/api/public/restock-alerts', async (req, res) => {
     });
   } catch (err) {
     console.error('Error creating restock alert:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ================================================================
+// تتبع حالة الطلب العام للزبون (برقم الطلب + آخر 4 أرقام من الهاتف)
+// ================================================================
+app.get('/api/public/orders/track', async (req, res) => {
+  try {
+    const rawId = String(req.query.id || '').replace(/^#/, '').trim();
+    const rawPhone = String(req.query.phone || '').replace(/[^\d]/g, '');
+    if (!rawId) {
+      return res.status(400).json({ success: false, error: 'يرجى إدخال رقم الطلب.' });
+    }
+    if (rawPhone.length < 4) {
+      return res.status(400).json({ success: false, error: 'يرجى إدخال آخر 4 أرقام على الأقل من رقم الهاتف للتحقق.' });
+    }
+    const orders = (typeof dataStore.getOrdersAsync === 'function'
+      ? await dataStore.getOrdersAsync()
+      : dataStore.getOrders()) || [];
+    const order = orders.find(o => String(o.id || '').toLowerCase() === rawId.toLowerCase());
+    if (!order) {
+      return res.status(404).json({ success: false, error: 'لم يتم العثور على طلب بهذا الرقم.' });
+    }
+    const orderPhoneDigits = String(order.customerPhone || order.phone || '').replace(/[^\d]/g, '');
+    const suffix = rawPhone.slice(-4);
+    if (!orderPhoneDigits || !orderPhoneDigits.endsWith(suffix)) {
+      return res.status(403).json({ success: false, error: 'رقم الهاتف لا يطابق هذا الطلب.' });
+    }
+    const statusMap = {
+      pending: { step: 1, label: 'قيد المراجعة والتأكيد' },
+      approved: { step: 2, label: 'تم تأكيد الطلب وتجهيزه' },
+      confirmed: { step: 2, label: 'تم تأكيد الطلب وتجهيزه' },
+      shipped: { step: 3, label: 'خرج مع التوصيل' },
+      delivered: { step: 4, label: 'تم التسليم بنجاح' },
+      cancelled: { step: 0, label: 'تم إلغاء الطلب' }
+    };
+    const st = statusMap[String(order.status || 'pending').toLowerCase()] || statusMap.pending;
+    res.json({
+      success: true,
+      order: {
+        id: order.id,
+        status: order.status || 'pending',
+        statusStep: st.step,
+        statusLabel: st.label,
+        createdAt: order.createdAt,
+        itemsCount: Array.isArray(order.items) ? order.items.reduce((s, it) => s + (parseInt(it.qty) || 1), 0) : 0,
+        items: (Array.isArray(order.items) ? order.items : []).map(it => ({
+          name: it.name || it.productName || 'جهاز',
+          qty: parseInt(it.qty) || 1,
+          price: Math.round(parseFloat(it.price || it.sellPrice) || 0)
+        })),
+        subtotal: Math.round(parseFloat(order.subtotal || order.total || 0) || 0),
+        deliveryFee: Math.round(parseFloat(order.deliveryFee || 0) || 0),
+        total: Math.round(parseFloat(order.total || 0) || 0),
+        city: order.deliveryCity || order.city || ''
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'تعذر جلب حالة الطلب حالياً.' });
+  }
+});
+
+// ================================================================
+// تقارير تيليجرام الإدارية الفورية (الملخص اليومي + استحقاق الشيكات)
+// ================================================================
+app.post('/api/admin/reports/send-daily-summary-telegram', requireAdmin, async (req, res) => {
+  try {
+    const settings = (typeof dataStore.getSettingsAsync === 'function'
+      ? await dataStore.getSettingsAsync()
+      : dataStore.getSettings()) || {};
+    const token = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN;
+    const chatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID;
+    if (!token || !chatId) {
+      return res.status(400).json({ success: false, error: 'إعدادات تيليجرام غير مكتملة في الإعدادات.' });
+    }
+    const [invoices, receipts, orders, products] = await Promise.all([
+      (typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(dataStore.getInvoices?.() || [])),
+      (typeof dataStore.getReceiptsAsync === 'function' ? dataStore.getReceiptsAsync() : Promise.resolve(dataStore.getReceipts?.() || [])),
+      (typeof dataStore.getOrdersAsync === 'function' ? dataStore.getOrdersAsync() : Promise.resolve(dataStore.getOrders?.() || [])),
+      (typeof dataStore.getProductsAsync === 'function' ? dataStore.getProductsAsync() : Promise.resolve(dataStore.getProducts?.() || []))
+    ]);
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Hebron' });
+    const isToday = (val) => {
+      if (!val) return false;
+      try {
+        return new Date(val).toLocaleDateString('en-CA', { timeZone: 'Asia/Hebron' }) === todayIso;
+      } catch (_) { return false; }
+    };
+    const todayInvoices = (invoices || []).filter(inv => isToday(inv.createdAt || inv.date) && inv.status !== 'cancelled' && inv.type !== 'quotation');
+    const todayReceipts = (receipts || []).filter(r => isToday(r.createdAt || r.date));
+    const pendingOrders = (orders || []).filter(o => String(o.status || 'pending').toLowerCase() === 'pending');
+    const lowStock = (products || []).filter(p => (Number(p.quantity ?? p.stock ?? 0) <= 1));
+
+    const summary = {
+      dateLabel: todayIso,
+      invoicesCount: todayInvoices.length,
+      salesTotal: todayInvoices.reduce((s, inv) => s + (Number(inv.total || inv.grandTotal || 0) || 0), 0),
+      receiptsCount: todayReceipts.length,
+      receiptsTotal: todayReceipts.reduce((s, r) => s + (Number(r.amount || r.totalAmount || 0) || 0), 0),
+      pendingOrdersCount: pendingOrders.length,
+      lowStockCount: lowStock.length
+    };
+    const result = await telegramService.sendDailySummaryReport(summary, { ...settings, telegramBotToken: token, telegramChatId: chatId });
+    if (!result.ok) return res.status(502).json({ success: false, error: result.error || 'فشل الإرسال لتيليجرام.' });
+    res.json({ success: true, message: 'تم إرسال الملخص اليومي إلى تيليجرام بنجاح.', summary });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/reports/send-checks-due-telegram', requireAdmin, async (req, res) => {
+  try {
+    const settings = (typeof dataStore.getSettingsAsync === 'function'
+      ? await dataStore.getSettingsAsync()
+      : dataStore.getSettings()) || {};
+    const token = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN;
+    const chatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID;
+    if (!token || !chatId) {
+      return res.status(400).json({ success: false, error: 'إعدادات تيليجرام غير مكتملة في الإعدادات.' });
+    }
+    const receipts = (typeof dataStore.getReceiptsAsync === 'function'
+      ? await dataStore.getReceiptsAsync()
+      : (dataStore.getReceipts?.() || [])) || [];
+    const checksMap = (typeof dataStore.getReceiptChecksMapAsync === 'function'
+      ? await dataStore.getReceiptChecksMapAsync().catch(() => ({}))
+      : {}) || {};
+
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const upcoming = [];
+
+    for (const r of receipts) {
+      const checks = Array.isArray(checksMap[r.id]) ? checksMap[r.id] : (typeof dataStore.getReceiptChecks === 'function' ? (dataStore.getReceiptChecks(r.id) || []) : []);
+      for (const ch of checks) {
+        if (!ch || ch.status === 'cashed' || ch.status === 'returned' || ch.status === 'cancelled') continue;
+        const dueStr = ch.dueDate || ch.due_date || '';
+        if (!dueStr) continue;
+        const dueMs = Date.parse(dueStr);
+        if (!Number.isFinite(dueMs)) continue;
+        if (dueMs <= todayStart + sevenDaysMs) {
+          upcoming.push({
+            amount: ch.amount || 0,
+            dueDate: String(dueStr).slice(0, 10),
+            bankName: ch.bankName || ch.bank_name || '',
+            checkNumber: ch.checkNumber || ch.check_number || '',
+            customerName: r.customerName || r.partyName || ch.issuerName || '',
+            isOverdue: dueMs < todayStart
+          });
+        }
+      }
+    }
+    upcoming.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+    const result = await telegramService.sendChecksDueReport(upcoming, { ...settings, telegramBotToken: token, telegramChatId: chatId });
+    if (!result.ok) return res.status(502).json({ success: false, error: result.error || 'فشل الإرسال لتيليجرام.' });
+    res.json({ success: true, message: `تم إرسال تقرير الشيكات (${upcoming.length} شيك) إلى تيليجرام بنجاح.`, count: upcoming.length });
+  } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
