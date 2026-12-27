@@ -29,7 +29,7 @@ const {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Ø¥Ø¹Ø¯Ø§Ø¯ Ù…Ø¬Ù„Ø¯ Ø§Ù„Ø±ÙØ¹
+// إعداد مجلد الرفع
 const UPLOADS_DIR = process.env.VERCEL ? path.join('/tmp', 'uploads') : path.join(__dirname, 'uploads');
 try {
   if (!fs.existsSync(UPLOADS_DIR)) {
@@ -51,7 +51,7 @@ try {
   console.warn('Could not create PRIVATE_CHECKS_DIR:', e.message);
 }
 
-// Ø¥Ø¹Ø¯Ø§Ø¯ Multer Ù„ØªØ®Ø²ÙŠÙ† ØµÙˆØ± Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª
+// إعداد Multer لتخزين صور المنتجات
 function formatServerDateTime(dateInput) {
   const d = new Date(dateInput || Date.now());
   const day = d.getDate();
@@ -59,9 +59,9 @@ function formatServerDateTime(dateInput) {
   const year = d.getFullYear();
   let hours = d.getHours();
   const minutes = d.getMinutes().toString().padStart(2, '0');
-  const period = hours >= 12 ? 'Ù…Ø³Ø§Ø¦Ø§Ù‹' : 'ØµØ¨Ø§Ø­Ø§Ù‹';
+  const period = hours >= 12 ? 'مساءً' : 'صباحاً';
   hours = hours % 12 || 12;
-  return `${day}-${month}-${year} Ø§Ù„Ø³Ø§Ø¹Ø© ${hours}:${minutes} ${period}`;
+  return `${day}-${month}-${year} الساعة ${hours}:${minutes} ${period}`;
 }
 
 const storage = multer.diskStorage({
@@ -77,7 +77,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage: storage,
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB Ù„Ø£Ø¬Ù‡Ø²Ø© Ø§Ù„Ø£Ù†Ø¯Ø±ÙˆÙŠØ¯ ÙˆØ§Ù„ÙƒØ§Ù…ÙŠØ±Ø§Øª Ø¹Ø§Ù„ÙŠØ© Ø§Ù„Ø¯Ù‚Ø©
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB لأجهزة الأندرويد والكاميرات عالية الدقة
   fileFilter: (req, file, cb) => {
     const allowed = /jpeg|jpg|png|webp|gif|svg|bmp/;
     const ext = allowed.test(path.extname(file.originalname).toLowerCase());
@@ -85,11 +85,11 @@ const upload = multer({
     if (ext || mime) {
       return cb(null, true);
     }
-    cb(new Error('Ø§Ù„Ù…Ù„Ù Ø§Ù„Ù…Ø±ÙÙˆØ¹ ÙŠØ¬Ø¨ Ø£Ù† ÙŠÙƒÙˆÙ† ØµÙˆØ±Ø©'));
+    cb(new Error('الملف المرفوع يجب أن يكون صورة'));
   }
 });
 
-// Ø¥Ø¹Ø¯Ø§Ø¯ Multer Ù„ØªØ®Ø²ÙŠÙ† Ù…Ù„ÙØ§Øª Ø§Ù„Ù€ PDF Ø§Ù„Ù…Ø¤Ù‚ØªØ© ÙÙŠ Ø§Ù„Ø°Ø§ÙƒØ±Ø© Ù„Ù„Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إعداد Multer لتخزين ملفات الـ PDF المؤقتة في الذاكرة للإرسال المباشر لتيليجرام
 const pdfUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 } // 25MB
@@ -101,11 +101,11 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Ø§Ù„Ù…Ù„ÙØ§Øª Ø§Ù„Ø«Ø§Ø¨ØªØ©
+// الملفات الثابتة
 app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '2h', etag: true }));
 app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d', etag: true }));
 
-// â”€â”€â”€ ÙØ­Øµ Ø¬Ø§Ù‡Ø²ÙŠØ© Supabase Ù‚Ø¨Ù„ ÙƒÙ„ Ø¹Ù…Ù„ÙŠØ© ÙƒØªØ§Ø¨Ø© (Read-Only Degraded Mode) â”€â”€â”€
+// ─── فحص جاهزية Supabase قبل كل عملية كتابة (Read-Only Degraded Mode) ───
 
 // تهيئة أولية شاملة للاتصال وجلب كافة البيانات من Supabase قبل معالجة الطلبات
 app.use(async (req, res, next) => {
@@ -173,7 +173,7 @@ app.use((req, res, next) => {
 
 app.use(systemMode.requireWritePermission);
 
-// â”€â”€â”€ endpoints Ù„Ù„ØµØ­Ø© ÙˆØ§Ù„Ø¬Ø§Ù‡Ø²ÙŠØ© â”€â”€â”€
+// ─── endpoints للصحة والجاهزية ───
 const { getSafeKeyMetadata } = require('./supabaseClient');
 
 async function getServerSettingsWithTelegram(forceCloud = false) {
@@ -700,14 +700,14 @@ app.get('/api/admin/sync-monitor', requireAdmin, async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// APIs: Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª (Products)
+// APIs: المنتجات (Products)
 // -------------------------------------------------------------
 
-// Ù†Ù‚Ø·Ø© ÙˆØµÙˆÙ„ Ø¹Ø§Ù…Ø© Ù„Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† (Public Store API) - Ø¨ÙŠØ§Ù†Ø§Øª Ø¢Ù…Ù†Ø© 100% Ø¨Ø­Ø¬Ø¨ ÙƒØ§Ù…Ù„ Ù„Ø£Ø³Ø¹Ø§Ø± Ø§Ù„ØªÙƒÙ„ÙØ© ÙˆØ§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ†
+// نقطة وصول عامة لمتجر الزبائن (Public Store API) - بيانات آمنة 100% بحجب كامل لأسعار التكلفة والموردين
 
 // ================================================================
-// Ù†Ù‚Ø·Ø© ÙˆØµÙˆÙ„ Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† Ø§Ù„Ø¹Ø§Ù… (Public Store API - Almnar Style)
-// Ø¨ÙŠØ§Ù†Ø§Øª Ø¢Ù…Ù†Ø© 100% Ø¨Ø­Ø¬Ø¨ ÙƒØ§Ù…Ù„ Ù„Ø£Ø³Ø¹Ø§Ø± Ø§Ù„ØªÙƒÙ„ÙØ© ÙˆØ§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ† + Ø¯Ø¹Ù… Ø§Ù„Ø£Ù‚Ø³Ø§Ù… ÙˆØ§Ù„Ù…Ø§Ø±ÙƒØ§Øª ÙˆØ§Ù„Ø¹Ø±ÙˆØ¶
+// نقطة وصول متجر الزبائن العام (Public Store API - Almnar Style)
+// بيانات آمنة 100% بحجب كامل لأسعار التكلفة والموردين + دعم الأقسام والماركات والعروض
 // ================================================================
 const PERMANENT_COMPANY_LOGO = '/images/company-logo.png';
 const IGNORED_AUTO_BRANDS = new Set(['', 'عام', 'أخرى', 'غير محدد', 'other', 'general', 'unknown', 'بدون ماركة']);
@@ -1023,18 +1023,18 @@ app.get('/api/public/store-data', async (req, res) => {
 });
 
 // ================================================================
-// Ø¥Ø±Ø³Ø§Ù„ ÙˆØªØ£ÙƒÙŠØ¯ Ø·Ù„Ø¨ Ø´Ø±Ø§Ø¡ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ø¬Ø¯ÙŠØ¯ Ù…Ù† Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†
-// Ù…Ø¹ Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… ÙˆØ­ÙØ¸ Ø§Ù„Ø·Ù„Ø¨ ÙÙŠ Ø§Ù„Ù†Ø¸Ø§Ù…
+// إرسال وتأكيد طلب شراء إلكتروني جديد من متجر الزبائن
+// مع إشعار فوري لتيليجرام وحفظ الطلب في النظام
 // ================================================================
 
 // ================================================================
-// Ù†Ù‚Ø·Ø© Ø§Ø³ØªÙ„Ø§Ù… Ø§Ù„Ø·Ù„Ø¨Ø§Øª Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠØ© Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© Ø¨ÙŠÙ† Ø³ÙŠØ±ÙØ± Ø§Ù„Ù…ØªØ¬Ø± ÙˆØ³ÙŠØ±ÙØ± Ø§Ù„Ø£Ø¯Ù…Ù†
+// نقطة استلام الطلبات الداخلية المباشرة بين سيرفر المتجر وسيرفر الأدمن
 // ================================================================
 app.post('/api/internal/orders/receive', (req, res) => {
   try {
     const order = req.body && req.body.order;
     if (!order || !order.id) {
-      return res.status(400).json({ success: false, error: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø·Ù„Ø¨ ØºÙŠØ± ØµØ§Ù„Ø­Ø©' });
+      return res.status(400).json({ success: false, error: 'بيانات الطلب غير صالحة' });
     }
     const orders = dataStore.getOrders();
     const existingIdx = orders.findIndex(o => String(o.id) === String(order.id));
@@ -1044,8 +1044,8 @@ app.post('/api/internal/orders/receive', (req, res) => {
       orders.unshift(order);
     }
     dataStore.receiveExternalOrder(order);
-    console.log(`ðŸ“¡ [Admin/Store Sync] ØªÙ… Ø§Ø³ØªÙ„Ø§Ù… ÙˆØ­ÙØ¸ Ø§Ù„Ø·Ù„Ø¨ #${order.id} Ø¨Ù†Ø¬Ø§Ø­ Ù…Ù† Ø§Ù„Ø³ÙŠØ±ÙØ± Ø§Ù„Ø´Ù‚ÙŠÙ‚`);
-    res.json({ success: true, message: 'ØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ø§Ù„Ø·Ù„Ø¨ Ø¨Ù†Ø¬Ø§Ø­' });
+    console.log(`📡 [Admin/Store Sync] تم استلام وحفظ الطلب #${order.id} بنجاح من السيرفر الشقيق`);
+    res.json({ success: true, message: 'تم استلام الطلب بنجاح' });
   } catch (err) {
     console.error('Error receiving internal order:', err);
     res.status(500).json({ success: false, error: err.message });
@@ -1056,19 +1056,19 @@ app.post('/api/public/orders', async (req, res) => {
   try {
     const { customer, items } = req.body;
     if (!customer || !customer.name || !customer.name.trim()) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø§Ù„Ø§Ø³Ù… Ø§Ù„ÙƒØ±ÙŠÙ….' });
+      return res.status(400).json({ success: false, error: 'يرجى إدخال الاسم الكريم.' });
     }
     if (!customer.phone || !customer.phone.trim()) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ Ù„Ù„ØªÙˆØ§ØµÙ„.' });
+      return res.status(400).json({ success: false, error: 'يرجى إدخال رقم الهاتف للتواصل.' });
     }
     if (!customer.address || !customer.address.trim()) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ø§Ù„Ø¹Ù†ÙˆØ§Ù† Ø¨Ø§Ù„ØªÙØµÙŠÙ„ Ù„ØªØ³Ù„ÙŠÙ… Ø§Ù„Ø·Ù„Ø¨.' });
+      return res.status(400).json({ success: false, error: 'يرجى إدخال العنوان بالتفصيل لتسليم الطلب.' });
     }
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'Ø³Ù„Ø© Ø§Ù„Ù…Ø´ØªØ±ÙŠØ§Øª ÙØ§Ø±ØºØ©!' });
+      return res.status(400).json({ success: false, error: 'سلة المشتريات فارغة!' });
     }
 
-    // Ø­ÙØ¸ Ø§Ù„Ø·Ù„Ø¨ ÙÙŠ Ø§Ù„Ù†Ø¸Ø§Ù…
+    // حفظ الطلب في النظام
     const storeConfig = typeof dataStore.getStoreConfigAsync === 'function'
       ? await dataStore.getStoreConfigAsync()
       : dataStore.getStoreConfig();
@@ -1107,11 +1107,11 @@ app.post('/api/public/orders', async (req, res) => {
       deliveryCity
     });
 
-    // Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+    // إرسال إشعار فوري لتيليجرام
     const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
     const telegramBotToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN;
     const telegramChatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID;
-    let telegramResult = { ok: false, error: 'ØºÙŠØ± Ù…Ù‡ÙŠØ£' };
+    let telegramResult = { ok: false, error: 'غير مهيأ' };
     if (telegramBotToken && telegramChatId) {
       try {
         telegramResult = await telegramService.sendStoreOrderNotification(newOrder, { ...settings, telegramBotToken, telegramChatId });
@@ -1139,7 +1139,7 @@ app.post('/api/public/orders', async (req, res) => {
       deliveryCity: newOrder.deliveryCity || '',
       totalAmount: newOrder.totalAmount,
       createdAt: newOrder.createdAt,
-      message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø·Ù„Ø¨Ùƒ Ø¨Ù†Ø¬Ø§Ø­! Ø±Ù‚Ù… Ø·Ù„Ø¨Ùƒ Ù‡Ùˆ: #' + newOrder.id + '. Ø³ÙŠØªÙ… Ø§Ù„ØªÙˆØ§ØµÙ„ Ù…Ø¹Ùƒ Ù‡Ø§ØªÙÙŠØ§Ù‹ Ù„ØªØ£ÙƒÙŠØ¯ Ù…ÙˆØ¹Ø¯ Ø§Ù„ØªÙˆØµÙŠÙ„.'
+      message: 'تم إرسال طلبك بنجاح! رقم طلبك هو: #' + newOrder.id + '. سيتم التواصل معك هاتفياً لتأكيد موعد التوصيل.'
     });
   } catch (err) {
     console.error('Error creating store order:', err);
@@ -1318,7 +1318,7 @@ app.post('/api/admin/restock-alerts/mark-product-notified', requireAuth, async (
 });
 
 // ================================================================
-// Ù„ÙˆØ­Ø© ØªØ­ÙƒÙ… Ø¥Ø¯Ø§Ø±Ø© Ø§Ù„Ù…ØªØ¬Ø± Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ (Admin Store Management APIs)
+// لوحة تحكم إدارة المتجر الإلكتروني (Admin Store Management APIs)
 // ================================================================
 
 // 1. جلب إعدادات وتخصيص المتجر الكاملة
@@ -1448,31 +1448,31 @@ app.post('/api/admin/store/sync-taxonomy', async (req, res) => {
   }
 });
 
-// 2. ØªØ­Ø¯ÙŠØ« ÙˆØªØ®ØµÙŠØµ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ù…ØªØ¬Ø± Ø§Ù„ÙƒØ§Ù…Ù„Ø©
+// 2. تحديث وتخصيص إعدادات المتجر الكاملة
 app.post(['/api/admin/store-config', '/api/store-config'], async (req, res) => {
   try {
     const updated = await dataStore.saveStoreConfig(req.body);
-    res.json({ success: true, config: updated, message: 'ØªÙ… Ø­ÙØ¸ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ù…ØªØ¬Ø± Ø¨Ù†Ø¬Ø§Ø­.' });
+    res.json({ success: true, config: updated, message: 'تم حفظ إعدادات المتجر بنجاح.' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ù…Ù† Supabase ÙŠØ¯ÙˆÙŠØ§Ù‹ (Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª Ø¨ÙŠÙ† Ø§Ù„Ø³ÙŠØ±ÙØ±Ø§Øª)
+// تحديث البيانات من Supabase يدوياً (لمزامنة التعديلات بين السيرفرات)
 app.get('/api/refresh-from-cloud', async (req, res) => {
   try {
     const result = await dataStore.refreshFromCloud();
-    res.json({ success: true, message: 'ØªÙ… ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ù…Ù† Supabase Ø¨Ù†Ø¬Ø§Ø­', result });
+    res.json({ success: true, message: 'تم تحديث البيانات من Supabase بنجاح', result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// 3. Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ù„Ø¨Ø§Øª Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠØ©
+// 3. جلب جميع الطلبات الإلكترونية
 app.get('/api/admin/orders', async (req, res) => {
   try {
     let orders = dataStore.getOrders();
-    // Ø¥Ø°Ø§ ÙƒØ§Ù†Øª Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© ÙØ§Ø±ØºØ© Ø¹Ù„Ù‰ Ø³ÙŠØ±ÙØ± Ø§Ù„Ø£Ø¯Ù…Ù†ØŒ Ø­Ø§ÙˆÙ„ Ø§Ù„Ø³Ø­Ø¨ Ø§Ù„ÙÙˆØ±ÙŠ Ù…Ù† Supabase
+    // إذا كانت القائمة فارغة على سيرفر الأدمن، حاول السحب الفوري من Supabase
     if (orders.length === 0 && supabase) {
       try {
         const { data: ordRow } = await Promise.race([supabase.from('settings').select('data').eq('id', 'orders').maybeSingle(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3500))]);
@@ -1488,7 +1488,7 @@ app.get('/api/admin/orders', async (req, res) => {
   }
 });
 
-// 4. Ø§Ø¹ØªÙ…Ø§Ø¯ Ø·Ù„Ø¨ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ ÙˆØ®ØµÙ… Ø§Ù„Ù…Ø®Ø²ÙˆÙ†
+// 4. اعتماد طلب إلكتروني وخصم المخزون
 app.post('/api/admin/orders/:id/approve', requireAuth, async (req, res) => {
   try {
     const orderId = req.params.id;
@@ -1506,7 +1506,7 @@ app.post('/api/admin/orders/:id/approve', requireAuth, async (req, res) => {
     res.json({
       success: true,
       order: result.order,
-      message: 'ØªÙ… Ø§Ø¹ØªÙ…Ø§Ø¯ Ø§Ù„Ø·Ù„Ø¨ Ø¨Ù†Ø¬Ø§Ø­ ÙˆØ®ØµÙ… ÙƒÙ…ÙŠØ§ØªÙ‡ Ù…Ù† Ø§Ù„Ù…Ø®Ø²ÙˆÙ† (' + result.updatedProductsCount + ' ØµÙ†Ù).'
+      message: 'تم اعتماد الطلب بنجاح وخصم كمياته من المخزون (' + result.updatedProductsCount + ' صنف).'
     });
   } catch (err) {
     console.error('Error approving order:', err);
@@ -1514,7 +1514,7 @@ app.post('/api/admin/orders/:id/approve', requireAuth, async (req, res) => {
   }
 });
 
-// 5. Ø¥Ù„ØºØ§Ø¡ Ø·Ù„Ø¨ Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ
+// 5. إلغاء طلب إلكتروني
 app.post('/api/admin/orders/:id/cancel', requireAuth, async (req, res) => {
   try {
     const orderId = req.params.id;
@@ -1529,19 +1529,19 @@ app.post('/api/admin/orders/:id/cancel', requireAuth, async (req, res) => {
       targetLabel: result.order?.customer?.name || orderId,
       details: { reason }
     });
-    res.json({ success: true, order: result.order, message: 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ø·Ù„Ø¨.' });
+    res.json({ success: true, order: result.order, message: 'تم إلغاء الطلب.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
 });
 
-// 6. ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ø§Ø³Ù… Ø§Ù„Ù…Ø®ØµØµ Ù„ØµÙ†Ù Ù„Ù„Ø¸Ù‡ÙˆØ± ÙÙŠ Ø§Ù„Ù…ØªØ¬Ø±
+// 6. تعديل الاسم المخصص لصنف للظهور في المتجر
 
-// ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù‚Ø³Ù… Ø§Ù„Ù…Ø®ØµØµ Ù„ØµÙ†Ù ÙÙŠ Ù…ØªØ¬Ø± Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† Ù…Ø¹ Ù…Ù†Ø¹ Ø§Ù„ØªÙƒØ±Ø§Ø±
+// تعديل القسم المخصص لصنف في متجر الزبائن مع منع التكرار
 app.post('/api/admin/store/custom-category', requireAdmin, async (req, res) => {
   try {
     const { productId, category } = req.body;
-    if (!productId) return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ù…Ø·Ù„ÙˆØ¨' });
+    if (!productId) return res.status(400).json({ success: false, error: 'معرف الصنف مطلوب' });
     const config = await dataStore.updateCustomProductCategory(productId, category);
     res.json({ success: true, customProductCategories: config.customProductCategories });
   } catch (err) {
@@ -1552,7 +1552,7 @@ app.post('/api/admin/store/custom-category', requireAdmin, async (req, res) => {
 app.post('/api/admin/store/custom-name', requireAdmin, async (req, res) => {
   try {
     const { productId, customName } = req.body;
-    if (!productId) return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ù…Ø·Ù„ÙˆØ¨' });
+    if (!productId) return res.status(400).json({ success: false, error: 'معرف الصنف مطلوب' });
     const config = await dataStore.updateCustomProductName(productId, customName);
     res.json({ success: true, customProductNames: config.customProductNames });
   } catch (err) {
@@ -1560,11 +1560,11 @@ app.post('/api/admin/store/custom-name', requireAdmin, async (req, res) => {
   }
 });
 
-// 7. ØªÙØ¹ÙŠÙ„/ØªØ¹Ø·ÙŠÙ„ Ø¥Ø¸Ù‡Ø§Ø± ØµÙ†Ù ØºÙŠØ± Ù…ØªÙˆÙØ± Ø¨Ø§Ù„Ù…Ø®Ø²ÙˆÙ† ÙŠØ¯ÙˆÙŠØ§Ù‹
+// 7. تفعيل/تعطيل إظهار صنف غير متوفر بالمخزون يدوياً
 app.post('/api/admin/store/toggle-manual-show', requireAdmin, async (req, res) => {
   try {
     const { productId, forceShow } = req.body;
-    if (!productId) return res.status(400).json({ success: false, error: 'Ù…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ù…Ø·Ù„ÙˆØ¨' });
+    if (!productId) return res.status(400).json({ success: false, error: 'معرف الصنف مطلوب' });
     const config = await dataStore.toggleManualOutOfStock(productId, Boolean(forceShow));
     res.json({ success: true, manuallyShownOutOfStock: config.manuallyShownOutOfStock });
   } catch (err) {
@@ -1618,12 +1618,12 @@ app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], requir
   }
 });
 
-// Ø¥Ø¶Ø§ÙØ© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ù…Ù†ØªØ¬
+// إضافة أو تعديل منتج
 app.post('/api/products', requireAuth, async (req, res) => {
   try {
     const { id, code, barcode, name, brand, brandAr, mainCategory, category, costPrice, sellPrice, stock, image, thumb, images, description } = req.body;
     if (!name || name.trim() === '') {
-      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ù…Ù†ØªØ¬ Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'اسم المنتج مطلوب' });
     }
 
     const prevProd = id ? dataStore.getProductById(id) : null;
@@ -1635,10 +1635,10 @@ app.post('/api/products', requireAuth, async (req, res) => {
       code,
       barcode: barcode ? String(barcode).trim() : undefined,
       name: name.trim(),
-      brand: (brand && brand.trim()) || 'Ø£Ø®Ø±Ù‰',
-      brandAr: (brandAr && brandAr.trim()) || (brand && brand.trim()) || 'Ø£Ø®Ø±Ù‰ / Ø¹Ø§Ù…',
-      mainCategory: mainCategory || 'Ø£Ø¬Ù‡Ø²Ø© ÙƒÙ‡Ø±Ø¨Ø§Ø¦ÙŠØ© ÙƒØ¨ÙŠØ±Ø©',
-      category: category || 'Ø¹Ø§Ù…',
+      brand: (brand && brand.trim()) || 'أخرى',
+      brandAr: (brandAr && brandAr.trim()) || (brand && brand.trim()) || 'أخرى / عام',
+      mainCategory: mainCategory || 'أجهزة كهربائية كبيرة',
+      category: category || 'عام',
       costPrice: nextCost,
       sellPrice: nextSell,
       stock: parseInt(stock) || 0,
@@ -1694,7 +1694,7 @@ app.post('/api/products', requireAuth, async (req, res) => {
   }
 });
 
-// ØªØ¹ÙŠÙŠÙ† Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù„ØµÙ†Ù Ù…Ø¹ ÙØ­Øµ ÙˆÙ…Ù†Ø¹ Ø§Ù„ØªÙƒØ±Ø§Ø±
+// تعيين باركود لصنف مع فحص ومنع التكرار
 app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
@@ -1702,11 +1702,11 @@ app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
     const cleanBarcode = (barcode || '').trim();
 
     if (!cleanBarcode) {
-      return res.status(400).json({ success: false, error: 'Ø±Ù…Ø² Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'رمز الباركود مطلوب' });
     }
 
     const products = dataStore.getProducts();
-    // ÙØ­Øµ Ù‡Ù„ Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ø³ØªØ®Ø¯Ù… Ù„ØµÙ†Ù Ø¢Ø®Ø±ØŸ
+    // فحص هل الباركود مستخدم لصنف آخر؟
     const duplicate = products.find(p => 
       p.barcode && 
       p.barcode.trim().toLowerCase() === cleanBarcode.toLowerCase() && 
@@ -1717,25 +1717,25 @@ app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
       return res.status(409).json({
         success: false,
         error: 'duplicate',
-        message: 'ØªÙ… ØªØ¹Ø±ÙŠÙ Ù‡Ø°Ø§ Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ø³Ø¨Ù‚Ø§Ù‹ Ù„ØµÙ†Ù Ø¢Ø®Ø±',
+        message: 'تم تعريف هذا الباركود مسبقاً لصنف آخر',
         existingProduct: {
           id: duplicate.id,
-          code: duplicate.code || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯',
-          name: duplicate.name || 'Ø¨Ø¯ÙˆÙ† Ø§Ø³Ù…',
-          brand: duplicate.brand || 'Ø¹Ø§Ù…',
-          category: duplicate.category || 'Ø¹Ø§Ù…',
+          code: duplicate.code || 'بدون كود',
+          name: duplicate.name || 'بدون اسم',
+          brand: duplicate.brand || 'عام',
+          category: duplicate.category || 'عام',
           barcode: duplicate.barcode
         }
       });
     }
 
-    // Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù
+    // الصنف المستهدف
     const target = products.find(p => p.id === id);
     if (!target) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'الصنف المستهدف غير موجود' });
     }
 
-    // ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯
+    // تحديث الباركود
     const updatedTarget = {
       ...target,
       barcode: cleanBarcode,
@@ -1746,7 +1746,7 @@ app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
     res.json({ 
       success: true, 
       product: saved,
-      message: `ØªÙ… Ø±Ø¨Ø· Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ (${cleanBarcode}) Ø¨Ø§Ù„ØµÙ†Ù Ø¨Ù†Ø¬Ø§Ø­`
+      message: `تم ربط الباركود (${cleanBarcode}) بالصنف بنجاح`
     });
   } catch (err) {
     console.error('Barcode assignment error:', err);
@@ -1754,14 +1754,14 @@ app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
   }
 });
 
-// Ø§Ù„Ø¨Ø­Ø« Ø¹Ù† Ù…Ù†ØªØ¬ Ø¨ÙˆØ§Ø³Ø·Ø© Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯
+// البحث عن منتج بواسطة الباركود
 app.get('/api/barcodes/lookup', (req, res) => {
   try {
     const rawBarcode = req.query.barcode || req.query.code || '';
     const cleanBarcode = String(rawBarcode).trim();
 
     if (!cleanBarcode) {
-      return res.status(400).json({ success: false, error: 'Ø±Ù…Ø² Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'رمز الباركود مطلوب' });
     }
 
     const products = dataStore.getProducts();
@@ -1775,11 +1775,11 @@ app.get('/api/barcodes/lookup', (req, res) => {
         registered: true,
         product: {
           id: matched.id,
-          code: matched.code || 'Ø¨Ø¯ÙˆÙ† ÙƒÙˆØ¯',
-          name: matched.name || 'Ø¨Ø¯ÙˆÙ† Ø§Ø³Ù…',
-          brand: matched.brand || 'Ø¹Ø§Ù…',
-          brandAr: matched.brandAr || 'Ø¹Ø§Ù…',
-          category: matched.category || 'Ø¹Ø§Ù…',
+          code: matched.code || 'بدون كود',
+          name: matched.name || 'بدون اسم',
+          brand: matched.brand || 'عام',
+          brandAr: matched.brandAr || 'عام',
+          category: matched.category || 'عام',
           costPrice: matched.costPrice || 0,
           sellPrice: matched.sellPrice || 0,
           stock: matched.stock !== undefined ? matched.stock : 0,
@@ -1793,7 +1793,7 @@ app.get('/api/barcodes/lookup', (req, res) => {
       success: true,
       registered: false,
       barcode: cleanBarcode,
-      message: 'Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ ØºÙŠØ± Ù…Ø³Ø¬Ù„ Ù…Ø³Ø¨Ù‚Ø§Ù‹'
+      message: 'الباركود غير مسجل مسبقاً'
     });
   } catch (err) {
     console.error('Barcode lookup error:', err);
@@ -1801,7 +1801,7 @@ app.get('/api/barcodes/lookup', (req, res) => {
   }
 });
 
-// Ø§Ù„Ø¨Ø­Ø« Ø§Ù„Ø³Ø±ÙŠØ¹ ÙÙŠ Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª Ø¨Ø§Ù„Ø§Ø³Ù… Ø£Ùˆ Ø±Ù‚Ù… Ø§Ù„ØµÙ†Ù Ù„Ø±Ø¨Ø· Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯
+// البحث السريع في المنتجات بالاسم أو رقم الصنف لربط الباركود
 app.get('/api/products/search', (req, res) => {
   try {
     const q = (req.query.q || '').trim().toLowerCase();
@@ -1856,7 +1856,7 @@ app.get('/api/products/:id', async (req, res) => {
   }
 });
 
-// Ø¬Ù„Ø¨ Ø¨Ø§Ø±ÙƒÙˆØ¯Ø§Øª Ù…Ù†ØªØ¬ Ù…Ø­Ø¯Ø¯
+// جلب باركودات منتج محدد
 app.get('/api/products/:id/barcodes', (req, res) => {
   try {
     const { id } = req.params;
@@ -1864,7 +1864,7 @@ app.get('/api/products/:id/barcodes', (req, res) => {
     const product = products.find(p => p.id === id);
 
     if (!product) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ù†ØªØ¬ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'المنتج غير موجود' });
     }
 
     const barcodes = product.barcode ? [String(product.barcode).trim()] : [];
@@ -1879,23 +1879,23 @@ app.get('/api/products/:id/barcodes', (req, res) => {
   }
 });
 
-// Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø£Ùˆ Ù†Ù‚Ù„ Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ù† ØµÙ†Ù Ø¥Ù„Ù‰ ØµÙ†Ù Ø¢Ø®Ø± Ø¨ØµÙ„Ø§Ø­ÙŠØ© Ø¥Ø¯Ø§Ø±ÙŠØ© ØµØ±ÙŠØ­Ø©
+// إعادة تعيين أو نقل باركود من صنف إلى صنف آخر بصلاحية إدارية صريحة
 app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
   try {
     const { barcode, targetProductId, note } = req.body;
     const cleanBarcode = String(barcode || '').trim();
 
     if (!cleanBarcode || !targetProductId) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ ÙˆÙ…Ø¹Ø±Ù Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù Ù…Ø·Ù„ÙˆØ¨Ø§Ù†' });
+      return res.status(400).json({ success: false, error: 'الباركود ومعرف الصنف المستهدف مطلوبان' });
     }
 
     const products = dataStore.getProducts();
     const targetProduct = products.find(p => p.id === targetProductId);
     if (!targetProduct) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'الصنف المستهدف غير موجود' });
     }
 
-    // Ø§Ù„Ø¨Ø­Ø« Ø¹Ù† Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø±ØªØ¨Ø· Ø­Ø§Ù„ÙŠØ§Ù‹ Ø¨Ù‡Ø°Ø§ Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ø¥Ù† ÙˆØ¬Ø¯
+    // البحث عن الصنف المرتبط حالياً بهذا الباركود إن وجد
     const currentOwner = products.find(p => 
       p.barcode && String(p.barcode).trim().toLowerCase() === cleanBarcode.toLowerCase()
     );
@@ -1915,7 +1915,7 @@ app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
       await dataStore.saveProduct(clearedOwner);
     }
 
-    // Ø±Ø¨Ø· Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ Ø¨Ø§Ù„ØµÙ†Ù Ø§Ù„Ù…Ø³ØªÙ‡Ø¯Ù
+    // ربط الباركود بالصنف المستهدف
     const updatedTargetProduct = {
       ...targetProduct,
       barcode: cleanBarcode,
@@ -1927,7 +1927,7 @@ app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
 
     res.json({
       success: true,
-      message: `ØªÙ… Ù†Ù‚Ù„ Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ (${cleanBarcode}) Ø¥Ù„Ù‰ Ø§Ù„ØµÙ†Ù "${targetProduct.name}" Ø¨Ù†Ø¬Ø§Ø­`,
+      message: `تم نقل الباركود (${cleanBarcode}) إلى الصنف "${targetProduct.name}" بنجاح`,
       product: saved,
       previousOwner: previousOwnerInfo
     });
@@ -1937,7 +1937,7 @@ app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
   }
 });
 
-// Ø¥Ø²Ø§Ù„Ø© Ø¨Ø§Ø±ÙƒÙˆØ¯ Ù…Ù† ØµÙ†Ù
+// إزالة باركود من صنف
 app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
@@ -1945,7 +1945,7 @@ app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
     const target = products.find(p => p.id === id);
 
     if (!target) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„ØµÙ†Ù ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'الصنف غير موجود' });
     }
 
     const oldBarcode = target.barcode;
@@ -1958,7 +1958,7 @@ app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
 
     res.json({
       success: true,
-      message: `ØªÙ… Ø­Ø°Ù Ø§Ù„Ø¨Ø§Ø±ÙƒÙˆØ¯ (${oldBarcode}) Ù…Ù† Ø§Ù„ØµÙ†Ù Ø¨Ù†Ø¬Ø§Ø­`,
+      message: `تم حذف الباركود (${oldBarcode}) من الصنف بنجاح`,
       product: saved
     });
   } catch (err) {
@@ -1966,7 +1966,7 @@ app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
   }
 });
 
-// Ø­Ø°Ù Ù…Ù†ØªØ¬
+// حذف منتج
 app.delete('/api/products/:id', requireAdmin, async (req, res) => {
   try {
     const target = dataStore.getProductById(req.params.id);
@@ -1988,7 +1988,7 @@ app.delete('/api/products/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// Ø±ÙØ¹ ØµÙˆØ±Ø© Ù„Ù„Ù…Ù†ØªØ¬ (Ù…Ø¹ Ø¯Ø¹Ù… Ø§Ù„ØªØ®Ø²ÙŠÙ† Ø§Ù„Ø³Ø­Ø§Ø¨ÙŠ Ø§Ù„Ø¯Ø§Ø¦Ù… ÙÙŠ Supabase ÙˆØ§Ù„Ø£Ù†Ø¯Ø±ÙˆÙŠØ¯)
+// رفع صورة للمنتج (مع دعم التخزين السحابي الدائم في Supabase والأندرويد)
 let _bucketChecked = false;
 async function ensureProductImageBucket() {
   if (!supabase || _bucketChecked) return;
@@ -2517,10 +2517,10 @@ app.delete('/api/receipts/:id/checks/:checkId', requireAuth, async (req, res) =>
 
 
 // -------------------------------------------------------------
-// APIs: Ù…Ø²Ø§Ù…Ù†Ø© Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø§Ù„Ø´Ø§Ù…Ù„ Ù„Ø§ÙŠØª (Al-Shamel Lite Sync API)
+// APIs: مزامنة برنامج الشامل لايت (Al-Shamel Lite Sync API)
 // -------------------------------------------------------------
 
-// ÙˆØ³ÙŠØ· Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ù…ÙØªØ§Ø­ Ø§Ù„Ø£Ù…Ø§Ù† (API Key Middleware)
+// وسيط التحقق من مفتاح الأمان (API Key Middleware)
 const SYNC_API_KEY = process.env.SYNC_API_KEY || 'shamel_sync_secret_key_2026';
 
 function requireSyncAuth(req, res, next) {
@@ -2531,13 +2531,13 @@ function requireSyncAuth(req, res, next) {
   if (!providedKey || providedKey !== SYNC_API_KEY) {
     return res.status(401).json({
       success: false,
-      error: 'ØºÙŠØ± Ù…ØµØ±Ø­: Ù…ÙØªØ§Ø­ Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø© (API Key) ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ Ù…ÙÙ‚ÙˆØ¯'
+      error: 'غير مصرح: مفتاح المزامنة (API Key) غير صالح أو مفقود'
     });
   }
   next();
 }
 
-// 1. ÙØ­Øµ ØµØ­Ø© Ø§Ù„Ø§ØªØµØ§Ù„ ÙˆØ­Ø§Ù„Ø© Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©
+// 1. فحص صحة الاتصال وحالة المزامنة
 app.get('/api/sync/status', requireSyncAuth, (req, res) => {
   try {
     const meta = dataStore.getLastSyncMeta();
@@ -2548,7 +2548,7 @@ app.get('/api/sync/status', requireSyncAuth, (req, res) => {
     res.json({
       success: true,
       status: 'online',
-      message: 'Ø®Ø§Ø¯Ù… Ù…ÙˆÙ‚Ø¹ Ø£Ø¨Ùˆ Ø±Ø§Ù…Ø² Ù…ØªØµÙ„ ÙˆØ¬Ø§Ù‡Ø² Ù„Ù„Ù…Ø²Ø§Ù…Ù†Ø©',
+      message: 'خادم موقع أبو رامز متصل وجاهز للمزامنة',
       storeName: 'Aboramez Store',
       serverTime: new Date().toISOString(),
       catalog: {
@@ -2563,7 +2563,7 @@ app.get('/api/sync/status', requireSyncAuth, (req, res) => {
   }
 });
 
-// 2. Ø¥Ø±Ø³Ø§Ù„ Ø¯ÙØ¹Ø© Ø£ØµÙ†Ø§Ù Ù„Ù„Ù…Ø²Ø§Ù…Ù†Ø© (Upsert)
+// 2. إرسال دفعة أصناف للمزامنة (Upsert)
 app.post('/api/sync/batch', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.products;
@@ -2573,21 +2573,21 @@ app.post('/api/sync/batch', requireSyncAuth, async (req, res) => {
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
-        error: 'ÙŠØ¬Ø¨ Ø¥Ø±Ø³Ø§Ù„ Ù…ØµÙÙˆÙØ© Ø£ØµÙ†Ø§Ù ØµØ§Ù„Ø­Ø© ÙÙŠ Ø§Ù„Ø­Ù‚Ù„ items Ø£Ùˆ products'
+        error: 'يجب إرسال مصفوفة أصناف صالحة في الحقل items أو products'
       });
     }
 
     if (items.length > 500) {
       return res.status(400).json({
         success: false,
-        error: 'Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„Ø¯ÙØ¹Ø© Ø§Ù„ÙˆØ§Ø­Ø¯Ø© Ù‡Ùˆ 500 ØµÙ†Ù Ù„Ø¶Ù…Ø§Ù† Ø³Ø±Ø¹Ø© ÙˆØ§Ø³ØªÙ‚Ø±Ø§Ø± Ø§Ù„Ù…Ø²Ø§Ù…Ù†Ø©'
+        error: 'الحد الأقصى للدفعة الواحدة هو 500 صنف لضمان سرعة واستقرار المزامنة'
       });
     }
 
     const result = await dataStore.syncBatchProducts(items, {
       mode,
       dryRun: Boolean(dryRun),
-      editorName: 'Ø¨Ø±Ù†Ø§Ù…Ø¬ Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø´Ø§Ù…Ù„'
+      editorName: 'برنامج مزامنة الشامل'
     });
 
     res.json(result);
@@ -2596,16 +2596,16 @@ app.post('/api/sync/batch', requireSyncAuth, async (req, res) => {
   }
 });
 
-// Ø¥Ø¹Ø§Ø¯Ø© Ø¶Ø¨Ø· ÙˆØ§Ø³ØªØ¨Ø¯Ø§Ù„ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£ØµÙ†Ø§Ù Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ø¨Ù†Ø¸Ø§ÙØ© ØªØ§Ù…Ø© Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„
+// إعادة ضبط واستبدال جميع الأصناف بالكامل بنظافة تامة من الشامل
 app.post('/api/sync/reset-products', requireSyncAuth, async (req, res) => {
   try {
     const { items, dryRun = false } = req.body;
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø£ØµÙ†Ø§Ù ÙØ§Ø±ØºØ©' });
+      return res.status(400).json({ success: false, error: 'قائمة الأصناف فارغة' });
     }
     const result = await dataStore.resetAllProducts(items, {
       dryRun: Boolean(dryRun),
-      editorName: 'Ø¥Ø¹Ø§Ø¯Ø© Ø¨Ù†Ø§Ø¡ Ù†Ø¸ÙŠÙØ© Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„'
+      editorName: 'إعادة بناء نظيفة من الشامل'
     });
     res.json(result);
   } catch (err) {
@@ -2613,7 +2613,7 @@ app.post('/api/sync/reset-products', requireSyncAuth, async (req, res) => {
   }
 });
 
-// 3. Ø§Ù„Ø§Ø³ØªØ¹Ù„Ø§Ù… Ø¹Ù† Ø­Ø§Ù„Ø© ØµÙ†Ù Ù…Ø¹ÙŠÙ† ÙÙŠ Ø§Ù„Ù…ÙˆÙ‚Ø¹ Ø¨Ø§Ù„ÙƒÙˆØ¯
+// 3. الاستعلام عن حالة صنف معين في الموقع بالكود
 app.get('/api/sync/product/:code', requireSyncAuth, (req, res) => {
   try {
     const code = String(req.params.code).trim().toUpperCase();
@@ -2621,7 +2621,7 @@ app.get('/api/sync/product/:code', requireSyncAuth, (req, res) => {
     const product = products.find(p => p.code && String(p.code).trim().toUpperCase() === code);
 
     if (!product) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„ØµÙ†Ù ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ ÙÙŠ Ø§Ù„Ù…ÙˆÙ‚Ø¹' });
+      return res.status(404).json({ success: false, error: 'الصنف غير موجود في الموقع' });
     }
 
     res.json({ success: true, product });
@@ -2630,7 +2630,7 @@ app.get('/api/sync/product/:code', requireSyncAuth, (req, res) => {
   }
 });
 
-// 4. ÙØ­Øµ Ø­Ø§Ù„Ø© Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙˆØ§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ†
+// 4. فحص حالة مزامنة الزبائن والموردين
 app.get('/api/sync/contacts/status', requireSyncAuth, (req, res) => {
   try {
     const customers = dataStore.getCustomers();
@@ -2658,7 +2658,7 @@ app.get('/api/sync/contacts/status', requireSyncAuth, (req, res) => {
   }
 });
 
-// 5. Ù…Ø²Ø§Ù…Ù†Ø© Ø¯ÙØ¹Ø© Ø²Ø¨Ø§Ø¦Ù† Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„
+// 5. مزامنة دفعة زبائن من الشامل
 app.post('/api/sync/customers', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.customers;
@@ -2666,21 +2666,21 @@ app.post('/api/sync/customers', requireSyncAuth, async (req, res) => {
     const syncMode = req.body.syncMode || 'upsert';
 
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ Ø¥Ø±Ø³Ø§Ù„ Ù…ØµÙÙˆÙØ© Ø²Ø¨Ø§Ø¦Ù† ØµØ§Ù„Ø­Ø© ÙÙŠ Ø§Ù„Ø­Ù‚Ù„ items Ø£Ùˆ customers' });
+      return res.status(400).json({ success: false, error: 'يجب إرسال مصفوفة زبائن صالحة في الحقل items أو customers' });
     }
     if (items.length > 1000) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„Ø¯ÙØ¹Ø© Ù‡Ùˆ 1000 Ø²Ø¨ÙˆÙ†' });
+      return res.status(400).json({ success: false, error: 'الحد الأقصى للدفعة هو 1000 زبون' });
     }
 
     const validModes = ['upsert', 'new_only', 'update_only'];
     if (!validModes.includes(syncMode)) {
-      return res.status(400).json({ success: false, error: 'Ù‚ÙŠÙ…Ø© syncMode ØºÙŠØ± ØµØ§Ù„Ø­Ø©' });
+      return res.status(400).json({ success: false, error: 'قيمة syncMode غير صالحة' });
     }
 
     const result = await dataStore.syncBatchCustomers(items, {
       dryRun: Boolean(dryRun),
       syncMode,
-      editorName: 'Ø¨Ø±Ù†Ø§Ù…Ø¬ Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø´Ø§Ù…Ù„'
+      editorName: 'برنامج مزامنة الشامل'
     });
 
     res.json(result);
@@ -2689,7 +2689,7 @@ app.post('/api/sync/customers', requireSyncAuth, async (req, res) => {
   }
 });
 
-// 6. Ù…Ø²Ø§Ù…Ù†Ø© Ø¯ÙØ¹Ø© Ù…ÙˆØ±Ø¯ÙŠÙ† Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„
+// 6. مزامنة دفعة موردين من الشامل
 app.post('/api/sync/suppliers', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.suppliers;
@@ -2697,21 +2697,21 @@ app.post('/api/sync/suppliers', requireSyncAuth, async (req, res) => {
     const syncMode = req.body.syncMode || 'upsert';
 
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ Ø¥Ø±Ø³Ø§Ù„ Ù…ØµÙÙˆÙØ© Ù…ÙˆØ±Ø¯ÙŠÙ† ØµØ§Ù„Ø­Ø© ÙÙŠ Ø§Ù„Ø­Ù‚Ù„ items Ø£Ùˆ suppliers' });
+      return res.status(400).json({ success: false, error: 'يجب إرسال مصفوفة موردين صالحة في الحقل items أو suppliers' });
     }
     if (items.length > 500) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„Ø¯ÙØ¹Ø© Ù‡Ùˆ 500 Ù…ÙˆØ±Ø¯' });
+      return res.status(400).json({ success: false, error: 'الحد الأقصى للدفعة هو 500 مورد' });
     }
 
     const validModes = ['upsert', 'new_only', 'update_only'];
     if (!validModes.includes(syncMode)) {
-      return res.status(400).json({ success: false, error: 'Ù‚ÙŠÙ…Ø© syncMode ØºÙŠØ± ØµØ§Ù„Ø­Ø©' });
+      return res.status(400).json({ success: false, error: 'قيمة syncMode غير صالحة' });
     }
 
     const result = await dataStore.syncBatchSuppliers(items, {
       dryRun: Boolean(dryRun),
       syncMode,
-      editorName: 'Ø¨Ø±Ù†Ø§Ù…Ø¬ Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø´Ø§Ù…Ù„'
+      editorName: 'برنامج مزامنة الشامل'
     });
 
     res.json(result);
@@ -2720,7 +2720,7 @@ app.post('/api/sync/suppliers', requireSyncAuth, async (req, res) => {
   }
 });
 
-// 7. Ø§Ù„Ø§Ø³ØªØ¹Ù„Ø§Ù… Ø¹Ù† Ø²Ø¨ÙˆÙ† Ø¨ÙƒÙˆØ¯Ù‡ Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„
+// 7. الاستعلام عن زبون بكوده من الشامل
 app.get('/api/sync/customer/:code', requireSyncAuth, (req, res) => {
   try {
     const code = String(req.params.code).trim().toUpperCase();
@@ -2729,14 +2729,14 @@ app.get('/api/sync/customer/:code', requireSyncAuth, (req, res) => {
       (c.shamelCode && String(c.shamelCode).toUpperCase() === code) ||
       (c.systemNumber && String(c.systemNumber).toUpperCase() === code)
     );
-    if (!customer) return res.status(404).json({ success: false, error: 'Ø§Ù„Ø²Ø¨ÙˆÙ† ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+    if (!customer) return res.status(404).json({ success: false, error: 'الزبون غير موجود' });
     res.json({ success: true, customer });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// 8. Ø§Ù„Ø§Ø³ØªØ¹Ù„Ø§Ù… Ø¹Ù† Ù…ÙˆØ±Ø¯ Ø¨ÙƒÙˆØ¯Ù‡ Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„
+// 8. الاستعلام عن مورد بكوده من الشامل
 app.get('/api/sync/supplier/:code', requireSyncAuth, (req, res) => {
   try {
     const code = String(req.params.code).trim().toUpperCase();
@@ -2744,14 +2744,14 @@ app.get('/api/sync/supplier/:code', requireSyncAuth, (req, res) => {
     const supplier = suppliers.find(s =>
       s.shamelCode && String(s.shamelCode).toUpperCase() === code
     );
-    if (!supplier) return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…ÙˆØ±Ø¯ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+    if (!supplier) return res.status(404).json({ success: false, error: 'المورد غير موجود' });
     res.json({ success: true, supplier });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// 9. ÙØ­Øµ Ø­Ø§Ù„Ø© Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„ÙÙˆØ§ØªÙŠØ±
+// 9. فحص حالة مزامنة الفواتير
 app.get('/api/sync/invoices/status', requireSyncAuth, (req, res) => {
   try {
     const invoices = dataStore.getInvoices();
@@ -2779,23 +2779,23 @@ app.get('/api/sync/invoices/status', requireSyncAuth, (req, res) => {
   }
 });
 
-// 10. Ù…Ø²Ø§Ù…Ù†Ø© Ø¯ÙØ¹Ø© ÙÙˆØ§ØªÙŠØ± Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„ Ù„Ø§ÙŠØª
+// 10. مزامنة دفعة فواتير من الشامل لايت
 app.post('/api/sync/invoices', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.invoices;
     const dryRun = req.body.dryRun || false;
     const syncMode = req.body.syncMode || 'upsert';
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ Ø¥Ø±Ø³Ø§Ù„ Ù…ØµÙÙˆÙØ© ÙÙˆØ§ØªÙŠØ± ØµØ§Ù„Ø­Ø© ÙÙŠ Ø§Ù„Ø­Ù‚Ù„ items Ø£Ùˆ invoices' });
+      return res.status(400).json({ success: false, error: 'يجب إرسال مصفوفة فواتير صالحة في الحقل items أو invoices' });
     }
     if (items.length > 500) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„Ø¯ÙØ¹Ø© Ù‡Ùˆ 500 ÙØ§ØªÙˆØ±Ø© Ù„Ø¶Ù…Ø§Ù† Ø³Ø±Ø¹Ø© ÙˆØ§Ø³ØªÙ‚Ø±Ø§Ø± Ø§Ù„Ø®Ø§Ø¯Ù…' });
+      return res.status(400).json({ success: false, error: 'الحد الأقصى للدفعة هو 500 فاتورة لضمان سرعة واستقرار الخادم' });
     }
 
     const result = await dataStore.syncBatchInvoices(items, {
       dryRun: Boolean(dryRun),
       syncMode,
-      editorName: 'Ø¨Ø±Ù†Ø§Ù…Ø¬ Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø´Ø§Ù…Ù„'
+      editorName: 'برنامج مزامنة الشامل'
     });
 
     res.json(result);
@@ -2804,7 +2804,7 @@ app.post('/api/sync/invoices', requireSyncAuth, async (req, res) => {
   }
 });
 
-// 11. ÙØ­Øµ Ø­Ø§Ù„Ø© Ù…Ø²Ø§Ù…Ù†Ø© Ø³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ ÙˆØ§Ù„ØµØ±Ù
+// 11. فحص حالة مزامنة سندات القبض والصرف
 app.get('/api/sync/vouchers/status', requireSyncAuth, (req, res) => {
   try {
     const receipts = dataStore.getReceipts();
@@ -2828,23 +2828,23 @@ app.get('/api/sync/vouchers/status', requireSyncAuth, (req, res) => {
   }
 });
 
-// 12. Ù…Ø²Ø§Ù…Ù†Ø© Ø¯ÙØ¹Ø© Ø³Ù†Ø¯Ø§Øª Ù‚Ø¨Ø¶ ÙˆØµØ±Ù Ù…Ù† Ø§Ù„Ø´Ø§Ù…Ù„ Ù„Ø§ÙŠØª
+// 12. مزامنة دفعة سندات قبض وصرف من الشامل لايت
 app.post('/api/sync/vouchers', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.vouchers || req.body.receipts;
     const dryRun = req.body.dryRun || false;
     const syncMode = req.body.syncMode || 'upsert';
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ Ø¥Ø±Ø³Ø§Ù„ Ù…ØµÙÙˆÙØ© Ø³Ù†Ø¯Ø§Øª ØµØ§Ù„Ø­Ø© ÙÙŠ Ø§Ù„Ø­Ù‚Ù„ items Ø£Ùˆ vouchers Ø£Ùˆ receipts' });
+      return res.status(400).json({ success: false, error: 'يجب إرسال مصفوفة سندات صالحة في الحقل items أو vouchers أو receipts' });
     }
     if (items.length > 500) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø­Ø¯ Ø§Ù„Ø£Ù‚ØµÙ‰ Ù„Ù„Ø¯ÙØ¹Ø© Ù‡Ùˆ 500 Ø³Ù†Ø¯' });
+      return res.status(400).json({ success: false, error: 'الحد الأقصى للدفعة هو 500 سند' });
     }
 
     const result = await dataStore.syncBatchVouchers(items, {
       dryRun: Boolean(dryRun),
       syncMode,
-      editorName: 'Ø¨Ø±Ù†Ø§Ù…Ø¬ Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø´Ø§Ù…Ù„'
+      editorName: 'برنامج مزامنة الشامل'
     });
 
     res.json(result);
@@ -2853,7 +2853,7 @@ app.post('/api/sync/vouchers', requireSyncAuth, async (req, res) => {
   }
 });
 
-// API Ù…Ø±Ø§Ø¯Ù Ù„Ø¬Ù„Ø¨ Ø§Ù„Ø³Ù†Ø¯Ø§Øª Ù…Ø¹ ØªØµÙÙŠØ© Ù†ÙˆØ¹ Ø§Ù„Ø³Ù†Ø¯
+// API مرادف لجلب السندات مع تصفية نوع السند
 app.get('/api/vouchers', async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
@@ -2894,10 +2894,10 @@ app.get('/api/vouchers', async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// APIs: Ø§Ù„ÙÙˆØ§ØªÙŠØ± (Invoices)
+// APIs: الفواتير (Invoices)
 // -------------------------------------------------------------
 
-// Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙÙˆØ§ØªÙŠØ±
+// جلب جميع الفواتير
 app.get('/api/invoices', async (req, res) => {
   try {
     const { page, limit, type, filter, search, from, to, sortOrder, light, summaryOnly, direct } = req.query;
@@ -2931,14 +2931,14 @@ app.get('/api/invoices', async (req, res) => {
   }
 });
 
-// Ø¬Ù„Ø¨ ØªÙØ§ØµÙŠÙ„ ÙØ§ØªÙˆØ±Ø© ÙˆØ§Ø­Ø¯Ø©
+// جلب تفاصيل فاتورة واحدة
 app.get('/api/invoices/:id', async (req, res) => {
   try {
     const invoice = typeof dataStore.getInvoiceByIdAsync === 'function'
       ? await dataStore.getInvoiceByIdAsync(req.params.id)
       : dataStore.getInvoiceById(req.params.id);
     if (!invoice) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
+      return res.status(404).json({ success: false, error: 'الفاتورة غير موجودة' });
     }
     res.json({ success: true, invoice });
   } catch (err) {
@@ -2946,7 +2946,7 @@ app.get('/api/invoices/:id', async (req, res) => {
   }
 });
 
-// Ø¥Ù†Ø´Ø§Ø¡ ÙØ§ØªÙˆØ±Ø© Ø¬Ø¯ÙŠØ¯Ø© (Ù…Ø¨ÙŠØ¹Ø§Øª Ø£Ùˆ Ù…Ø´ØªØ±ÙŠØ§Øª)
+// إنشاء فاتورة جديدة (مبيعات أو مشتريات)
 app.post('/api/invoices', requireAuth, async (req, res) => {
   try {
     const {
@@ -2974,18 +2974,18 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
     const isPurchase = !isQuotationMode && invoiceType === 'purchase';
 
     if (!customerName || customerName.trim() === '') {
-      return res.status(400).json({ success: false, error: isPurchase ? 'Ø§Ø³Ù… Ø§Ù„Ù…ÙˆØ±Ø¯ Ù…Ø·Ù„ÙˆØ¨' : 'Ø§Ø³Ù… Ø§Ù„Ø²Ø¨ÙˆÙ† Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: isPurchase ? 'اسم المورد مطلوب' : 'اسم الزبون مطلوب' });
     }
 
     if (!employeeName || employeeName.trim() === '') {
-      return res.status(400).json({ success: false, error: 'ÙŠØ±Ø¬Ù‰ ÙƒØªØ§Ø¨Ø© Ø§Ø³Ù… Ø§Ù„Ù…ÙˆØ¸Ù' });
+      return res.status(400).json({ success: false, error: 'يرجى كتابة اسم الموظف' });
     }
 
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, error: 'ÙŠØ¬Ø¨ Ø§Ø®ØªÙŠØ§Ø± Ù…Ù†ØªØ¬ ÙˆØ§Ø­Ø¯ Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„ ÙÙŠ Ø§Ù„ÙØ§ØªÙˆØ±Ø©' });
+      return res.status(400).json({ success: false, error: 'يجب اختيار منتج واحد على الأقل في الفاتورة' });
     }
 
-    // Ø­Ø³Ø§Ø¨ Ø§Ù„ØªÙØ§ØµÙŠÙ„ Ø§Ù„Ù…Ø§Ù„ÙŠØ© Ø¨Ø¯Ù‚Ø©
+    // حساب التفاصيل المالية بدقة
     let totalQuantity = 0;
     let totalCost = 0;
     let totalAmount = 0;
@@ -3023,7 +3023,7 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       };
     });
 
-    // ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ø³Ø¹Ø± Ø§Ù„Ù…Ø¹Ø¯Ù‘Ù„ ÙŠØ¯ÙˆÙŠØ§Ù‹ (Ø¥Ù† ÙˆØ¬Ø¯) Ø¹Ù„Ù‰ Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„ÙØ§ØªÙˆØ±Ø©
+    // تطبيق السعر المعدّل يدوياً (إن وجد) على إجمالي الفاتورة
     const effectiveTotalAmount = (!isPurchase && customTotalOverride && parseFloat(customTotalOverride) > 0)
       ? parseFloat(customTotalOverride)
       : totalAmount;
@@ -3033,7 +3033,7 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       ? parseFloat(((totalProfit / effectiveTotalAmount) * 100).toFixed(1))
       : 0;
 
-    // Ù…Ø¹Ø§Ù„Ø¬Ø© Ø§Ù„Ø£Ù‚Ø³Ø§Ø· (Ù„ÙÙˆØ§ØªÙŠØ± Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª Ø§Ù„ÙØ¹Ù„ÙŠØ© ÙÙ‚Ø·)
+    // معالجة الأقساط (لفواتير المبيعات الفعلية فقط)
     let validatedInstallments = null;
     if (!isPurchase && !isQuotationMode && paymentMethod === 'installments') {
       const downPayment = parseFloat(installmentDetails?.downPayment) || 0;
@@ -3041,20 +3041,20 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       validatedInstallments = {
         downPayment,
         remainingAmount,
-        duration: installmentDetails?.duration || 'ØºÙŠØ± Ù…Ø­Ø¯Ø¯',
+        duration: installmentDetails?.duration || 'غير محدد',
         scheduleNotes: installmentDetails?.scheduleNotes || ''
       };
     }
 
-    // â”€â”€â”€ ÙØ­Øµ ØªÙƒØ±Ø§Ø± Ø§Ù„Ø·Ù„Ø¨ (Idempotency) â”€â”€â”€
+    // ─── فحص تكرار الطلب (Idempotency) ───
     const invoiceFingerprint = generateInvoiceFingerprint(req.body);
     const idemCheck = checkIdempotency(invoiceFingerprint);
     if (idemCheck.isDuplicate) {
       if (idemCheck.status === 'completed') return res.json(idemCheck.response);
-      return res.status(429).json({ success: false, error: 'Ø·Ù„Ø¨ Ù…Ù…Ø§Ø«Ù„ Ù‚ÙŠØ¯ Ø§Ù„Ù…Ø¹Ø§Ù„Ø¬Ø© Ø­Ø§Ù„ÙŠØ§Ù‹ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø§Ù†ØªØ¸Ø§Ø± Ù„Ø­Ø¸Ø© Ø«Ù… Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© ÙÙ‚Ø·' });
+      return res.status(429).json({ success: false, error: 'طلب مماثل قيد المعالجة حالياً، يرجى الانتظار لحظة ثم المحاولة مرة واحدة فقط' });
     }
 
-    // Ø­ÙØ¸ Ø§Ù„ÙØ§ØªÙˆØ±Ø©
+    // حفظ الفاتورة
     const newInvoice = await dataStore.createInvoice({
       invoiceType: isQuotationMode ? 'quotation' : (isPurchase ? 'purchase' : 'sales'),
       isQuotation: isQuotationMode,
@@ -3079,10 +3079,10 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       installmentDetails: validatedInstallments
     });
 
-    // ØªØ­Ø¯ÙŠØ« Ø§Ù„Ù…Ø®Ø²ÙˆÙ†:
-    // Ø¥Ø°Ø§ ÙƒØ§Ù†Øª ÙØ§ØªÙˆØ±Ø© Ù…Ø´ØªØ±ÙŠØ§Øª -> Ø²ÙŠØ§Ø¯Ø© Ø§Ù„Ù…Ø®Ø²ÙˆÙ†
-    // Ø¥Ø°Ø§ ÙƒØ§Ù†Øª ÙØ§ØªÙˆØ±Ø© Ù…Ø¨ÙŠØ¹Ø§Øª ÙØ¹Ù„ÙŠØ© -> Ø®ØµÙ… Ø§Ù„Ù…Ø®Ø²ÙˆÙ†
-    // Ø¥Ø°Ø§ ÙƒØ§Ù†Øª Ø¹Ø±Ø¶ Ø³Ø¹Ø± (ÙØ§ØªÙˆØ±Ø© ØªÙ‚Ø¯ÙŠØ±ÙŠØ©/ÙˆÙ‡Ù…ÙŠØ©) -> Ù„Ø§ ÙŠØªÙ… ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù…Ø®Ø²ÙˆÙ† Ù…Ø·Ù„Ù‚Ø§Ù‹!
+    // تحديث المخزون:
+    // إذا كانت فاتورة مشتريات -> زيادة المخزون
+    // إذا كانت فاتورة مبيعات فعلية -> خصم المخزون
+    // إذا كانت عرض سعر (فاتورة تقديرية/وهمية) -> لا يتم تعديل المخزون مطلقاً!
     let updatedStockProducts = [];
     if (isQuotationMode) {
       updatedStockProducts = [];
@@ -3092,7 +3092,7 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       updatedStockProducts = await dataStore.deductStockForInvoice(validatedItems, employeeName);
     }
 
-    // Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… ÙÙˆØ±Ø§Ù‹ (Ù„ÙÙˆØ§ØªÙŠØ± Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ§Ù„ØªÙˆØ±ÙŠØ¯ Ø§Ù„ÙØ¹Ù„ÙŠØ© ÙÙ‚Ø·)
+    // إرسال إشعار تيليجرام فوراً (لفواتير المبيعات والتوريد الفعلية فقط)
     const settings = await getServerSettingsWithTelegram();
     let telegramResult = { ok: false, error: 'غير مهيأ' };
 
@@ -3126,7 +3126,7 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       newInvoice.telegramStatus = {
         sent: false,
         sentAt: null,
-        error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… (Bot Token Ùˆ Chat ID)'
+        error: 'لم يتم ضبط إعدادات تيليجرام (Bot Token و Chat ID)'
       };
     }
 
@@ -3158,12 +3158,12 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
   }
 });
 
-// Ø¥Ø¹Ø§Ø¯Ø© Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ÙØ§ØªÙˆØ±Ø© Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… ÙŠØ¯ÙˆÙŠØ§Ù‹ Ø¥Ø°Ø§ Ø±ØºØ¨ Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù…
+// إعادة إرسال الفاتورة لتيليجرام يدوياً إذا رغب المستخدم
 app.post('/api/invoices/:id/resend-telegram', async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.id);
     if (!invoice) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
+      return res.status(404).json({ success: false, error: 'الفاتورة غير موجودة' });
     }
 
     const settings = await getServerSettingsWithTelegram();
@@ -3178,14 +3178,14 @@ app.post('/api/invoices/:id/resend-telegram', async (req, res) => {
   }
 });
 
-// ØªØ­ÙˆÙŠÙ„ ÙØ§ØªÙˆØ±Ø© Ø§Ù„Ø¹Ø±Ø¶ Ø¥Ù„Ù‰ ÙØ§ØªÙˆØ±Ø© Ù…Ø¨ÙŠØ¹Ø§Øª ÙØ¹Ù„ÙŠØ©
+// تحويل فاتورة العرض إلى فاتورة مبيعات فعلية
 app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => {
   try {
     const { employeeName } = req.body;
-    const result = await dataStore.convertQuotationToSalesInvoice(req.params.id, employeeName || 'Ù…Ø³Ø¤ÙˆÙ„ Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª');
+    const result = await dataStore.convertQuotationToSalesInvoice(req.params.id, employeeName || 'مسؤول المبيعات');
     const { invoice, warranty } = result;
 
-    // Ø¥Ø±Ø³Ø§Ù„ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯ ØªØ­ÙˆÙŠÙ„ Ø§Ù„Ø¹Ø±Ø¶ Ù„ÙØ§ØªÙˆØ±Ø© ÙØ¹Ù„ÙŠØ©
+    // إرسال تيليجرام بعد تحويل العرض لفاتورة فعلية
     const settings = await getServerSettingsWithTelegram();
     if (settings.telegramBotToken && settings.telegramChatId) {
       try {
@@ -3203,10 +3203,10 @@ app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => 
 });
 
 // -------------------------------------------------------------
-// APIs: Ø§Ù„ÙƒÙØ§Ù„Ø§Øª ÙˆØ§Ù„Ø¶Ù…Ø§Ù† (Warranties)
+// APIs: الكفالات والضمان (Warranties)
 // -------------------------------------------------------------
 
-// Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙƒÙØ§Ù„Ø§Øª
+// جلب جميع الكفالات
 app.get('/api/warranties', async (req, res) => {
   try {
     if (typeof dataStore.getWarrantiesAsync === 'function') {
@@ -3220,23 +3220,23 @@ app.get('/api/warranties', async (req, res) => {
   }
 });
 
-// Ø¬Ù„Ø¨ ÙƒÙØ§Ù„Ø© ÙˆØ§Ø­Ø¯Ø©
+// جلب كفالة واحدة
 app.get('/api/warranties/:id', (req, res) => {
   try {
     const warranty = dataStore.getWarrantyById(req.params.id);
-    if (!warranty) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙƒÙØ§Ù„Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
+    if (!warranty) return res.status(404).json({ success: false, error: 'الكفالة غير موجودة' });
     res.json({ success: true, warranty });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø¥Ù†Ø´Ø§Ø¡ ÙƒÙØ§Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ (Ø¨Ø¯ÙˆÙ† ÙØ§ØªÙˆØ±Ø©)
+// إنشاء كفالة يدوياً (بدون فاتورة)
 app.post('/api/warranties/manual', requireAuth, async (req, res) => {
   try {
     const { customerName } = req.body;
     if (!customerName || !customerName.trim()) {
-      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø²Ø¨ÙˆÙ† Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'اسم الزبون مطلوب' });
     }
     const warranty = await dataStore.createManualWarranty(req.body);
     res.json({ success: true, warranty });
@@ -3246,11 +3246,11 @@ app.post('/api/warranties/manual', requireAuth, async (req, res) => {
   }
 });
 
-// Ø¥Ù†Ø´Ø§Ø¡ ÙƒÙØ§Ù„Ø© ÙŠØ¯ÙˆÙŠØ§Ù‹ Ù„ÙØ§ØªÙˆØ±Ø© Ù…ÙˆØ¬ÙˆØ¯Ø©
+// إنشاء كفالة يدوياً لفاتورة موجودة
 app.post('/api/warranties/from-invoice/:invoiceId', requireAuth, async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.invoiceId);
-    if (!invoice) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
+    if (!invoice) return res.status(404).json({ success: false, error: 'الفاتورة غير موجودة' });
     const { durationMonths, customerAddress } = req.body;
     const warranty = await dataStore.createWarrantyFromInvoice(invoice, {
       durationMonths: durationMonths || 12,
@@ -3262,18 +3262,18 @@ app.post('/api/warranties/from-invoice/:invoiceId', requireAuth, async (req, res
   }
 });
 
-// ØªØ­Ø¯ÙŠØ« Ø¨ÙŠØ§Ù†Ø§Øª ÙƒÙØ§Ù„Ø© (Ù…Ø¯Ø© Ø§Ù„ÙƒÙØ§Ù„Ø©ØŒ Ø§Ù„Ø³ÙŠØ±ÙŠØ§Ù„ØŒ Ø§Ù„Ø¹Ù†ÙˆØ§Ù†)
+// تحديث بيانات كفالة (مدة الكفالة، السيريال، العنوان)
 app.patch('/api/warranties/:id', requireAuth, async (req, res) => {
   try {
     const updated = await dataStore.updateWarranty(req.params.id, req.body);
-    if (!updated) return res.status(404).json({ success: false, error: 'Ø§Ù„ÙƒÙØ§Ù„Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©' });
+    if (!updated) return res.status(404).json({ success: false, error: 'الكفالة غير موجودة' });
     res.json({ success: true, warranty: updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø­Ø°Ù ÙƒÙØ§Ù„Ø©
+// حذف كفالة
 app.delete('/api/warranties/:id', requireAdmin, async (req, res) => {
   try {
     const deleted = await dataStore.deleteWarranty(req.params.id);
@@ -3284,11 +3284,11 @@ app.delete('/api/warranties/:id', requireAdmin, async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// APIs: Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ÙˆØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… (Settings & Telegram)
+// APIs: الإعدادات وتيليجرام (Settings & Telegram)
 // -------------------------------------------------------------
 
 
-// Ø¬Ù„Ø¨ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª
+// جلب الإعدادات
 app.get('/api/settings', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
@@ -3305,7 +3305,7 @@ app.get('/api/settings', async (req, res) => {
   }
 });
 
-// Ø­ÙØ¸ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª
+// حفظ الإعدادات
 app.post('/api/settings', requireAdmin, async (req, res) => {
   try {
     const updated = await dataStore.saveSettings(req.body);
@@ -3322,7 +3322,7 @@ app.post('/api/settings', requireAdmin, async (req, res) => {
   }
 });
 
-// ÙØ­Øµ Ø§Ù„Ø§ØªØµØ§Ù„ Ù…Ø¹ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// فحص الاتصال مع تيليجرام
 app.post('/api/telegram/test', async (req, res) => {
   try {
     const body = req.body || {};
@@ -3343,7 +3343,7 @@ app.post('/api/telegram/test', async (req, res) => {
     const result = await telegramService.testConnection(
       telegramBotToken,
       telegramChatId,
-      companyName || 'Ù†Ø¸Ø§Ù… Ø§Ù„ÙÙˆØ§ØªÙŠØ±'
+      companyName || 'نظام الفواتير'
     );
     res.json({ success: true, result });
   } catch (err) {
@@ -3351,7 +3351,7 @@ app.post('/api/telegram/test', async (req, res) => {
   }
 });
 
-// Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª Ù„ÙˆØ­Ø© Ø§Ù„ØªØ­ÙƒÙ… Ù…Ø¹ Ø¯Ø¹Ù… ÙÙ„Ø§ØªØ± Ø§Ù„Ù…Ø¯Ø© Ø§Ù„Ø²Ù…Ù†ÙŠØ© ÙˆØ­Ø³Ø§Ø¨ Ø±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„ Ø§Ù„ÙƒÙ„ÙŠ Ù„Ù„Ù…Ø®Ø²ÙˆÙ†
+// إحصائيات لوحة التحكم مع دعم فلاتر المدة الزمنية وحساب رأس المال الكلي للمخزون
 app.get('/api/dashboard', async (req, res) => {
   try {
     const [invoices, products, receipts, suppliers, customers, orders] = await Promise.all([
@@ -3392,7 +3392,7 @@ app.get('/api/dashboard', async (req, res) => {
   }
 });
 
-// ØªØ­Ø¯ÙŠØ« ÙƒÙ…ÙŠØ§Øª Ø§Ù„Ø¬Ø±Ø¯ Ø¯ÙØ¹Ø©Ù‹ ÙˆØ§Ø­Ø¯Ø©
+// تحديث كميات الجرد دفعةً واحدة
 app.post('/api/inventory/update', requireAuth, async (req, res) => {
   try {
     const { updates, editorName: rawEditorName } = req.body;
@@ -3416,7 +3416,7 @@ app.post('/api/inventory/update', requireAuth, async (req, res) => {
       });
     }
 
-    // Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¥Ø¬Ø±Ø§Ø¡ Ø§Ù„Ø¬Ø±Ø¯ Ù…Ø¹ ØªÙØ§ØµÙŠÙ„ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª Ø§Ù„ØªÙŠ Ø­ØµÙ„Øª Ø¨ØªÙ†Ø³ÙŠÙ‚ HTML ÙˆØ§Ø¶Ø­
+    // إشعار تيليجرام بإجراء الجرد مع تفاصيل التعديلات التي حصلت بتنسيق HTML واضح
     const settings = dataStore.getSettings();
     if (settings.telegramBotToken && settings.telegramChatId && result.changedCount > 0) {
       try {
@@ -3433,73 +3433,73 @@ app.post('/api/inventory/update', requireAuth, async (req, res) => {
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ ØªÙ‚Ø±ÙŠØ± Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø¬Ø±Ø¯ Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال تقرير نتائج الجرد إلى تيليجرام
 app.post('/api/inventory/send-report-telegram', async (req, res) => {
   try {
     const { title, searchQuery, category, brand, summary, items } = req.body;
     const settings = dataStore.getSettings();
 
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
-    const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
-    const reportTitle = title || 'ØªÙ‚Ø±ÙŠØ± Ø¬Ø±Ø¯ Ø§Ù„Ù…Ø®Ø²ÙˆÙ†';
+    const cur = settings.currency || 'شيكل';
+    const reportTitle = title || 'تقرير جرد المخزون';
 
-    let filterDesc = 'ÙƒØ§Ù…Ù„ Ø§Ù„Ù…Ø®Ø²ÙˆÙ†';
-    if (searchQuery) filterDesc = `Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø¨Ø­Ø« Ø¹Ù†: "${searchQuery}"`;
-    else if (category && category !== 'all') filterDesc = `Ù‚Ø³Ù…: ${category}`;
-    else if (brand && brand !== 'all') filterDesc = `Ù…Ø§Ø±ÙƒØ©: ${brand}`;
+    let filterDesc = 'كامل المخزون';
+    if (searchQuery) filterDesc = `نتائج البحث عن: "${searchQuery}"`;
+    else if (category && category !== 'all') filterDesc = `قسم: ${category}`;
+    else if (brand && brand !== 'all') filterDesc = `ماركة: ${brand}`;
 
     let itemsText = '';
     (items || []).slice(0, 30).forEach((item, idx) => {
       const stock = parseInt(item.stock) || 0;
       const cost = parseFloat(item.costPrice) || 0;
       const totalCost = stock * cost;
-      const zeroTag = stock === 0 ? ' [âš ï¸ Ù†Ø§ÙØ¯]' : '';
+      const zeroTag = stock === 0 ? ' [⚠️ نافد]' : '';
 
-      itemsText += `â–«ï¸ *${idx + 1}. ${item.name}* ${item.code ? `(#${item.code})` : ''}${zeroTag}\n` +
-        `   Ø§Ù„ÙƒÙ…ÙŠØ©: *${stock}* | Ø§Ù„ØªÙƒÙ„ÙØ©: ${cost.toLocaleString('en-US')} ${cur} (Ø¥Ø¬Ù…Ø§Ù„ÙŠ: *${totalCost.toLocaleString('en-US')}*)\n`;
+      itemsText += `▫️ *${idx + 1}. ${item.name}* ${item.code ? `(#${item.code})` : ''}${zeroTag}\n` +
+        `   الكمية: *${stock}* | التكلفة: ${cost.toLocaleString('en-US')} ${cur} (إجمالي: *${totalCost.toLocaleString('en-US')}*)\n`;
     });
 
     if ((items || []).length > 30) {
-      itemsText += `\n... ÙˆØ¨Ø§Ù‚ÙŠ ${items.length - 30} ØµÙ†ÙØ§Ù‹ Ø¢Ø®Ø± Ø¶Ù…Ù† Ù†ØªØ§Ø¦Ø¬ Ø§Ù„ØªÙ‚Ø±ÙŠØ±.`;
+      itemsText += `\n... وباقي ${items.length - 30} صنفاً آخر ضمن نتائج التقرير.`;
     }
 
     const msg =
-      `ðŸ“Š *${reportTitle} - ${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}*\n` +
-      `â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n` +
-      `ðŸ” Ù†Ø·Ø§Ù‚ Ø§Ù„ØªÙ‚Ø±ÙŠØ±: *${filterDesc}*\n` +
-      `ðŸ“¦ Ø¹Ø¯Ø¯ Ø§Ù„Ø£ØµÙ†Ø§Ù: *${summary?.count || (items || []).length} ØµÙ†Ù*\n` +
-      `ðŸ”¢ Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ù‚Ø·Ø¹: *${(summary?.totalUnits || 0).toLocaleString('en-US')} Ù‚Ø·Ø¹Ø©*\n` +
-      `ðŸ’° Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„: *${(summary?.totalCapital || 0).toLocaleString('en-US')} ${cur}*\n` +
-      `âš ï¸ Ø£ØµÙ†Ø§Ù Ù†Ø§ÙØ¯Ø© (0): *${summary?.zeroCount || 0} ØµÙ†Ù*\n` +
-      `ðŸ• ÙˆÙ‚Øª Ø§Ù„ØªÙ‚Ø±ÙŠØ±: ${formatServerDateTime(new Date())}\n` +
-      `â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n` +
-      `ðŸ“‹ *Ø¬Ø¯ÙˆÙ„ Ø§Ù„Ø£ØµÙ†Ø§Ù ÙˆØ§Ù„ØªÙƒÙ„ÙØ©:*\n` +
+      `📊 *${reportTitle} - ${settings.companyName || 'رامز عطاطرة'}*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `🔍 نطاق التقرير: *${filterDesc}*\n` +
+      `📦 عدد الأصناف: *${summary?.count || (items || []).length} صنف*\n` +
+      `🔢 إجمالي القطع: *${(summary?.totalUnits || 0).toLocaleString('en-US')} قطعة*\n` +
+      `💰 إجمالي رأس المال: *${(summary?.totalCapital || 0).toLocaleString('en-US')} ${cur}*\n` +
+      `⚠️ أصناف نافدة (0): *${summary?.zeroCount || 0} صنف*\n` +
+      `🕐 وقت التقرير: ${formatServerDateTime(new Date())}\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `📋 *جدول الأصناف والتكلفة:*\n` +
       itemsText;
 
     const telegramService = require('./telegramService');
     const result = await telegramService.sendRawMessage(settings.telegramBotToken, settings.telegramChatId, msg);
 
     if (result.ok) {
-      res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­' });
+      res.json({ success: true, message: 'تم إرسال التقرير لتيليجرام بنجاح' });
     } else {
-      res.status(500).json({ success: false, error: result.error || 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…' });
+      res.status(500).json({ success: false, error: result.error || 'تعذر إرسال التقرير لتيليجرام' });
     }
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ Ø§Ø³ØªÙ…Ø§Ø±Ø© ÙƒØ´Ù Ø§Ù„Ø¬Ø±Ø¯ Ø§Ù„ÙØ¹Ù„ÙŠ Ù„Ù„Ù…ÙˆØ¸ÙÙŠÙ† (ÙŠØ¯ÙˆÙŠ) Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… ÙƒÙ…Ù„Ù Excel Ø§Ø­ØªØ±Ø§ÙÙŠ
+// إرسال استمارة كشف الجرد الفعلي للموظفين (يدوي) إلى تيليجرام كملف Excel احترافي
 app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
   try {
     const { items, scopeLabel, sizeLabel } = req.body;
     const settings = dataStore.getSettings();
 
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… (Bot Token Ø£Ùˆ Chat ID) Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام (Bot Token أو Chat ID) بعد' });
     }
 
     const XLSX = require('xlsx');
@@ -3508,13 +3508,13 @@ app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
     const productList = Array.isArray(items) && items.length > 0 ? items : dataStore.getProducts();
     const headers = [
       '#',
-      'Ø±Ù‚Ù… Ø§Ù„ØµÙ†Ù (Ø§Ù„ÙƒÙˆØ¯)',
-      'Ø§Ø³Ù… Ø§Ù„ØµÙ†Ù ÙˆØ§Ù„Ù…ÙˆØ§ØµÙØ§Øª',
-      'Ø§Ù„Ù…Ø§Ø±ÙƒØ©',
-      'Ø§Ù„Ù‚Ø³Ù… Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ',
-      'Ø§Ù„ÙƒÙ…ÙŠØ© Ø§Ù„Ø­Ø§Ù„ÙŠØ© Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…',
-      'Ø§Ù„ÙƒÙ…ÙŠØ© Ø§Ù„ÙØ¹Ù„ÙŠØ© (Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©) âœï¸',
-      'Ù…Ù„Ø§Ø­Ø¸Ø§Øª / ÙØ±ÙˆÙ‚Ø§Øª'
+      'رقم الصنف (الكود)',
+      'اسم الصنف والمواصفات',
+      'الماركة',
+      'القسم الرئيسي',
+      'الكمية الحالية بالنظام',
+      'الكمية الفعلية (الجديدة) ✍️',
+      'ملاحظات / فروقات'
     ];
 
     const rows = [headers];
@@ -3528,7 +3528,7 @@ app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
         p.code || '',
         p.name || '',
         p.brand || '',
-        p.mainCategory || p.category || 'Ø£Ø®Ø±Ù‰',
+        p.mainCategory || p.category || 'أخرى',
         stock,
         '',
         ''
@@ -3547,23 +3547,23 @@ app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
       { wch: 25 },
       { wch: 25 }
     ];
-    XLSX.utils.book_append_sheet(wb, ws, 'ÙƒØ´Ù Ø§Ù„Ø¬Ø±Ø¯ Ø§Ù„ÙØ¹Ù„ÙŠ Ù„Ù„Ù…ÙˆØ¸ÙÙŠÙ†');
+    XLSX.utils.book_append_sheet(wb, ws, 'كشف الجرد الفعلي للموظفين');
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 
     const now = new Date();
     const dateFormatted = now.getDate() + '-' + (now.getMonth() + 1) + '-' + now.getFullYear();
-    const fileName = 'ÙƒØ´Ù_Ø¬Ø±Ø¯_Ø§Ù„Ù…ÙˆØ¸ÙÙŠÙ†_ÙŠØ¯ÙˆÙŠ_' + dateFormatted + '.xlsx';
+    const fileName = 'كشف_جرد_الموظفين_يدوي_' + dateFormatted + '.xlsx';
 
     const caption = 
-      'ðŸ“‹ <b>Ø§Ø³ØªÙ…Ø§Ø±Ø© ÙƒØ´Ù Ø¬Ø±Ø¯ Ø§Ù„Ù…Ø®Ø²ÙˆÙ† Ø§Ù„ÙØ¹Ù„ÙŠ Ù„Ù„Ù…ÙˆØ¸ÙÙŠÙ† (Ù…Ù„Ù Excel Ø¬Ø§Ù‡Ø² Ù„Ù„ØªØ¹Ø¨Ø¦Ø©)</b>\n' +
-      'ðŸ¢ <b>' + (settings.companyName || 'Ù…Ø¹Ø±Ø¶ Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©') + '</b>\n' +
-      'â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n' +
-      'ðŸ“¦ <b>Ø§Ù„Ù†Ø·Ø§Ù‚:</b> ' + (scopeLabel || 'ÙƒØ§Ù…Ù„ Ø§Ù„Ù…Ø®Ø²ÙˆÙ†') + '\n' +
-      'ðŸ”¢ <b>Ø¹Ø¯Ø¯ Ø§Ù„Ø£ØµÙ†Ø§Ù:</b> <b>' + productList.length.toLocaleString('en-US') + ' ØµÙ†Ù</b>\n' +
-      'ðŸ“Š <b>Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ù‚Ø·Ø¹ Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…:</b> <b>' + totalStock.toLocaleString('en-US') + ' Ù‚Ø·Ø¹Ø©</b>\n' +
-      'ðŸ“ <b>Ø­Ø¬Ù… Ø§Ù„ÙƒØ´Ù:</b> ' + (sizeLabel || 'Ù‚ÙŠØ§Ø³ÙŠ') + '\n' +
-      'ðŸ• <b>Ø§Ù„ÙˆÙ‚Øª ÙˆØ§Ù„ØªØ§Ø±ÙŠØ®:</b> ' + formatServerDateTime(now) + '\n' +
-      '<i>ðŸ“Ž Ù…Ø±ÙÙ‚ Ù…Ù„Ù ÙƒØ´Ù Ø§Ù„Ø¬Ø±Ø¯ Ø¨ØµÙŠØºØ© Excel ÙŠØ­ØªÙˆÙŠ Ø¹Ù„Ù‰ ÙƒØ§ÙØ© Ø§Ù„Ø£Ø¹Ù…Ø¯Ø© ÙˆØ§Ù„Ø®Ø§Ù†Ø§Øª Ø§Ù„Ù…Ø®ØµØµØ© Ù„Ù„ØªØ¹Ø¨Ø¦Ø© Ø§Ù„ÙŠØ¯ÙˆÙŠØ©.</i>';
+      '📋 <b>استمارة كشف جرد المخزون الفعلي للموظفين (ملف Excel جاهز للتعبئة)</b>\n' +
+      '🏢 <b>' + (settings.companyName || 'معرض رامز عطاطرة') + '</b>\n' +
+      '━━━━━━━━━━━━━━━━━━\n' +
+      '📦 <b>النطاق:</b> ' + (scopeLabel || 'كامل المخزون') + '\n' +
+      '🔢 <b>عدد الأصناف:</b> <b>' + productList.length.toLocaleString('en-US') + ' صنف</b>\n' +
+      '📊 <b>إجمالي القطع بالنظام:</b> <b>' + totalStock.toLocaleString('en-US') + ' قطعة</b>\n' +
+      '📐 <b>حجم الكشف:</b> ' + (sizeLabel || 'قياسي') + '\n' +
+      '🕐 <b>الوقت والتاريخ:</b> ' + formatServerDateTime(now) + '\n' +
+      '<i>📎 مرفق ملف كشف الجرد بصيغة Excel يحتوي على كافة الأعمدة والخانات المخصصة للتعبئة اليدوية.</i>';
 
     const result = await telegramService.sendDocument(
       settings.telegramBotToken,
@@ -3575,9 +3575,9 @@ app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
     );
 
     if (result.ok) {
-      res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ ÙƒØ´Ù Ø§Ù„Ø¬Ø±Ø¯ Excel Ø¨Ù†Ø¬Ø§Ø­ Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…' });
+      res.json({ success: true, message: 'تم إرسال كشف الجرد Excel بنجاح إلى تيليجرام' });
     } else {
-      res.status(500).json({ success: false, error: result.error || 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù…Ù„Ù Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…' });
+      res.status(500).json({ success: false, error: result.error || 'تعذر إرسال الملف لتيليجرام' });
     }
   } catch (err) {
     console.error('Error in send-stocktake-excel-telegram:', err);
@@ -3585,37 +3585,37 @@ app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ Ù…Ù„Ù PDF Ø§Ù„ÙØ¹Ù„ÙŠ Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ø¬Ø±Ø¯ Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال ملف PDF الفعلي لتقرير الجرد إلى تيليجرام
 app.post('/api/inventory/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
 
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
     if (!req.file || !req.file.buffer) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ù…Ù„Ù Ø§Ù„Ù€ PDF' });
+      return res.status(400).json({ success: false, error: 'لم يتم استلام ملف الـ PDF' });
     }
 
     const { scope, totalUnits, totalCapital, zeroCount, itemCount, title } = req.body;
-    const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
-    const reportTitle = title || 'ØªÙ‚Ø±ÙŠØ± Ø¬Ø±Ø¯ Ø§Ù„Ù…Ø®Ø²ÙˆÙ† ÙˆØ±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„';
+    const cur = settings.currency || 'شيكل';
+    const reportTitle = title || 'تقرير جرد المخزون ورأس المال';
 
     const caption = 
-`ðŸ“„ <b>${reportTitle} (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ Ù…Ø±ÙÙ‚)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-ðŸ” <b>Ù†Ø·Ø§Ù‚ Ø§Ù„Ø¬Ø±Ø¯:</b> ${scope || 'Ù†ØªØ§Ø¦Ø¬ Ø§Ù„Ø¨Ø­Ø« Ø§Ù„Ø­Ø§Ù„ÙŠØ©'}
-ðŸ“¦ <b>Ø¹Ø¯Ø¯ Ø§Ù„Ø£ØµÙ†Ø§Ù:</b> <b>${itemCount || 0} ØµÙ†Ù</b>
-ðŸ”¢ <b>Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ù‚Ø·Ø¹:</b> <b>${Number(totalUnits || 0).toLocaleString('en-US')} Ù‚Ø·Ø¹Ø©</b>
-ðŸ’° <b>Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø±Ø£Ø³ Ø§Ù„Ù…Ø§Ù„:</b> <b>${Number(totalCapital || 0).toLocaleString('en-US')} ${cur}</b>
-âš ï¸ <b>Ø£ØµÙ†Ø§Ù Ù†Ø§ÙØ¯Ø© (0):</b> <b>${zeroCount || 0} ØµÙ†Ù</b>
-ðŸ• <b>ÙˆÙ‚Øª Ø¥ØµØ¯Ø§Ø± Ø§Ù„ØªÙ‚Ø±ÙŠØ±:</b> ${formatServerDateTime(new Date())}
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-<i>ðŸ“Ž ØªØ¬Ø¯ÙˆÙ† Ø£Ø¹Ù„Ø§Ù‡ Ù…Ù„Ù Ø§Ù„Ù€ PDF Ø§Ù„ÙƒØ§Ù…Ù„ Ù„Ø¬Ø±Ø¯ Ø§Ù„Ù…Ø®Ø²ÙˆÙ†ØŒ Ø¬Ø§Ù‡Ø² Ù„Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© ÙˆØ§Ù„ØªØ­Ù…ÙŠÙ„ ÙˆØ§Ù„Ø·Ø¨Ø§Ø¹Ø©.</i>`;
+`📄 <b>${reportTitle} (ملف PDF رسمي مرفق)</b>
+🏢 <b>${settings.companyName || 'رامز عطاطرة'}</b>
+━━━━━━━━━━━━━━━━━━
+🔍 <b>نطاق الجرد:</b> ${scope || 'نتائج البحث الحالية'}
+📦 <b>عدد الأصناف:</b> <b>${itemCount || 0} صنف</b>
+🔢 <b>إجمالي القطع:</b> <b>${Number(totalUnits || 0).toLocaleString('en-US')} قطعة</b>
+💰 <b>إجمالي رأس المال:</b> <b>${Number(totalCapital || 0).toLocaleString('en-US')} ${cur}</b>
+⚠️ <b>أصناف نافدة (0):</b> <b>${zeroCount || 0} صنف</b>
+🕐 <b>وقت إصدار التقرير:</b> ${formatServerDateTime(new Date())}
+━━━━━━━━━━━━━━━━━━
+<i>📎 تجدون أعلاه ملف الـ PDF الكامل لجرد المخزون، جاهز للمعاينة والتحميل والطباعة.</i>`;
 
-    const fileName = req.file.originalname || `ØªÙ‚Ø±ÙŠØ±_Ø¬Ø±Ø¯_${Date.now()}.pdf`;
+    const fileName = req.file.originalname || `تقرير_جرد_${Date.now()}.pdf`;
     const result = await telegramService.sendDocument(
       settings.telegramBotToken,
       settings.telegramChatId,
@@ -3626,9 +3626,9 @@ app.post('/api/inventory/send-pdf-telegram', pdfUpload.single('pdfFile'), async 
     );
 
     if (result.ok) {
-      res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ù…Ù„Ù Ø§Ù„Ù€ PDF Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­' });
+      res.json({ success: true, message: 'تم إرسال ملف الـ PDF إلى تيليجرام بنجاح' });
     } else {
-      res.status(500).json({ success: false, error: result.error || 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ù…Ù„Ù Ø§Ù„Ù€ PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…' });
+      res.status(500).json({ success: false, error: result.error || 'تعذر إرسال ملف الـ PDF لتيليجرام' });
     }
   } catch (err) {
     console.error('Error sending PDF to telegram:', err);
@@ -3636,17 +3636,17 @@ app.post('/api/inventory/send-pdf-telegram', pdfUpload.single('pdfFile'), async 
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ Ø£ÙŠ Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ (ÙØ§ØªÙˆØ±Ø©ØŒ Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ØŒ Ù…Ø­Ø¶Ø± Ø¬Ø±Ø¯ØŒ ØªÙ‚Ø±ÙŠØ± Ù…Ø§Ù„ÙŠØŒ ØªÙ‚Ø±ÙŠØ± Ù…Ø®Ø²ÙˆÙ†) Ù…Ø¨Ø§Ø´Ø±Ø© Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال أي ملف PDF رسمي (فاتورة، سند قبض، محضر جرد، تقرير مالي، تقرير مخزون) مباشرة لتيليجرام
 app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
 
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… (Bot Token Ø£Ùˆ Chat ID) Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام (Bot Token أو Chat ID) بعد' });
     }
 
     if (!req.file || !req.file.buffer) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ù…Ù„Ù Ø§Ù„Ù€ PDF' });
+      return res.status(400).json({ success: false, error: 'لم يتم استلام ملف الـ PDF' });
     }
 
     const { fileName, caption } = req.body;
@@ -3659,14 +3659,14 @@ app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (
       settings.telegramChatId,
       req.file.buffer,
       resolvedFileName,
-      caption || 'ðŸ“Ž Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ Ù…Ø±ÙÙ‚ Ù…Ù† Ø§Ù„Ù†Ø¸Ø§Ù…',
+      caption || '📎 ملف PDF رسمي مرفق من النظام',
       'HTML'
     );
 
     if (result.ok) {
-      res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ù…Ù„Ù Ø§Ù„Ù€ PDF Ø§Ù„Ø±Ø³Ù…ÙŠ Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­' });
+      res.json({ success: true, message: 'تم إرسال ملف الـ PDF الرسمي إلى تيليجرام بنجاح' });
     } else {
-      res.status(500).json({ success: false, error: result.error || 'ØªØ¹Ø°Ø± Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù…Ù„Ù Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…' });
+      res.status(500).json({ success: false, error: result.error || 'تعذر إرسال الملف لتيليجرام' });
     }
   } catch (err) {
     console.error('Error sending document to telegram:', err);
@@ -3675,10 +3675,10 @@ app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (
 });
 
 // -------------------------------------------------------------
-// APIs: Ø³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ (Receipts)
+// APIs: سندات القبض (Receipts)
 // -------------------------------------------------------------
 
-// Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø³Ù†Ø¯Ø§Øª
+// جلب جميع السندات
 app.get('/api/receipts', async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
@@ -3713,7 +3713,7 @@ app.get('/api/receipts', async (req, res) => {
   }
 });
 
-// Ø¥Ù†Ø´Ø§Ø¡ Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ Ø¬Ø¯ÙŠØ¯
+// إنشاء سند قبض جديد
 app.post('/api/receipts', requireAuth, async (req, res) => {
   try {
     const {
@@ -3740,16 +3740,16 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
       : (rawEmployeeName || req.authSession?.userName || '');
 
     if (!employeeName || !employeeName.trim()) {
-      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ù…ÙˆØ¸Ù Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'اسم الموظف مطلوب' });
     }
     if (!customerName || !customerName.trim()) {
-      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø²Ø¨ÙˆÙ† Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'اسم الزبون مطلوب' });
     }
     if (!amount || parseFloat(amount) <= 0) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ù…Ø¨Ù„Øº ÙŠØ¬Ø¨ Ø£Ù† ÙŠÙƒÙˆÙ† Ø£ÙƒØ¨Ø± Ù…Ù† ØµÙØ±' });
+      return res.status(400).json({ success: false, error: 'المبلغ يجب أن يكون أكبر من صفر' });
     }
 
-    // â”€â”€â”€ ÙØ­Øµ ØªÙƒØ±Ø§Ø± Ø§Ù„Ø·Ù„Ø¨ (Idempotency) â”€â”€â”€
+    // ─── فحص تكرار الطلب (Idempotency) ───
     const parsedAmount = parseFloat(amount) || 0;
     const normMethod = String(paymentMethod || 'cash').toLowerCase();
     const parsedCashAmt = cashAmount !== undefined ? Math.max(0, parseFloat(cashAmount) || 0) : (normMethod === 'cash' ? parsedAmount : 0);
@@ -3776,7 +3776,7 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
     const receiptIdem = checkIdempotency(receiptFingerprint);
     if (receiptIdem.isDuplicate) {
       if (receiptIdem.status === 'completed') return res.json(receiptIdem.response);
-      return res.status(429).json({ success: false, error: 'Ø·Ù„Ø¨ Ù…Ù…Ø§Ø«Ù„ Ù‚ÙŠØ¯ Ø§Ù„Ù…Ø¹Ø§Ù„Ø¬Ø© Ø­Ø§Ù„ÙŠØ§Ù‹ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ø§Ù†ØªØ¸Ø§Ø± Ù„Ø­Ø¸Ø© Ø«Ù… Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© ÙÙ‚Ø·' });
+      return res.status(429).json({ success: false, error: 'طلب مماثل قيد المعالجة حالياً، يرجى الانتظار لحظة ثم المحاولة مرة واحدة فقط' });
     }
         const receipt = await dataStore.createReceipt({
       employeeName,
@@ -3797,7 +3797,7 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
       paymentMethod: normMethod
     });
 
-    // Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ù„Ù„Ø³Ù†Ø¯ Ø¨ØªÙ†Ø³ÙŠÙ‚ ÙˆØ§Ø¶Ø­
+    // إشعار تيليجرام للسند بتنسيق واضح
     const settings = await getServerSettingsWithTelegram();
     if (settings.telegramBotToken && settings.telegramChatId) {
       try {
@@ -3825,10 +3825,10 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// APIs: Ø¯Ù„ÙŠÙ„ Ø¯ÙŠÙˆÙ† ÙˆØ£Ø±ØµØ¯Ø© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† (Customers & Debts)
+// APIs: دليل ديون وأرصدة الزبائن (Customers & Debts)
 // -------------------------------------------------------------
 
-// Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙˆØ§Ù„Ø£Ø±ØµØ¯Ø© (Ù…Ø¹ Ø¥Ù…ÙƒØ§Ù†ÙŠØ© ØªØ¶Ù…ÙŠÙ† Ø§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ† ÙƒØ­Ø³Ø§Ø¨Ø§Øª)
+// جلب جميع الزبائن والأرصدة (مع إمكانية تضمين الموردين كحسابات)
 app.get('/api/customers', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
@@ -3942,12 +3942,12 @@ app.get('/api/suppliers', async (req, res) => {
   }
 });
 
-// Ø¥Ø¶Ø§ÙØ© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ø²Ø¨ÙˆÙ†
+// إضافة أو تعديل زبون
 app.post('/api/customers', requireAuth, async (req, res) => {
   try {
     const { id, systemNumber, name, phone, balance, notes } = req.body;
     if (!name || !name.trim()) {
-      return res.status(400).json({ success: false, error: 'Ø§Ø³Ù… Ø§Ù„Ø²Ø¨ÙˆÙ† Ù…Ø·Ù„ÙˆØ¨' });
+      return res.status(400).json({ success: false, error: 'اسم الزبون مطلوب' });
     }
     const saved = await dataStore.saveCustomer({ id, systemNumber, name, phone, balance, notes });
     res.json({ success: true, customer: saved });
@@ -3956,12 +3956,12 @@ app.post('/api/customers', requireAuth, async (req, res) => {
   }
 });
 
-// Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ø¬Ù…Ø§Ø¹ÙŠ Ù…Ù† CSV
+// استيراد جماعي من CSV
 app.post('/api/customers/bulk', requireAdmin, async (req, res) => {
   try {
     const { customers } = req.body;
     if (!Array.isArray(customers) || customers.length === 0) {
-      return res.status(400).json({ success: false, error: 'Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙØ§Ø±ØºØ©' });
+      return res.status(400).json({ success: false, error: 'قائمة الزبائن فارغة' });
     }
     const result = await dataStore.importCustomersBulk(customers);
     res.json({ success: true, ...result });
@@ -3970,16 +3970,16 @@ app.post('/api/customers/bulk', requireAdmin, async (req, res) => {
   }
 });
 
-// Ø§Ø³ØªÙŠØ±Ø§Ø¯ Ù…Ù„Ù Excel Ø£Ùˆ CSV Ù„Ù„Ø²Ø¨Ø§Ø¦Ù†
+// استيراد ملف Excel أو CSV للزبائن
 app.post('/api/customers/upload-excel', requireAdmin, pdfUpload.single('file'), async (req, res) => {
   try {
     if (!req.file || !req.file.buffer) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø§Ø³ØªÙ„Ø§Ù… Ø£ÙŠ Ù…Ù„Ù' });
+      return res.status(400).json({ success: false, error: 'لم يتم استلام أي ملف' });
     }
 
     const parsed = excelParser.parseCustomerExcel(req.file.buffer);
     if (!parsed || !parsed.customers || parsed.customers.length === 0) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø§Ù„Ø¹Ø«ÙˆØ± Ø¹Ù„Ù‰ Ø£ÙŠ Ø²Ø¨Ø§Ø¦Ù† ØµØ§Ù„Ø­ÙŠÙ† Ø¯Ø§Ø®Ù„ Ø§Ù„Ù…Ù„Ù' });
+      return res.status(400).json({ success: false, error: 'لم يتم العثور على أي زبائن صالحين داخل الملف' });
     }
 
     if (req.query.preview === 'true' || req.body.preview === 'true') {
@@ -3989,7 +3989,7 @@ app.post('/api/customers/upload-excel', requireAdmin, pdfUpload.single('file'), 
         parsedCount: parsed.count,
         summary: parsed.summary,
         sample: parsed.customers.slice(0, 10),
-        message: `ØªÙ… ØªØ­Ù„ÙŠÙ„ Ø§Ù„Ù…Ù„Ù Ø¨Ù†Ø¬Ø§Ø­! ØªÙ… Ø§Ù„Ø¹Ø«ÙˆØ± Ø¹Ù„Ù‰ ${parsed.count} Ø²Ø¨ÙˆÙ†.`
+        message: `تم تحليل الملف بنجاح! تم العثور على ${parsed.count} زبون.`
       });
     }
 
@@ -4002,20 +4002,20 @@ app.post('/api/customers/upload-excel', requireAdmin, pdfUpload.single('file'), 
       total: result.total,
       parsedCount: parsed.count,
       summary: parsed.summary,
-      message: `ØªÙ… Ø¨Ù†Ø¬Ø§Ø­ Ø§Ø³ØªÙŠØ±Ø§Ø¯ ÙˆØªØ­Ø¯ÙŠØ« ${parsed.count} Ø²Ø¨ÙˆÙ† Ù…Ø¹ Ø£Ø±ØµØ¯ØªÙ‡Ù… Ø¨Ø§Ù„Ù†Ø¸Ø§Ù…!`
+      message: `تم بنجاح استيراد وتحديث ${parsed.count} زبون مع أرصدتهم بالنظام!`
     });
   } catch (err) {
     console.error('Excel upload error:', err);
-    res.status(400).json({ success: false, error: 'Ø®Ø·Ø£ ÙÙŠ Ù…Ø¹Ø§Ù„Ø¬Ø© Ù…Ù„Ù Ø§Ù„Ø¥ÙƒØ³Ù„: ' + err.message });
+    res.status(400).json({ success: false, error: 'خطأ في معالجة ملف الإكسل: ' + err.message });
   }
 });
 
-// ØªØ­Ù…ÙŠÙ„ Ù†Ù…ÙˆØ°Ø¬ Excel ÙØ§Ø±Øº Ø§Ø³ØªØ±Ø´Ø§Ø¯ÙŠ Ù„ØªØ¹Ø¨Ø¦Ø© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†
+// تحميل نموذج Excel فارغ استرشادي لتعبئة الزبائن
 app.get('/api/customers/download-template', (req, res) => {
   try {
     const buffer = excelParser.generateCustomerTemplate();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    const safeName = encodeURIComponent('Ù†Ù…ÙˆØ°Ø¬_Ø§Ø³ØªÙŠØ±Ø§Ø¯_Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†.xlsx');
+    const safeName = encodeURIComponent('نموذج_استيراد_الزبائن.xlsx');
     res.setHeader('Content-Disposition', `attachment; filename="customers_template.xlsx"; filename*=UTF-8''${safeName}`);
     res.send(buffer);
   } catch (err) {
@@ -4024,7 +4024,7 @@ app.get('/api/customers/download-template', (req, res) => {
   }
 });
 
-// Ø¬Ù„Ø¨ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ø²Ø¨ÙˆÙ† ØªÙØµÙŠÙ„ÙŠ
+// جلب كشف حساب زبون تفصيلي
 // جلب كشف حساب مورد تفصيلي
 app.get('/api/suppliers/:id/statement', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -4073,7 +4073,7 @@ app.get('/api/customers/:id/statement', async (req, res) => {
     const filterType = req.query.type || 'all'; // 'all','invoices','vouchers','receipts','payments'
     const statement = dataStore.getCustomerStatement(req.params.id, { fromDate, toDate, sortOrder, filterType });
     if (!statement) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„Ø²Ø¨ÙˆÙ† ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'الزبون غير موجود' });
     }
     res.json({ success: true, statement });
   } catch (err) {
@@ -4081,37 +4081,37 @@ app.get('/api/customers/:id/statement', async (req, res) => {
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ø§Ù„Ø²Ø¨ÙˆÙ† Ø§Ù„Ø±Ø³Ù…ÙŠ Ù…Ø¹ Ù…Ù„Ù PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال كشف حساب الزبون الرسمي مع ملف PDF لتيليجرام
 app.post('/api/customers/:id/send-statement-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
     const statement = dataStore.getCustomerStatement(req.params.id);
     if (!statement) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„Ø²Ø¨ÙˆÙ† ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'الزبون غير موجود' });
     }
 
-    // 1. Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø³Ø§Ù„Ø© Ø§Ù„Ù†ØµÙŠØ©
+    // 1. إرسال الرسالة النصية
     await telegramService.sendCustomerStatementNotification(statement.customer, statement.summary, settings);
 
-    // 2. Ø¥Ø±ÙØ§Ù‚ Ù…Ù„Ù PDF
+    // 2. إرفاق ملف PDF
     if (req.file && req.file.buffer) {
-      const fileName = req.file.originalname || `ÙƒØ´Ù_Ø­Ø³Ø§Ø¨_${statement.customer.name.replace(/\s+/g, '_')}.pdf`;
-      const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
+      const fileName = req.file.originalname || `كشف_حساب_${statement.customer.name.replace(/\s+/g, '_')}.pdf`;
+      const cur = settings.currency || 'شيكل';
       const bal = parseFloat(statement.customer.balance) || 0;
-      const balText = bal > 0 ? `Ø¯ÙŠÙ† Ø¹Ù„ÙŠÙ‡: ${bal.toLocaleString('en-US')} ${cur}` : (bal < 0 ? `Ø±ØµÙŠØ¯ Ù„Ù‡: ${Math.abs(bal).toLocaleString('en-US')} ${cur}` : `Ø±ØµÙŠØ¯ Ø®Ø§Ù„Øµ`);
+      const balText = bal > 0 ? `دين عليه: ${bal.toLocaleString('en-US')} ${cur}` : (bal < 0 ? `رصيد له: ${Math.abs(bal).toLocaleString('en-US')} ${cur}` : `رصيد خالص`);
 
       const caption = 
-`ðŸ“„ <b>ÙƒØ´Ù Ø­Ø³Ø§Ø¨ ØªÙØµÙŠÙ„ÙŠ Ù…Ø¹ØªÙ…Ø¯ (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-ðŸ‘¤ <b>Ø§Ù„Ø²Ø¨ÙˆÙ†:</b> ${statement.customer.name} (Ø­Ø³Ø§Ø¨ #${statement.customer.systemNumber || '--'})
-ðŸ’° <b>Ø§Ù„Ø±ØµÙŠØ¯:</b> <b>${balText}</b>
-ðŸ“… <b>Ø§Ù„ØªØ§Ø±ÙŠØ®:</b> ${formatServerDateTime(new Date())}
-<i>ðŸ“Ž Ù…Ø±ÙÙ‚ Ø£Ø¹Ù„Ø§Ù‡ Ù…Ù„Ù ÙƒØ´Ù Ø§Ù„Ø­Ø³Ø§Ø¨ Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø¬Ø§Ù‡Ø² Ù„Ù„Ø·Ø¨Ø§Ø¹Ø© ÙˆØ§Ù„ØªØ¯Ù‚ÙŠÙ‚.</i>`;
+`📄 <b>كشف حساب تفصيلي معتمد (ملف PDF رسمي)</b>
+🏢 <b>${settings.companyName || 'رامز عطاطرة'}</b>
+━━━━━━━━━━━━━━━━━━
+👤 <b>الزبون:</b> ${statement.customer.name} (حساب #${statement.customer.systemNumber || '--'})
+💰 <b>الرصيد:</b> <b>${balText}</b>
+📅 <b>التاريخ:</b> ${formatServerDateTime(new Date())}
+<i>📎 مرفق أعلاه ملف كشف الحساب الرسمي المعتمد جاهز للطباعة والتدقيق.</i>`;
 
       await telegramService.sendDocument(
         settings.telegramBotToken,
@@ -4123,19 +4123,19 @@ app.post('/api/customers/:id/send-statement-telegram', pdfUpload.single('pdfFile
       );
     }
 
-    res.json({ success: true, message: `ØªÙ… Ø¥Ø±Ø³Ø§Ù„ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ "${statement.customer.name}" Ù…Ø¹ Ù…Ù„Ù Ø§Ù„Ù€ PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­!` });
+    res.json({ success: true, message: `تم إرسال كشف حساب "${statement.customer.name}" مع ملف الـ PDF لتيليجرام بنجاح!` });
   } catch (err) {
     console.error('Send statement error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ ÙƒØ´Ù Ø´Ø§Ù…Ù„ Ù„Ø¯ÙŠÙˆÙ† ÙˆØ£Ø±ØµØ¯Ø© ÙƒØ§ÙØ© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† Ù…Ø¹ Ù…Ù„Ù PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال كشف شامل لديون وأرصدة كافة الزبائن مع ملف PDF لتيليجرام
 app.post('/api/customers/send-debts-report-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
     const { totalDebit, totalCredit, netBalance, countDebtors, countCreditors, countSettled, totalCount } = req.body;
@@ -4150,22 +4150,22 @@ app.post('/api/customers/send-debts-report-telegram', pdfUpload.single('pdfFile'
       totalCount: parseInt(totalCount) || 0
     };
 
-    // 1. Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø³Ø§Ù„Ø© Ø§Ù„Ù†ØµÙŠØ©
+    // 1. إرسال الرسالة النصية
     await telegramService.sendCustomerDebtsReportNotification(reportData, settings);
 
-    // 2. Ø¥Ø±ÙØ§Ù‚ Ù…Ù„Ù PDF
+    // 2. إرفاق ملف PDF
     if (req.file && req.file.buffer) {
-      const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
-      const fileName = req.file.originalname || `ÙƒØ´Ù_Ø¯ÙŠÙˆÙ†_Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†_${Date.now()}.pdf`;
+      const cur = settings.currency || 'شيكل';
+      const fileName = req.file.originalname || `كشف_ديون_الزبائن_${Date.now()}.pdf`;
       const caption = 
-`ðŸ“„ <b>ØªÙ‚Ø±ÙŠØ± Ø¯ÙŠÙˆÙ† ÙˆØ£Ø±ØµØ¯Ø© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ ÙƒØ§Ù…Ù„)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-ðŸ‘¥ <b>Ø¹Ø¯Ø¯ Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†:</b> <b>${reportData.totalCount} Ø²Ø¨ÙˆÙ†</b>
-ðŸ”´ <b>Ø§Ù„Ø¯ÙŠÙˆÙ† Ø§Ù„ØªÙŠ Ø¹Ù„ÙŠÙ‡Ù…:</b> <b>${reportData.totalDebit.toLocaleString('en-US')} ${cur}</b>
-ðŸ”µ <b>Ø§Ù„Ø¯ÙŠÙˆÙ† Ø§Ù„ØªÙŠ Ù„Ù‡Ù…:</b> <b>${reportData.totalCredit.toLocaleString('en-US')} ${cur}</b>
-ðŸ“… <b>Ø§Ù„ÙˆÙ‚Øª:</b> ${formatServerDateTime(new Date())}
-<i>ðŸ“Ž Ù…Ø±ÙÙ‚ Ø£Ø¹Ù„Ø§Ù‡ Ø§Ù„Ø¬Ø¯ÙˆÙ„ Ø§Ù„ÙƒØ§Ù…Ù„ Ù„ÙƒØ§ÙØ© Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙˆØ£Ø±ØµØ¯ØªÙ‡Ù….</i>`;
+`📄 <b>تقرير ديون وأرصدة الزبائن (ملف PDF رسمي كامل)</b>
+🏢 <b>${settings.companyName || 'رامز عطاطرة'}</b>
+━━━━━━━━━━━━━━━━━━
+👥 <b>عدد الزبائن:</b> <b>${reportData.totalCount} زبون</b>
+🔴 <b>الديون التي عليهم:</b> <b>${reportData.totalDebit.toLocaleString('en-US')} ${cur}</b>
+🔵 <b>الديون التي لهم:</b> <b>${reportData.totalCredit.toLocaleString('en-US')} ${cur}</b>
+📅 <b>الوقت:</b> ${formatServerDateTime(new Date())}
+<i>📎 مرفق أعلاه الجدول الكامل لكافة الزبائن وأرصدتهم.</i>`;
 
       await telegramService.sendDocument(
         settings.telegramBotToken,
@@ -4177,25 +4177,25 @@ app.post('/api/customers/send-debts-report-telegram', pdfUpload.single('pdfFile'
       );
     }
 
-    res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ ÙƒØ´Ù Ø¯ÙŠÙˆÙ† Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙˆÙ…Ù„Ù Ø§Ù„Ù€ PDF Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­!' });
+    res.json({ success: true, message: 'تم إرسال كشف ديون الزبائن وملف الـ PDF إلى تيليجرام بنجاح!' });
   } catch (err) {
     console.error('Send debts report error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ù…Ø§Ù„ÙŠ ÙˆØ§Ù„Ø£Ø±Ø¨Ø§Ø­ ÙƒÙ…Ù„Ù PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال التقرير المالي والأرباح كملف PDF لتيليجرام
 app.post('/api/financial-report/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
     const { periodTitle, totalSales, totalCost, totalProfit, profitMargin, invoiceCount } = req.body;
 
     const reportData = {
-      periodTitle: periodTitle || 'ÙƒØ§Ù…Ù„ Ø§Ù„ÙØªØ±Ø©',
+      periodTitle: periodTitle || 'كامل الفترة',
       totalSales: parseFloat(totalSales) || 0,
       totalCost: parseFloat(totalCost) || 0,
       totalProfit: parseFloat(totalProfit) || 0,
@@ -4203,22 +4203,22 @@ app.post('/api/financial-report/send-pdf-telegram', pdfUpload.single('pdfFile'),
       invoiceCount: parseInt(invoiceCount) || 0
     };
 
-    // 1. Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø³Ø§Ù„Ø© Ø§Ù„Ù†ØµÙŠØ© Ø§Ù„ØªÙ„Ø®ÙŠØµÙŠØ©
+    // 1. إرسال الرسالة النصية التلخيصية
     await telegramService.sendFinancialReportNotification(reportData, settings);
 
-    // 2. Ø¥Ø±ÙØ§Ù‚ Ù…Ù„Ù PDF
+    // 2. إرفاق ملف PDF
     if (req.file && req.file.buffer) {
-      const fileName = req.file.originalname || `ØªÙ‚Ø±ÙŠØ±_Ù…Ø§Ù„ÙŠ_${Date.now()}.pdf`;
-      const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
+      const fileName = req.file.originalname || `تقرير_مالي_${Date.now()}.pdf`;
+      const cur = settings.currency || 'شيكل';
       const caption = 
-`ðŸ“„ <b>Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ù…Ø§Ù„ÙŠ ÙˆØ§Ù„Ø£Ø±Ø¨Ø§Ø­ Ø§Ù„ØªÙ†ÙÙŠØ°ÙŠ (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-â±ï¸ <b>Ø§Ù„ÙØªØ±Ø©:</b> <b>${reportData.periodTitle}</b>
-ðŸ’µ <b>Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª:</b> <b>${reportData.totalSales.toLocaleString('en-US')} ${cur}</b>
-ðŸ“ˆ <b>ØµØ§ÙÙŠ Ø§Ù„Ø±Ø¨Ø­:</b> ðŸŸ¢ <b>+${reportData.totalProfit.toLocaleString('en-US')} ${cur}</b> (${reportData.profitMargin}%)
-ðŸ“… <b>ØªØ§Ø±ÙŠØ® Ø§Ù„Ø¥ØµØ¯Ø§Ø±:</b> ${formatServerDateTime(new Date())}
-<i>ðŸ“Ž Ù…Ø±ÙÙ‚ Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ù…Ø§Ù„ÙŠ Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ø´Ø§Ù…Ù„ Ø¨ØµÙŠØºØ© PDF.</i>`;
+`📄 <b>التقرير المالي والأرباح التنفيذي (ملف PDF رسمي)</b>
+🏢 <b>${settings.companyName || 'رامز عطاطرة'}</b>
+━━━━━━━━━━━━━━━━━━
+⏱️ <b>الفترة:</b> <b>${reportData.periodTitle}</b>
+💵 <b>إجمالي المبيعات:</b> <b>${reportData.totalSales.toLocaleString('en-US')} ${cur}</b>
+📈 <b>صافي الربح:</b> 🟢 <b>+${reportData.totalProfit.toLocaleString('en-US')} ${cur}</b> (${reportData.profitMargin}%)
+📅 <b>تاريخ الإصدار:</b> ${formatServerDateTime(new Date())}
+<i>📎 مرفق التقرير المالي الرسمي الشامل بصيغة PDF.</i>`;
 
       await telegramService.sendDocument(
         settings.telegramBotToken,
@@ -4230,65 +4230,65 @@ app.post('/api/financial-report/send-pdf-telegram', pdfUpload.single('pdfFile'),
       );
     }
 
-    res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„ØªÙ‚Ø±ÙŠØ± Ø§Ù„Ù…Ø§Ù„ÙŠ ÙˆÙ…Ù„Ù Ø§Ù„Ù€ PDF Ø¥Ù„Ù‰ ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­!' });
+    res.json({ success: true, message: 'تم إرسال التقرير المالي وملف الـ PDF إلى تيليجرام بنجاح!' });
   } catch (err) {
     console.error('Financial report send error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ Ù…Ø¹ Ù…Ù„Ù PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال سند قبض مع ملف PDF لتيليجرام
 app.post('/api/receipts/:id/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
     const receipts = dataStore.getReceipts();
     const receipt = receipts.find(r => r.id === req.params.id || String(r.receiptNumber) === String(req.params.id));
     if (!receipt) {
-      return res.status(404).json({ success: false, error: 'Ø³Ù†Ø¯ Ø§Ù„Ù‚Ø¨Ø¶ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'سند القبض غير موجود' });
     }
 
-    // 1. Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø³Ø§Ù„Ø© Ø§Ù„Ù†ØµÙŠØ© Ù„Ù„Ø³Ù†Ø¯
+    // 1. إرسال الرسالة النصية للسند
     await telegramService.sendReceiptNotification(receipt, settings);
 
-    // 2. Ø¥Ø±ÙØ§Ù‚ Ù…Ù„Ù PDF
+    // 2. إرفاق ملف PDF
     if (req.file && req.file.buffer) {
-      const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
+      const cur = settings.currency || 'شيكل';
       const isSupp = Boolean(receipt.isSupplier || receipt.accountType === 'supplier');
       const remBal = parseFloat(receipt.remainingBalance) || 0;
       let remText = '';
       if (isSupp) {
-        if (remBal > 0) remText = `â³ <b>Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ù„Ù‡ Ø¨Ø°Ù…ØªÙ†Ø§:</b> <b>${Number(remBal).toLocaleString('en-US')} ${cur}</b>`;
-        else if (remBal < 0) remText = `â³ <b>Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù„ÙŠÙ‡ Ù„Ù†Ø§:</b> <b>${Number(Math.abs(remBal)).toLocaleString('en-US')} ${cur}</b>`;
-        else remText = `â³ <b>Ø§Ù„Ø±ØµÙŠØ¯ Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ:</b> <b>0 ${cur} (ØªÙ… ØªØ³Ø¯ÙŠØ¯ ÙƒØ§Ù…Ù„ Ø§Ù„Ø­Ø³Ø§Ø¨)</b>`;
+        if (remBal > 0) remText = `⏳ <b>المتبقي له بذمتنا:</b> <b>${Number(remBal).toLocaleString('en-US')} ${cur}</b>`;
+        else if (remBal < 0) remText = `⏳ <b>المتبقي عليه لنا:</b> <b>${Number(Math.abs(remBal)).toLocaleString('en-US')} ${cur}</b>`;
+        else remText = `⏳ <b>الرصيد المتبقي:</b> <b>0 ${cur} (تم تسديد كامل الحساب)</b>`;
       } else {
-        if (remBal > 0) remText = `â³ <b>Ø§Ù„Ù…Ø¨Ù„Øº Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ Ø¹Ù„ÙŠÙ‡:</b> <b>${Number(remBal).toLocaleString('en-US')} ${cur}</b>`;
-        else if (remBal < 0) remText = `â³ <b>Ø±ØµÙŠØ¯ Ø¯Ø§Ø¦Ù† Ù„Ù„Ø²Ø¨ÙˆÙ†:</b> <b>${Number(Math.abs(remBal)).toLocaleString('en-US')} ${cur}</b>`;
-        else remText = `â³ <b>Ø§Ù„Ù…Ø¨Ù„Øº Ø§Ù„Ù…ØªØ¨Ù‚ÙŠ:</b> <b>0 ${cur} (ØªÙ… Ø§Ù„Ø³Ø¯Ø§Ø¯ Ø¨Ø§Ù„ÙƒØ§Ù…Ù„)</b>`;
+        if (remBal > 0) remText = `⏳ <b>المبلغ المتبقي عليه:</b> <b>${Number(remBal).toLocaleString('en-US')} ${cur}</b>`;
+        else if (remBal < 0) remText = `⏳ <b>رصيد دائن للزبون:</b> <b>${Number(Math.abs(remBal)).toLocaleString('en-US')} ${cur}</b>`;
+        else remText = `⏳ <b>المبلغ المتبقي:</b> <b>0 ${cur} (تم السداد بالكامل)</b>`;
       }
 
-      const fileName = req.file.originalname || (isSupp ? `Ø³Ù†Ø¯_ØµØ±Ù_${receipt.receiptNumber}.pdf` : `Ø³Ù†Ø¯_Ù‚Ø¨Ø¶_${receipt.receiptNumber}.pdf`);
+      const fileName = req.file.originalname || (isSupp ? `سند_صرف_${receipt.receiptNumber}.pdf` : `سند_قبض_${receipt.receiptNumber}.pdf`);
       const caption = isSupp ?
-`ðŸ“„ <b>Ø³Ù†Ø¯ ØµØ±Ù Ù„Ù…ÙˆØ±Ø¯ Ù…Ø¹ØªÙ…Ø¯ #${receipt.receiptNumber} (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-ðŸ¢ <b>Ø§Ù„Ù…ÙˆØ±Ø¯:</b> ${receipt.customerName}
-ðŸ’µ <b>Ø§Ù„Ù…Ø¨Ù„Øº Ø§Ù„Ù…ØµØ±ÙˆÙ:</b> ðŸ”´ <b>${Number(receipt.amount || 0).toLocaleString('en-US')} ${cur}</b>
+`📄 <b>سند صرف لمورد معتمد #${receipt.receiptNumber} (ملف PDF رسمي)</b>
+🏢 <b>${settings.companyName || 'رامز عطاطرة'}</b>
+━━━━━━━━━━━━━━━━━━
+🏢 <b>المورد:</b> ${receipt.customerName}
+💵 <b>المبلغ المصروف:</b> 🔴 <b>${Number(receipt.amount || 0).toLocaleString('en-US')} ${cur}</b>
 ${remText}
-ðŸ“… <b>Ø§Ù„ØªØ§Ø±ÙŠØ®:</b> ${formatServerDateTime(receipt.createdAt)}
-<i>ðŸ“Ž Ù…Ø±ÙÙ‚ Ø£Ø¹Ù„Ø§Ù‡ Ù…Ù„Ù Ø³Ù†Ø¯ Ø§Ù„ØµØ±Ù Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø¨ØµÙŠØºØ© PDF.</i>`
+📅 <b>التاريخ:</b> ${formatServerDateTime(receipt.createdAt)}
+<i>📎 مرفق أعلاه ملف سند الصرف الرسمي المعتمد بصيغة PDF.</i>`
 :
-`ðŸ“„ <b>Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ Ù…Ø§Ù„ÙŠ Ù…Ø¹ØªÙ…Ø¯ #${receipt.receiptNumber} (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø±Ø§Ù…Ø² Ø¹Ø·Ø§Ø·Ø±Ø©'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-ðŸ‘¤ <b>Ø§Ù„Ø²Ø¨ÙˆÙ†:</b> ${receipt.customerName}
-ðŸ’° <b>Ø§Ù„Ù…Ø¨Ù„Øº Ø§Ù„Ù…Ù‚Ø¨ÙˆØ¶:</b> ðŸŸ¢ <b>${Number(receipt.amount || 0).toLocaleString('en-US')} ${cur}</b>
+`📄 <b>سند قبض مالي معتمد #${receipt.receiptNumber} (ملف PDF رسمي)</b>
+🏢 <b>${settings.companyName || 'رامز عطاطرة'}</b>
+━━━━━━━━━━━━━━━━━━
+👤 <b>الزبون:</b> ${receipt.customerName}
+💰 <b>المبلغ المقبوض:</b> 🟢 <b>${Number(receipt.amount || 0).toLocaleString('en-US')} ${cur}</b>
 ${remText}
-ðŸ“… <b>Ø§Ù„ØªØ§Ø±ÙŠØ®:</b> ${formatServerDateTime(receipt.createdAt)}
-<i>ðŸ“Ž Ù…Ø±ÙÙ‚ Ø£Ø¹Ù„Ø§Ù‡ Ù…Ù„Ù Ø³Ù†Ø¯ Ø§Ù„Ù‚Ø¨Ø¶ Ø§Ù„Ø±Ø³Ù…ÙŠ Ø§Ù„Ù…Ø¹ØªÙ…Ø¯ Ø¨ØµÙŠØºØ© PDF.</i>`;
+📅 <b>التاريخ:</b> ${formatServerDateTime(receipt.createdAt)}
+<i>📎 مرفق أعلاه ملف سند القبض الرسمي المعتمد بصيغة PDF.</i>`;
 
       await telegramService.sendDocument(
         settings.telegramBotToken,
@@ -4300,14 +4300,14 @@ ${remText}
       );
     }
 
-    res.json({ success: true, message: `ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø³Ù†Ø¯ Ø§Ù„Ù‚Ø¨Ø¶ #${receipt.receiptNumber} ÙˆÙ…Ù„Ù Ø§Ù„Ù€ PDF Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­!` });
+    res.json({ success: true, message: `تم إرسال سند القبض #${receipt.receiptNumber} وملف الـ PDF لتيليجرام بنجاح!` });
   } catch (err) {
     console.error('Receipt send error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Ø­Ø°Ù Ø²Ø¨ÙˆÙ†
+// حذف زبون
 app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
   try {
     const deleted = await dataStore.deleteCustomer(req.params.id);
@@ -4325,12 +4325,12 @@ app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ ØªØ°ÙƒÙŠØ± Ø§Ø³ØªØ­Ù‚Ø§Ù‚ Ø¯ÙØ¹Ø© Ù…Ø§Ù„ÙŠØ© Ù„Ø²Ø¨ÙˆÙ† Ø¹Ø¨Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ù…Ø¹ Ù…Ø±ÙÙ‚ PDF Ø§Ø®ØªÙŠØ§Ø±ÙŠ
+// إرسال تذكير استحقاق دفعة مالية لزبون عبر تيليجرام مع مرفق PDF اختياري
 app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… (Bot Token Ø£Ùˆ Chat ID) Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام (Bot Token أو Chat ID) بعد' });
     }
 
     const customers = dataStore.getCustomers();
@@ -4338,15 +4338,15 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
     const customer = customers.find(c => String(c.id).trim() === strId || String(c.systemNumber || '').trim() === strId);
 
     if (!customer) {
-      return res.status(404).json({ success: false, error: 'Ø§Ù„Ø²Ø¨ÙˆÙ† ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ ÙÙŠ Ø§Ù„Ù†Ø¸Ø§Ù…' });
+      return res.status(404).json({ success: false, error: 'الزبون غير موجود في النظام' });
     }
 
     const debt = parseFloat(customer.balance) || 0;
     if (debt <= 0) {
-      return res.status(400).json({ success: false, error: 'Ø§Ù„Ø²Ø¨ÙˆÙ† Ù„ÙŠØ³ Ø¹Ù„ÙŠÙ‡ Ø£ÙŠ Ø¯ÙŠÙˆÙ† Ù…Ø³ØªØ­Ù‚Ø© (Ø±ØµÙŠØ¯Ù‡ Ù…Ø³Ø¯Ø¯ Ø¨Ø§Ù„ÙƒØ§Ù…Ù„)' });
+      return res.status(400).json({ success: false, error: 'الزبون ليس عليه أي ديون مستحقة (رصيده مسدد بالكامل)' });
     }
 
-    // Ø¬Ù„Ø¨ Ø¢Ø®Ø± Ø³Ù†Ø¯ Ù‚Ø¨Ø¶ Ù…Ø³Ø¬Ù„ Ù„Ù„Ø²Ø¨ÙˆÙ†
+    // جلب آخر سند قبض مسجل للزبون
     const receipts = dataStore.getReceipts();
     const custReceipts = receipts.filter(r => 
       (customer.id && r.customerId === customer.id) ||
@@ -4364,7 +4364,7 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
       daysSinceLastReceipt = Math.floor((Date.now() - new Date(customer.createdAt || Date.now()).getTime()) / (1000 * 60 * 60 * 24));
     }
 
-    // 1. Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ø±Ø³Ø§Ù„Ø© Ø§Ù„Ù†ØµÙŠØ© Ø§Ù„ØªÙˆØ¶ÙŠØ­ÙŠØ©
+    // 1. إرسال الرسالة النصية التوضيحية
     const textResult = await telegramService.sendCustomerReminderNotification({
       customer,
       debt,
@@ -4373,15 +4373,15 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
       settings
     });
 
-    // 2. Ø¥Ø°Ø§ ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ù…Ù„Ù PDF Ù„ÙƒØ´Ù Ø§Ù„Ø­Ø³Ø§Ø¨ØŒ ÙŠØªÙ… Ø¥Ø±ÙØ§Ù‚Ù‡
+    // 2. إذا تم إرسال ملف PDF لكشف الحساب، يتم إرفاقه
     if (req.file && req.file.buffer) {
-      const fileName = req.file.originalname || `ÙƒØ´Ù_Ø­Ø³Ø§Ø¨_${customer.name.replace(/\s+/g, '_')}.pdf`;
-      const cur = settings.currency || 'Ø´ÙŠÙƒÙ„';
+      const fileName = req.file.originalname || `كشف_حساب_${customer.name.replace(/\s+/g, '_')}.pdf`;
+      const cur = settings.currency || 'شيكل';
       const caption = 
-`ðŸ“„ <b>ÙƒØ´Ù Ø­Ø³Ø§Ø¨ ÙˆØ¥Ø´Ø¹Ø§Ø± Ø§Ø³ØªØ­Ù‚Ø§Ù‚ Ø¯ÙØ¹Ø© (Ù…Ù„Ù PDF Ø±Ø³Ù…ÙŠ)</b>
-ðŸ‘¤ <b>Ø§Ù„Ø²Ø¨ÙˆÙ†:</b> ${customer.name} (Ø­Ø³Ø§Ø¨ #${customer.systemNumber || '--'})
-ðŸ’° <b>Ø§Ù„Ø¯ÙŠÙ† Ø§Ù„Ù…Ø³ØªØ­Ù‚:</b> ${debt.toLocaleString('en-US')} ${cur}
-â³ <b>Ø¢Ø®Ø± Ø¯ÙØ¹Ø©:</b> ${lastReceipt ? `Ù…Ù†Ø° ${daysSinceLastReceipt} ÙŠÙˆÙ…Ø§Ù‹` : 'Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ø³Ø¯Ø§Ø¯ Ø³Ø§Ø¨Ù‚'}`;
+`📄 <b>كشف حساب وإشعار استحقاق دفعة (ملف PDF رسمي)</b>
+👤 <b>الزبون:</b> ${customer.name} (حساب #${customer.systemNumber || '--'})
+💰 <b>الدين المستحق:</b> ${debt.toLocaleString('en-US')} ${cur}
+⏳ <b>آخر دفعة:</b> ${lastReceipt ? `منذ ${daysSinceLastReceipt} يوماً` : 'لا يوجد سداد سابق'}`;
 
       await telegramService.sendDocument(
         settings.telegramBotToken,
@@ -4395,7 +4395,7 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
 
     res.json({
       success: true,
-      message: `ØªÙ… Ø¥Ø±Ø³Ø§Ù„ ØªØ°ÙƒÙŠØ± Ø§Ø³ØªØ­Ù‚Ø§Ù‚ Ø§Ù„Ø¯ÙØ¹Ø© Ù„Ù„Ø²Ø¨ÙˆÙ† "${customer.name}" Ø¹Ø¨Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­!`
+      message: `تم إرسال تذكير استحقاق الدفعة للزبون "${customer.name}" عبر تيليجرام بنجاح!`
     });
   } catch (err) {
     console.error('Error sending customer reminder:', err);
@@ -4404,7 +4404,7 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
 });
 
 
-// Ø­Ø°Ù Ø³Ù†Ø¯ Ù‚Ø¨Ø¶
+// حذف سند قبض
 app.delete('/api/receipts/:id', requireAdmin, async (req, res) => {
   try {
     const existingChecks = typeof dataStore.getReceiptChecks === 'function'
@@ -4429,10 +4429,10 @@ app.delete('/api/receipts/:id', requireAdmin, async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// APIs: Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ§Ù„Ø¥Ø­ØµØ§Ø¦ÙŠØ§Øª
+// APIs: إعادة تعيين بيانات المبيعات والإحصائيات
 // -------------------------------------------------------------
 
-// Ø¥Ø¹Ø§Ø¯Ø© ØªØ¹ÙŠÙŠÙ† Ø¬Ù…ÙŠØ¹ Ø§Ù„ÙÙˆØ§ØªÙŠØ± ÙˆØ³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ (Ù…Ø¹ Ø§Ù„Ø§Ø­ØªÙØ§Ø¸ Ø¨Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª ÙˆØ§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª)
+// إعادة تعيين جميع الفواتير وسندات القبض (مع الاحتفاظ بالمنتجات والإعدادات)
 app.post('/api/reset-sales', requireAdmin, async (req, res) => {
   try {
     const { confirmPhrase } = req.body;
@@ -4499,10 +4499,10 @@ app.post('/api/reset-sales', requireAdmin, async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// APIs: Ø§Ù„Ù†Ø³Ø® Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠ ÙˆØ­Ù…Ø§ÙŠØ© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª (Backup & Restore)
+// APIs: النسخ الاحتياطي وحماية البيانات (Backup & Restore)
 // -------------------------------------------------------------
 
-// Ø¬Ù„Ø¨ Ù‚Ø§Ø¦Ù…Ø© Ù…Ù„ÙØ§Øª Ø§Ù„Ù†Ø³Ø® Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠ
+// جلب قائمة ملفات النسخ الاحتياطي
 app.get('/api/backups', (req, res) => {
   try {
     const list = dataStore.getBackupList();
@@ -4512,24 +4512,24 @@ app.get('/api/backups', (req, res) => {
   }
 });
 
-// Ø¥Ù†Ø´Ø§Ø¡ Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¬Ø¯ÙŠØ¯Ø©
+// إنشاء نسخة احتياطية جديدة
 app.post('/api/backups/create', requireAdmin, (req, res) => {
   try {
     const label = req.body?.label || req.query?.label || 'manual';
     const result = dataStore.createBackup(label);
-    res.json({ success: true, backup: result, message: 'ØªÙ… Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¨Ù†Ø¬Ø§Ø­!' });
+    res.json({ success: true, backup: result, message: 'تم إنشاء النسخة الاحتياطية بنجاح!' });
   } catch (err) {
     console.error('Backup create error:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// ØªØ­Ù…ÙŠÙ„ Ù…Ù„Ù Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ©
+// تحميل ملف النسخة الاحتياطية
 app.get('/api/backups/download/:filename', (req, res) => {
   try {
     const filePath = dataStore.getBackupFilePath(req.params.filename);
     if (!filePath) {
-      return res.status(404).json({ success: false, error: 'Ù…Ù„Ù Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+      return res.status(404).json({ success: false, error: 'ملف النسخة الاحتياطية غير موجود' });
     }
     res.download(filePath, req.params.filename);
   } catch (err) {
@@ -4537,28 +4537,28 @@ app.get('/api/backups/download/:filename', (req, res) => {
   }
 });
 
-// Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© ÙÙˆØ±Ø§Ù‹ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…
+// إرسال النسخة الاحتياطية فوراً لتيليجرام
 app.post('/api/backups/send-telegram', async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… Ø¶Ø¨Ø· Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ø¹Ø¯' });
+      return res.status(400).json({ success: false, error: 'لم يتم ضبط إعدادات تيليجرام بعد' });
     }
 
     const backup = dataStore.createBackup('telegram_cloud');
     const buffer = fs.readFileSync(backup.filePath);
 
     const caption = 
-`ðŸ“¦ <b>Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø´Ø§Ù…Ù„Ø© Ù„Ù„Ù†Ø¸Ø§Ù… (Cloud Backup)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø´Ø±ÙƒØ© Ø£Ø¨Ùˆ Ø±Ø§Ù…Ø²'}</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-ðŸ“… <b>Ø§Ù„ÙˆÙ‚Øª:</b> ${formatServerDateTime(new Date())}
-ðŸ“¦ <b>Ø§Ù„Ø£ØµÙ†Ø§Ù:</b> <b>${backup.counts.products} ØµÙ†Ù</b>
-ðŸ§¾ <b>Ø§Ù„ÙÙˆØ§ØªÙŠØ±:</b> <b>${backup.counts.invoices} ÙØ§ØªÙˆØ±Ø©</b>
-ðŸ‘¥ <b>Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†:</b> <b>${backup.counts.customers} Ø²Ø¨ÙˆÙ†</b>
-ðŸ’° <b>Ø³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶:</b> <b>${backup.counts.receipts} Ø³Ù†Ø¯</b>
-â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
-<i>ðŸ”’ Ø§Ø­ØªÙØ¸ Ø¨Ù‡Ø°Ø§ Ø§Ù„Ù…Ù„Ù Ø¨Ø£Ù…Ø§Ù†ØŒ ÙŠØªÙŠØ­ Ù„Ùƒ Ø§Ø³ØªØ±Ø¬Ø§Ø¹ ÙƒØ§Ù…Ù„ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…ØªØ¬Ø± ÙÙŠ Ø£ÙŠ ÙˆÙ‚Øª Ø¨Ù†Ù‚Ø±Ø© Ø²Ø±.</i>`;
+`📦 <b>نسخة احتياطية شاملة للنظام (Cloud Backup)</b>
+🏢 <b>${settings.companyName || 'شركة أبو رامز'}</b>
+━━━━━━━━━━━━━━━━━━
+📅 <b>الوقت:</b> ${formatServerDateTime(new Date())}
+📦 <b>الأصناف:</b> <b>${backup.counts.products} صنف</b>
+🧾 <b>الفواتير:</b> <b>${backup.counts.invoices} فاتورة</b>
+👥 <b>الزبائن:</b> <b>${backup.counts.customers} زبون</b>
+💰 <b>سندات القبض:</b> <b>${backup.counts.receipts} سند</b>
+━━━━━━━━━━━━━━━━━━
+<i>🔒 احتفظ بهذا الملف بأمان، يتيح لك استرجاع كامل بيانات المتجر في أي وقت بنقرة زر.</i>`;
 
     const result = await telegramService.sendDocument(
       settings.telegramBotToken,
@@ -4570,9 +4570,9 @@ app.post('/api/backups/send-telegram', async (req, res) => {
     );
 
     if (result.ok) {
-      res.json({ success: true, message: 'ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­!' });
+      res.json({ success: true, message: 'تم إرسال النسخة الاحتياطية لتيليجرام بنجاح!' });
     } else {
-      res.status(500).json({ success: false, error: result.error || 'ØªØ¹Ø°Ø± Ø§Ù„Ø¥Ø±Ø³Ø§Ù„ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù…' });
+      res.status(500).json({ success: false, error: result.error || 'تعذر الإرسال لتيليجرام' });
     }
   } catch (err) {
     console.error('Send backup to telegram error:', err);
@@ -4580,7 +4580,7 @@ app.post('/api/backups/send-telegram', async (req, res) => {
   }
 });
 
-// Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ©
+// استعادة نسخة احتياطية
 app.post('/api/backups/restore', requireAdmin, pdfUpload.single('backupFile'), async (req, res) => {
   try {
     let payload = null;
@@ -4593,13 +4593,13 @@ app.post('/api/backups/restore', requireAdmin, pdfUpload.single('backupFile'), a
     } else if (req.body && req.body.filename) {
       const filePath = dataStore.getBackupFilePath(req.body.filename);
       if (!filePath) {
-        return res.status(404).json({ success: false, error: 'Ø§Ù„Ù…Ù„Ù ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯' });
+        return res.status(404).json({ success: false, error: 'الملف غير موجود' });
       }
       payload = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     }
 
     if (!payload || !payload.data) {
-      return res.status(400).json({ success: false, error: 'Ù…Ù„Ù Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ØªØ§Ù„Ù' });
+      return res.status(400).json({ success: false, error: 'ملف النسخة الاحتياطية غير صالح أو تالف' });
     }
 
     const restoreResult = await dataStore.restoreBackup(payload);
@@ -4609,25 +4609,25 @@ app.post('/api/backups/restore', requireAdmin, pdfUpload.single('backupFile'), a
       category: 'settings',
       details: { counts: restoreResult.counts }
     });
-    console.log(`âœ… ØªÙ… Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ù†Ø³Ø®Ø© Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¨Ù†Ø¬Ø§Ø­ ÙÙŠ: ${formatServerDateTime(new Date())}`);
+    console.log(`✅ تم استعادة نسخة احتياطية بنجاح في: ${formatServerDateTime(new Date())}`);
 
     res.json({
       success: true,
-      message: 'ØªÙ… Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø¨Ù†Ø¬Ø§Ø­!',
+      message: 'تم استعادة النسخة الاحتياطية بنجاح!',
       counts: restoreResult.counts
     });
   } catch (err) {
     console.error('Restore backup error:', err);
-    res.status(400).json({ success: false, error: 'ÙØ´Ù„ Ø§Ø³ØªØ¹Ø§Ø¯Ø© Ø§Ù„Ù†Ø³Ø®Ø©: ' + err.message });
+    res.status(400).json({ success: false, error: 'فشل استعادة النسخة: ' + err.message });
   }
 });
 
 // -------------------------------------------------------------
-// APIs: Ø¥Ø¯Ø§Ø±Ø© ÙˆØªØµÙ†ÙŠÙ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª Ø§Ù„Ø°ÙƒÙŠ (Smart Brand Classification)
+// APIs: إدارة وتصنيف الماركات الذكي (Smart Brand Classification)
 // -------------------------------------------------------------
 const brandClassifier = require('./brandClassifier');
 
-// Ø¬Ù„Ø¨ Ø§Ù„ØªØ¯Ù‚ÙŠÙ‚ Ø§Ù„ÙƒØ§Ù…Ù„ Ù„Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø£ØµÙ†Ø§Ù ÙˆØ§Ù„Ù…Ø§Ø±ÙƒØ§Øª
+// جلب التدقيق الكامل لجميع الأصناف والماركات
 app.get('/api/brands-classification/audit', async (req, res) => {
   try {
     const products = dataStore.getProducts();
@@ -4640,7 +4640,7 @@ app.get('/api/brands-classification/audit', async (req, res) => {
   }
 });
 
-// ÙØ­Øµ ØªØ¹Ø§Ø±Ø¶ Ø§Ù„Ù…Ø§Ø±ÙƒØ© Ø¹Ù†Ø¯ Ø¥Ø¶Ø§ÙØ© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ Ù…Ù†ØªØ¬ (Real-time conflict detection)
+// فحص تعارض الماركة عند إضافة أو تعديل منتج (Real-time conflict detection)
 app.post('/api/brands-classification/check-conflict', async (req, res) => {
   try {
     const { name, model, brand } = req.body;
@@ -4661,7 +4661,7 @@ app.post('/api/brands-classification/check-conflict', async (req, res) => {
   }
 });
 
-// ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„ØªØºÙŠÙŠØ±Ø§Øª Ø§Ù„Ù…Ø¹ØªÙ…Ø¯Ø© Ø¹Ù„Ù‰ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
+// تطبيق التغييرات المعتمدة على الماركات
 app.post('/api/brands-classification/apply', requireAdmin, async (req, res) => {
   try {
     const { items, allHighConfidence, editorName } = req.body;
@@ -4675,28 +4675,28 @@ app.post('/api/brands-classification/apply', requireAdmin, async (req, res) => {
     } else if (Array.isArray(items)) {
       itemsToUpdate = items;
     } else {
-      return res.status(400).json({ success: false, error: 'Ù„Ù… ÙŠØªÙ… ØªØ­Ø¯ÙŠØ¯ Ø£ÙŠ Ø£ØµÙ†Ø§Ù Ù„Ù„ØªØ­Ø¯ÙŠØ«' });
+      return res.status(400).json({ success: false, error: 'لم يتم تحديد أي أصناف للتحديث' });
     }
 
     if (itemsToUpdate.length === 0) {
-      return res.json({ success: true, updatedCount: 0, message: 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£ØµÙ†Ø§Ù Ù…Ø¤Ù‡Ù„Ø© Ù„Ù„ØªØ­Ø¯ÙŠØ«' });
+      return res.json({ success: true, updatedCount: 0, message: 'لا توجد أصناف مؤهلة للتحديث' });
     }
 
     const products = dataStore.getProducts().map(p => ({ ...p }));
     const result = await brandClassifier.applyBrandChanges(products, itemsToUpdate, editorName || 'مدير النظام');
 
-    // Ø­ÙØ¸ Ø³Ø­Ø§Ø¨ÙŠ Ø¯Ø§Ø¦Ù… ÙˆÙ…Ø¨Ø§Ø´Ø± ÙÙŠ Supabase Ø¹Ø¨Ø± dataStore
+    // حفظ سحابي دائم ومباشر في Supabase عبر dataStore
     const brandUpdates = itemsToUpdate.map(u => ({
       code: u.code,
       brand: u.proposedBrand,
       brandAr: u.proposedBrandAr
     }));
-    await dataStore.bulkUpdateBrands(brandUpdates, editorName || 'Ù…Ø¯ÙŠØ± Ø§Ù„Ù†Ø¸Ø§Ù…');
+    await dataStore.bulkUpdateBrands(brandUpdates, editorName || 'مدير النظام');
 
     res.json({
       success: true,
       ...result,
-      message: `ØªÙ… Ø¨Ù†Ø¬Ø§Ø­ ØªØ­Ø¯ÙŠØ« Ù…Ø§Ø±ÙƒØ§Øª ${result.updatedCount} ØµÙ†Ù ÙˆØ­ÙØ¸Ù‡Ø§ ÙÙŠ Ù‚Ø§Ø¹Ø¯Ø© Ø¨ÙŠØ§Ù†Ø§Øª Supabase Ø¨Ø´ÙƒÙ„ Ø¯Ø§Ø¦Ù….`
+      message: `تم بنجاح تحديث ماركات ${result.updatedCount} صنف وحفظها في قاعدة بيانات Supabase بشكل دائم.`
     });
   } catch (err) {
     console.error('Apply brand changes error:', err);
@@ -4704,7 +4704,7 @@ app.post('/api/brands-classification/apply', requireAdmin, async (req, res) => {
   }
 });
 
-// Ø§Ù„ØªØ±Ø§Ø¬Ø¹ Ø¹Ù† Ø¢Ø®Ø± Ø¹Ù…Ù„ÙŠØ© ØªØ¹Ø¯ÙŠÙ„ Ù„Ù„Ù…Ø§Ø±ÙƒØ§Øª
+// التراجع عن آخر عملية تعديل للماركات
 app.post('/api/brands-classification/rollback', requireAdmin, async (req, res) => {
   try {
     const result = await brandClassifier.rollbackLastChange(dataStore);
@@ -4718,7 +4718,7 @@ app.post('/api/brands-classification/rollback', requireAdmin, async (req, res) =
   }
 });
 
-// Ø¬Ù„Ø¨ Ù‚Ø§Ù…ÙˆØ³ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
+// جلب قاموس الماركات
 app.get('/api/brands-classification/dictionary', async (req, res) => {
   try {
     const dict = await brandClassifier.loadDictionaryAsync();
@@ -4728,12 +4728,12 @@ app.get('/api/brands-classification/dictionary', async (req, res) => {
   }
 });
 
-// Ø­ÙØ¸ / ØªØ¹Ø¯ÙŠÙ„ Ù‚Ø§Ù…ÙˆØ³ Ø§Ù„Ù…Ø§Ø±ÙƒØ§Øª
+// حفظ / تعديل قاموس الماركات
 app.post('/api/brands-classification/dictionary', requireAdmin, async (req, res) => {
   try {
     const { dictionary } = req.body;
     if (!Array.isArray(dictionary)) {
-      return res.status(400).json({ success: false, error: 'ØµÙŠØºØ© Ø§Ù„Ù‚Ø§Ù…ÙˆØ³ ØºÙŠØ± ØµØ§Ù„Ø­Ø©' });
+      return res.status(400).json({ success: false, error: 'صيغة القاموس غير صالحة' });
     }
     const saved = await brandClassifier.saveDictionary(dictionary);
     if (!saved) {
@@ -4745,7 +4745,7 @@ app.post('/api/brands-classification/dictionary', requireAdmin, async (req, res)
   }
 });
 
-// Ø¬Ù„Ø¨ Ø³Ø¬Ù„ Ø§Ù„ØªØ¯Ù‚ÙŠÙ‚ ÙˆØªØ§Ø±ÙŠØ® Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª
+// جلب سجل التدقيق وتاريخ التعديلات
 app.get('/api/brands-classification/logs', async (req, res) => {
   try {
     const logs = await brandClassifier.loadAuditLogsAsync();
@@ -4755,24 +4755,24 @@ app.get('/api/brands-classification/logs', async (req, res) => {
   }
 });
 
-// Ø¬Ø¯ÙˆÙ„Ø© Ø§Ù„Ù†Ø³Ø® Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ Ø§Ù„ÙŠÙˆÙ…ÙŠ (ÙƒÙ„ 24 Ø³Ø§Ø¹Ø©)
+// جدولة النسخ الاحتياطي التلقائي اليومي (كل 24 ساعة)
 function startAutoBackupSchedule() {
   const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
   setInterval(async () => {
     try {
-      console.log('â° Ø¨Ø¯Ø¡ Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ© Ø§Ù„ÙŠÙˆÙ…ÙŠØ©...');
+      console.log('⏰ بدء إنشاء النسخة الاحتياطية التلقائية اليومية...');
       const backup = dataStore.createBackup('auto_daily');
-      console.log(`âœ… ØªÙ… Ø¥Ù†Ø´Ø§Ø¡ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ©: ${backup.filename}`);
+      console.log(`✅ تم إنشاء النسخة الاحتياطية التلقائية: ${backup.filename}`);
 
-      // Ø¥Ø±Ø³Ø§Ù„ Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¥Ø°Ø§ ÙƒØ§Ù† Ø§Ù„Ø¨ÙˆØª Ù…Ù‡ÙŠØ£
+      // إرسال لتيليجرام إذا كان البوت مهيأ
       const settings = dataStore.getSettings();
       if (settings.telegramBotToken && settings.telegramChatId) {
         const buffer = fs.readFileSync(backup.filePath);
         const caption = 
-`ðŸŒ™ <b>Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠØ© Ø§Ù„ÙŠÙˆÙ…ÙŠØ© (Ø¥ØºÙ„Ø§Ù‚ Ø§Ù„ÙŠÙˆÙ…)</b>
-ðŸ¢ <b>${settings.companyName || 'Ø´Ø±ÙƒØ© Ø£Ø¨Ùˆ Ø±Ø§Ù…Ø²'}</b>
-ðŸ“… <b>Ø§Ù„ØªØ§Ø±ÙŠØ®:</b> ${formatServerDateTime(new Date())}
-ðŸ“¦ Ø§Ù„Ø£ØµÙ†Ø§Ù: <b>${backup.counts.products}</b> | ðŸ§¾ Ø§Ù„ÙÙˆØ§ØªÙŠØ±: <b>${backup.counts.invoices}</b> | ðŸ‘¥ Ø§Ù„Ø²Ø¨Ø§Ø¦Ù†: <b>${backup.counts.customers}</b>`;
+`🌙 <b>النسخة الاحتياطية التلقائية اليومية (إغلاق اليوم)</b>
+🏢 <b>${settings.companyName || 'شركة أبو رامز'}</b>
+📅 <b>التاريخ:</b> ${formatServerDateTime(new Date())}
+📦 الأصناف: <b>${backup.counts.products}</b> | 🧾 الفواتير: <b>${backup.counts.invoices}</b> | 👥 الزبائن: <b>${backup.counts.customers}</b>`;
 
         await telegramService.sendDocument(
           settings.telegramBotToken,
@@ -4782,7 +4782,7 @@ function startAutoBackupSchedule() {
           caption,
           'HTML'
         );
-        console.log('âœˆï¸ ØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠØ© Ø§Ù„ÙŠÙˆÙ…ÙŠØ© Ù„ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ø¨Ù†Ø¬Ø§Ø­');
+        console.log('✈️ تم إرسال النسخة الاحتياطية اليومية لتيليجرام بنجاح');
       }
     } catch (e) {
       console.error('Auto backup schedule error:', e.message);
@@ -4791,14 +4791,14 @@ function startAutoBackupSchedule() {
 }
 
 // ================================================================
-// Ø¯Ø¹Ù… Ù…Ø³Ø§Ø±Ø§Øª Ø§Ù„ÙˆØ§Ø¬Ù‡Ø§Øª ÙˆØ§Ù„ØµÙØ­Ø§Øª Ø§Ù„Ù…Ø¨Ø§Ø´Ø±Ø© (Multi-page SPA Routing)
-// ÙŠØªÙŠØ­ ÙØªØ­ Ø±ÙˆØ§Ø¨Ø· Ø§Ù„Ø£Ù‚Ø³Ø§Ù… Ù…Ø¨Ø§Ø´Ø±Ø© ÙˆØ§Ù„ØªÙ†Ù‚Ù„ Ø§Ù„Ø³Ù„Ø³ Ù…Ø«Ù„:
+// دعم مسارات الواجهات والصفحات المباشرة (Multi-page SPA Routing)
+// يتيح فتح روابط الأقسام مباشرة والتنقل السلس مثل:
 // /home, /customers, /settings, /invoices, /pos, /receipts ...
 // ================================================================
 // ================================================================
-// Ù…ÙˆØ¯ÙŠÙˆÙ„ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ù…Ø³ØªÙ‚Ù„Ø© 100% Ù„Ù„Ø²Ø¨Ø§Ø¦Ù† (Isolated Standalone Previews)
-// Ù…Ø¹Ø²ÙˆÙ„Ø© ØªÙ…Ø§Ù…Ø§Ù‹ Ø¹Ù† Ù†Ø¸Ø§Ù… Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØ§Ù„ÙƒØ§Ø´ÙŠØ± Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠ Ù„Ø­Ù…Ø§ÙŠØ© Ø§Ù„Ø®ØµÙˆØµÙŠØ© ÙˆØ§Ù„Ø£Ù…Ø§Ù† Ø§Ù„ØªØ§Ù…
-// ØªØ¯Ø¹Ù… Ø¨Ø·Ø§Ù‚Ø§Øª ÙˆØ§ØªØ³Ø§Ø¨ ÙˆØ´Ø¨ÙƒØ§Øª Ø§Ù„ØªÙˆØ§ØµÙ„ØŒ ÙˆØªÙ…Ù†Ø¹ ÙˆØµÙˆÙ„ Ø§Ù„Ø²Ø¨ÙˆÙ† Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù†Ø¸Ø§Ù…
+// موديول المعاينة المستقلة 100% للزبائن (Isolated Standalone Previews)
+// معزولة تماماً عن نظام الإدارة والكاشير الداخلي لحماية الخصوصية والأمان التام
+// تدعم بطاقات واتساب وشبكات التواصل، وتمنع وصول الزبون لبيانات النظام
 // ================================================================
 const {
   renderProductPreviewHtml,
@@ -4809,7 +4809,7 @@ const {
   renderPublicCatalogHtml
 } = require('./standaloneViews');
 
-// Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù…Ø§ Ø¥Ø°Ø§ ÙƒØ§Ù† Ø§Ù„Ø·Ù„Ø¨ Ù‚Ø§Ø¯Ù…Ø§Ù‹ Ø¹Ø¨Ø± Ù†Ø·Ø§Ù‚ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ù…Ø³ØªÙ‚Ù„ Ø¹Ù„Ù‰ Render
+// التحقق مما إذا كان الطلب قادماً عبر نطاق المعاينة المستقل على Render
 function isPreviewHost(req) {
   if (process.env.PREVIEW_ONLY === 'true' || process.env.APP_MODE === 'preview') {
     return true;
@@ -4818,11 +4818,11 @@ function isPreviewHost(req) {
   return host.includes('preview') || host.startsWith('view-');
 }
 
-// Ø­Ø¸Ø± ØµÙØ­Ø§Øª ÙˆØ¹Ù…Ù„ÙŠØ§Øª Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© Ø¹Ù†Ø¯ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ù…Ù† Ù†Ø·Ø§Ù‚ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©
+// حظر صفحات وعمليات الإدارة عند الدخول من نطاق المعاينة
 app.use((req, res, next) => {
   if (!isPreviewHost(req)) return next();
 
-  // Ø§Ù„Ø³Ù…Ø§Ø­ Ø¨Ø§Ù„Ù…Ù„ÙØ§Øª Ø§Ù„Ø«Ø§Ø¨ØªØ© ÙˆØ§Ù„ØµÙˆØ± ÙˆØ±ÙˆØ§Ø¨Ø· Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ø¹Ø§Ù…Ø©
+  // السماح بالملفات الثابتة والصور وروابط المعاينة العامة
   if (
     req.path.startsWith('/uploads') ||
     req.path.startsWith('/icons') ||
@@ -4843,7 +4843,7 @@ app.use((req, res, next) => {
     return next();
   }
 
-  // Ø§Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ© ÙÙŠ Ù†Ø·Ø§Ù‚ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© ØªØ¹Ø±Ø¶ Ù…Ø¹Ø±Ø¶ Ø§Ù„Ø£ØµÙ†Ø§Ù Ø§Ù„Ø¹Ø§Ù… Ù„Ù„Ø²Ø¨Ø§Ø¦Ù†
+  // الصفحة الرئيسية في نطاق المعاينة تعرض معرض الأصناف العام للزبائن
   if (req.path === '/' || req.path === '/catalog' || req.path === '/products') {
     const prods = dataStore.getProducts();
     const settings = dataStore.getSettings() || {};
@@ -4851,21 +4851,21 @@ app.use((req, res, next) => {
     return res.send(renderPublicCatalogHtml(prods, settings, req));
   }
 
-  // Ø­Ø¸Ø± Ø£ÙŠ Ø¹Ù…Ù„ÙŠØ§Øª ÙƒØªØ§Ø¨Ø© Ø£Ùˆ ØªØ¹Ø¯ÙŠÙ„ API ÙÙŠ Ù†Ø·Ø§Ù‚ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©
+  // حظر أي عمليات كتابة أو تعديل API في نطاق المعاينة
   if (req.path.startsWith('/api/') && req.method !== 'GET') {
     return res.status(403).json({
       success: false,
-      error: 'Ù†Ø·Ø§Ù‚ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ù…Ø®ØµØµ Ù„Ø¹Ø±Ø¶ Ø¨Ø·Ø§Ù‚Ø§Øª Ø§Ù„Ø²Ø¨Ø§Ø¦Ù† ÙÙ‚Ø· ÙˆÙ„Ø§ ÙŠØ³Ù…Ø­ Ø¨Ø¥Ø¬Ø±Ø§Ø¡ Ø£ÙŠ Ø¹Ù…Ù„ÙŠØ§Øª Ø¥Ø¯Ø§Ø±ÙŠØ©'
+      error: 'نطاق المعاينة مخصص لعرض بطاقات الزبائن فقط ولا يسمح بإجراء أي عمليات إدارية'
     });
   }
 
-  // Ø­Ø¸Ø± ØµÙØ­Ø§Øª Ø§Ù„Ù†Ø¸Ø§Ù… Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠØ© (POSØŒ Ø§Ù„Ø¥Ø¹Ø¯Ø§Ø¯Ø§ØªØŒ Ø§Ù„Ù…ÙˆØ±Ø¯ÙŠÙ†ØŒ Ø§Ù„ÙƒØ§Ø´ÙŠØ±) ÙÙŠ Ù†Ø·Ø§Ù‚ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©
+  // حظر صفحات النظام الداخلية (POS، الإعدادات، الموردين، الكاشير) في نطاق المعاينة
   const settings = dataStore.getSettings() || {};
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(403).send(renderPreviewBlockedHtml(settings));
 });
 
-// 1. Ù…Ø³Ø§Ø±Ø§Øª Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ø£ØµÙ†Ø§Ù Ø§Ù„Ù…Ø³ØªÙ‚Ù„Ø© (Product Standalone Previews)
+// 1. مسارات معاينة الأصناف المستقلة (Product Standalone Previews)
 app.get(['/p/:id', '/product/:id', '/products/:id', '/view/product/:id', '/preview/product/:id'], (req, res, next) => {
   const id = req.params.id;
   if (!id || id === 'all') return next();
@@ -4886,16 +4886,16 @@ app.get(['/p/:id', '/product/:id', '/products/:id', '/view/product/:id', '/previ
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
-    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Ø§Ù„ØµÙ†Ù ØºÙŠØ± Ù…ØªÙˆÙØ±</title>
+    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>الصنف غير متوفر</title>
     <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
     <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
-    <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ù‡Ø°Ø§ Ø§Ù„ØµÙ†Ù ØºÙŠØ± Ù…ØªÙˆÙØ± Ø£Ùˆ ØªÙ… Ø­Ø°ÙÙ‡ Ù…Ù† Ø§Ù„Ù†Ø¸Ø§Ù….</h2>
-    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
+    <h2>⚠️ عذراً، هذا الصنف غير متوفر أو تم حذفه من النظام.</h2>
+    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">العودة للصفحة الرئيسية</a></p>
     </body></html>
   `);
 });
 
-// 2. Ù…Ø³Ø§Ø±Ø§Øª Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„ÙÙˆØ§ØªÙŠØ± Ø§Ù„Ù…Ø³ØªÙ‚Ù„Ø© (Invoice Standalone Previews)
+// 2. مسارات معاينة الفواتير المستقلة (Invoice Standalone Previews)
 app.get(['/v/invoice/:id', '/view/invoice/:id', '/preview/invoice/:id', '/invoice/:id', '/invoices/:id'], (req, res, next) => {
   const id = req.params.id;
   if (!id || id === 'new' || id === 'list') return next();
@@ -4916,16 +4916,16 @@ app.get(['/v/invoice/:id', '/view/invoice/:id', '/preview/invoice/:id', '/invoic
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
-    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©</title>
+    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>الفاتورة غير موجودة</title>
     <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
     <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
-    <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø© Ø£Ùˆ ØªÙ… Ø­Ø°ÙÙ‡Ø§.</h2>
-    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
+    <h2>⚠️ عذراً، الفاتورة غير موجودة أو تم حذفها.</h2>
+    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">العودة للصفحة الرئيسية</a></p>
     </body></html>
   `);
 });
 
-// 3. Ù…Ø³Ø§Ø±Ø§Øª Ù…Ø¹Ø§ÙŠÙ†Ø© Ø³Ù†Ø¯Ø§Øª Ø§Ù„Ù‚Ø¨Ø¶ ÙˆØ§Ù„ØµØ±Ù Ø§Ù„Ù…Ø³ØªÙ‚Ù„Ø© (Receipt Voucher Standalone Previews)
+// 3. مسارات معاينة سندات القبض والصرف المستقلة (Receipt Voucher Standalone Previews)
 app.get(['/v/receipt/:id', '/view/receipt/:id', '/preview/receipt/:id', '/receipt/:id', '/receipts/:id', '/voucher/:id', '/vouchers/:id', '/v/voucher/:id'], (req, res, next) => {
   const id = req.params.id;
   if (!id || id === 'new' || id === 'list') return next();
@@ -4946,16 +4946,16 @@ app.get(['/v/receipt/:id', '/view/receipt/:id', '/preview/receipt/:id', '/receip
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
-    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Ø§Ù„Ø³Ù†Ø¯ Ø§Ù„Ù…Ø§Ù„ÙŠ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯</title>
+    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>السند المالي غير موجود</title>
     <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
     <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
-    <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø§Ù„Ø³Ù†Ø¯ Ø§Ù„Ù…Ø§Ù„ÙŠ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ ØªÙ… Ø­Ø°ÙÙ‡.</h2>
-    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
+    <h2>⚠️ عذراً، السند المالي غير موجود أو تم حذفه.</h2>
+    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">العودة للصفحة الرئيسية</a></p>
     </body></html>
   `);
 });
 
-// 4. Ù…Ø³Ø§Ø±Ø§Øª Ù…Ø¹Ø§ÙŠÙ†Ø© ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ø§Ù„Ø²Ø¨ÙˆÙ† Ø§Ù„Ù…Ø³ØªÙ‚Ù„Ø© (Customer Statement Standalone Previews)
+// 4. مسارات معاينة كشف حساب الزبون المستقلة (Customer Statement Standalone Previews)
 app.get(['/v/statement/:id', '/view/statement/:id', '/preview/statement/:id', '/statement/:id', '/statements/:id', '/customer/:id', '/customers/:id'], (req, res, next) => {
   const id = req.params.id;
   if (!id || id === 'all' || id === 'new') return next();
@@ -4971,20 +4971,20 @@ app.get(['/v/statement/:id', '/view/statement/:id', '/preview/statement/:id', '/
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(404).send(`
-    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>ÙƒØ´Ù Ø§Ù„Ø­Ø³Ø§Ø¨ ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯</title>
+    <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>كشف الحساب غير موجود</title>
     <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
     <body style="font-family:'Inter Variable','Thmanyah Sans',sans-serif; text-align:center; padding:3rem; background:#f8fafc; color:#0f172a;">
-    <h2>âš ï¸ Ø¹Ø°Ø±Ø§Ù‹ØŒ Ø­Ø³Ø§Ø¨ Ø§Ù„Ø²Ø¨ÙˆÙ† ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯ Ø£Ùˆ Ù„Ø§ ÙŠØ­ØªÙˆÙŠ Ø¹Ù„Ù‰ ÙƒØ´Ù Ø­Ø³Ø§Ø¨ Ù…Ø³Ø¬Ù„.</h2>
-    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„ØµÙØ­Ø© Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©</a></p>
+    <h2>⚠️ عذراً، حساب الزبون غير موجود أو لا يحتوي على كشف حساب مسجل.</h2>
+    <p style="margin-top:1rem;"><a href="/" style="color:#2563eb; text-decoration:none; font-weight:bold;">العودة للصفحة الرئيسية</a></p>
     </body></html>
   `);
 });
 
-// 5. ÙˆØ§Ø¬Ù‡Ø© Ø§Ù„Ù…ØªØ¬Ø± ÙˆØ§Ù„Ù…Ø¹Ø±Ø¶ Ø§Ù„Ø¹Ø§Ù… Ù„Ù„Ø²Ø¨Ø§Ø¦Ù† (Public Customer Storefront - Bloom Style)
+// 5. واجهة المتجر والمعرض العام للزبائن (Public Customer Storefront - Bloom Style)
 
 // ================================================================
-// Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„ØªÙˆØ¬ÙŠÙ‡ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ Ù„Ù„Ù…Ø³Ø§Ø±Ø§Øª Ø§Ù„Ø¥Ø¯Ø§Ø±ÙŠØ© Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© Ø¥Ù„Ù‰ /admin/...
-// Ù„Ù…Ù†Ø¹ Ø§Ù„ÙˆØµÙˆÙ„ Ø§Ù„Ù…Ø¨Ø§Ø´Ø± Ù…Ù† Ø§Ù„Ù†Ø·Ø§Ù‚ Ø§Ù„Ø¹Ø§Ù… ÙˆØ¥Ù„Ø²Ø§Ù… Ø§Ø³ØªØ®Ø¯Ø§Ù… Ø¨Ø§Ø¯Ø¦Ø© /admin/
+// إعادة التوجيه التلقائي للمسارات الإدارية القديمة إلى /admin/...
+// لمنع الوصول المباشر من النطاق العام وإلزام استخدام بادئة /admin/
 // ================================================================
 const ADMIN_LEGACY_REDIRECT_MAP = {
   '/create-invoice': '/admin/create-invoice',
@@ -5572,8 +5572,8 @@ app.get(['/', '/store', '/shop'], (req, res) => {
   return renderStoreHtmlWithSeo(req, res, 200);
 });
 
-// 6. ÙˆØ§Ø¬Ù‡Ø© Ù†Ø¸Ø§Ù… Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØ§Ù„ÙƒØ§Ø´ÙŠØ± Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠ Ø§Ù„Ù…Ø­Ù…ÙŠ (Protected Admin System)
-// Ù…Ø³Ø§Ø±Ø§Øª Ù†Ø¸Ø§Ù… Ø§Ù„Ø£Ø¯Ù…Ù† - ÙƒÙ„ Ø´ÙŠØ¡ ØªØ­Øª /admin
+// 6. واجهة نظام الإدارة والكاشير الداخلي المحمي (Protected Admin System)
+// مسارات نظام الأدمن - كل شيء تحت /admin
 app.get('/admin', (req, res) => {
   if (isStoreOnlyRequest(req)) {
     return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
@@ -5584,7 +5584,7 @@ app.get('/admin/*', (req, res, next) => {
   if (isStoreOnlyRequest(req)) {
     return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
   }
-  // Ø¥Ø°Ø§ ÙƒØ§Ù† Ø§Ù„Ø·Ù„Ø¨ Ù„Ù…Ù„Ù Ø«Ø§Ø¨Øª (Ù…Ø«Ù„ /admin/js/... Ø£Ùˆ /admin/css/...) ÙŠØªÙ… ØªÙ‚Ø¯ÙŠÙ…Ù‡ Ù…Ù† Ù…Ø¬Ù„Ø¯ public Ø¨Ø¯Ù„Ø§Ù‹ Ù…Ù† Ø¥Ø¹Ø§Ø¯Ø© index.html
+  // إذا كان الطلب لملف ثابت (مثل /admin/js/... أو /admin/css/...) يتم تقديمه من مجلد public بدلاً من إعادة index.html
   if (req.path.includes('.')) {
     const relativeAsset = req.path.replace(/^\/admin\//, '');
     const assetPath = path.join(__dirname, 'public', relativeAsset);
@@ -5596,7 +5596,7 @@ app.get('/admin/*', (req, res, next) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Ù…Ø³Ø§Ø± Ø´Ø§Ù…Ù„ Ù„Ø£ÙŠ Ù…Ø³Ø§Ø± ÙØ±Ø¹ÙŠ Ù„ØµÙØ­Ø§Øª Ø§Ù„Ù†Ø¸Ø§Ù… (SPA Fallback) Ø¯ÙˆÙ† Ø§Ù„ØªØ£Ø«ÙŠØ± Ø¹Ù„Ù‰ /api Ø£Ùˆ /uploads Ø£Ùˆ Ø§Ù„Ù…Ù„ÙØ§Øª
+// مسار شامل لأي مسار فرعي لصفحات النظام (SPA Fallback) دون التأثير على /api أو /uploads أو الملفات
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.includes('.')) {
     return next();
@@ -5611,14 +5611,14 @@ app.get('*', (req, res, next) => {
   return renderStoreHtmlWithSeo(req, res, 200);
 });
 
-// ØªØ´ØºÙŠÙ„ Ø§Ù„Ø®Ø§Ø¯Ù…
+// تشغيل الخادم
 
 // ================================================================
-// Ù…Ø¹Ø§Ù„Ø¬Ø© Ø§Ù„Ø£Ø®Ø·Ø§Ø¡ Ø§Ù„Ø­Ø±Ø¬Ø© ØºÙŠØ± Ø§Ù„Ù…ØªÙˆÙ‚Ø¹Ø© â€” Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ø¹Ø¨Ø± Telegram
-// ================================================================ â€” Ø¥Ø´Ø¹Ø§Ø± ÙÙˆØ±ÙŠ Ø¹Ø¨Ø± Telegram
+// معالجة الأخطاء الحرجة غير المتوقعة — إشعار فوري عبر Telegram
+// ================================================================ — إشعار فوري عبر Telegram
 // ================================================================
 process.on('uncaughtException', function(err) {
-  console.error('ðŸ’¥ uncaughtException:', err.message);
+  console.error('💥 uncaughtException:', err.message);
   telegramService.sendSystemAlert('server_crash', {
     errorType: 'UncaughtException',
     error: err.message + (err.stack ? '\n' + err.stack.slice(0, 200) : '')
@@ -5627,7 +5627,7 @@ process.on('uncaughtException', function(err) {
 
 process.on('unhandledRejection', function(reason) {
   var msg = reason instanceof Error ? reason.message : String(reason);
-  console.error('ðŸ’¥ unhandledRejection:', msg);
+  console.error('💥 unhandledRejection:', msg);
   telegramService.sendSystemAlert('server_crash', {
     errorType: 'UnhandledRejection',
     error: msg
@@ -5639,28 +5639,28 @@ module.exports = app;
 if (!process.env.VERCEL) {
 app.listen(PORT, '0.0.0.0', async () => {
   console.log(`=======================================================`);
-  console.log(`ðŸš€ Ù†Ø¸Ø§Ù… Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª ÙˆØ¥ØµØ¯Ø§Ø± Ø§Ù„ÙÙˆØ§ØªÙŠØ± ÙŠØ¹Ù…Ù„ Ø¨Ù†Ø¬Ø§Ø­ Ø¹Ù„Ù‰:`);
-  console.log(`ðŸ”— Ø§Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ù…Ø­Ù„ÙŠ: http://localhost:${PORT}`);
+  console.log(`🚀 نظام المبيعات وإصدار الفواتير يعمل بنجاح على:`);
+  console.log(`🔗 الرابط المحلي: http://localhost:${PORT}`);
   console.log(`=======================================================`);
 
-  // Ø¨Ø¯Ø¡ Ø¬Ø¯ÙˆÙ„Ø© Ø§Ù„Ù†Ø³Ø® Ø§Ù„Ø§Ø­ØªÙŠØ§Ø·ÙŠ Ø§Ù„ØªÙ„Ù‚Ø§Ø¦ÙŠ
+  // بدء جدولة النسخ الاحتياطي التلقائي
   startAutoBackupSchedule();
 
-  // â”€â”€â”€ ÙØ­Øµ Ø¬Ø§Ù‡Ø²ÙŠØ© Supabase Ù‚Ø¨Ù„ Ø§Ø³ØªÙ‚Ø¨Ø§Ù„ Ø£ÙŠ Ø·Ù„Ø¨Ø§Øª ÙƒØªØ§Ø¨Ø© â”€â”€â”€
+  // ─── فحص جاهزية Supabase قبل استقبال أي طلبات كتابة ───
   const [readiness] = await Promise.all([
     systemMode.verifyReadiness(),
     dataStore.initFromSupabase()
   ]);
   if (readiness.ok) {
-    console.log(`âœ… ÙˆØ¶Ø¹ Ø§Ù„Ù†Ø¸Ø§Ù…: Ù‚Ø±Ø§Ø¡Ø© ÙˆÙƒØªØ§Ø¨Ø© (Read-Write Mode) â€” Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø¹Ù…Ù„ÙŠØ§Øª Ù…ÙØ¹Ù‘Ù„Ø©`);
-    // ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø± Ø§Ù„Ù†Ø¬Ø§Ø­ â€” ÙŠØªÙ… Ø¥Ø±Ø³Ø§Ù„ Ø¥Ø´Ø¹Ø§Ø±Ø§Øª Ø§Ù„ÙØ´Ù„ ÙÙ‚Ø·
+    console.log(`✅ وضع النظام: قراءة وكتابة (Read-Write Mode) — جميع العمليات مفعّلة`);
+    // تم إلغاء إرسال إشعار النجاح — يتم إرسال إشعارات الفشل فقط
   } else {
-    console.warn(`âš ï¸ ÙˆØ¶Ø¹ Ø§Ù„Ù†Ø¸Ø§Ù…: Ù‚Ø±Ø§Ø¡Ø© ÙÙ‚Ø· (Read-Only Degraded Mode) â€” Ø³Ø¨Ø¨: ${readiness.error || 'ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ù€ Supabase'}`);
-    console.warn(`   Ø³ØªÙØ±ÙØ¶ Ø¬Ù…ÙŠØ¹ Ø¹Ù…Ù„ÙŠØ§Øª Ø§Ù„Ø­ÙØ¸ ÙˆØ§Ù„ØªØ¹Ø¯ÙŠÙ„ ÙˆØ§Ù„Ø­Ø°Ù Ø­ØªÙ‰ ÙŠØ¹ÙˆØ¯ Ø§Ù„Ø§ØªØµØ§Ù„.`);
+    console.warn(`⚠️ وضع النظام: قراءة فقط (Read-Only Degraded Mode) — سبب: ${readiness.error || 'تعذر الاتصال بـ Supabase'}`);
+    console.warn(`   ستُرفض جميع عمليات الحفظ والتعديل والحذف حتى يعود الاتصال.`);
     telegramService.sendSystemAlert('startup', { mode: 'read-only', error: readiness.error }).catch(() => {});
   }
 
-  // ÙØ­Øµ Ø¯ÙˆØ±ÙŠ ÙƒÙ„ 30 Ø«Ø§Ù†ÙŠØ© Ù„Ø§Ø³ØªØ¹Ø§Ø¯Ø© ÙˆØ¶Ø¹ Ø§Ù„ÙƒØªØ§Ø¨Ø© Ø¹Ù†Ø¯ Ø¹ÙˆØ¯Ø© Ø§Ù„Ø§ØªØµØ§Ù„
+  // فحص دوري كل 30 ثانية لاستعادة وضع الكتابة عند عودة الاتصال
   systemMode.startPeriodicHealthCheck(30000, async () => {
     // Fix: عند إعادة الاتصال، ندفع البيانات المحلية الحديثة إلى Supabase
     // بدلاً من سحب بيانات قديمة منها تؤدي لفساد البيانات
@@ -5683,15 +5683,15 @@ app.listen(PORT, '0.0.0.0', async () => {
     }
   });
 
-  // ØªØ­Ø¯ÙŠØ« Ø¯ÙˆØ±ÙŠ ÙƒÙ„ 3 Ø¯Ù‚Ø§Ø¦Ù‚ Ù„Ù…Ø²Ø§Ù…Ù†Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø¨ÙŠÙ† Ø§Ù„Ø³ÙŠØ±ÙØ±Ø§Øª
-  const CLOUD_REFRESH_INTERVAL = 3 * 60 * 1000; // 3 Ø¯Ù‚Ø§Ø¦Ù‚
+  // تحديث دوري كل 3 دقائق لمزامنة البيانات بين السيرفرات
+  const CLOUD_REFRESH_INTERVAL = 3 * 60 * 1000; // 3 دقائق
   setInterval(async () => {
     try {
       await dataStore.refreshFromCloud();
     } catch (err) {
-      console.warn('âš ï¸ Ø®Ø·Ø£ ÙÙŠ Ø§Ù„ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¯ÙˆØ±ÙŠ Ù…Ù† Supabase:', err.message);
+      console.warn('⚠️ خطأ في التحديث الدوري من Supabase:', err.message);
     }
   }, CLOUD_REFRESH_INTERVAL);
-  console.log('âœ… ØªÙ… ØªÙØ¹ÙŠÙ„ Ø§Ù„ØªØ­Ø¯ÙŠØ« Ø§Ù„Ø¯ÙˆØ±ÙŠ Ù…Ù† Supabase ÙƒÙ„ 3 Ø¯Ù‚Ø§Ø¦Ù‚');
+  console.log('✅ تم تفعيل التحديث الدوري من Supabase كل 3 دقائق');
 });
 }
