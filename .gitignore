@@ -7,6 +7,7 @@ backups/
 
 # Uploads & Temp files
 uploads/
+data/private-checks/
 *.log
 
 # OS & Environment

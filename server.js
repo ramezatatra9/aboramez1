@@ -39,6 +39,18 @@ try {
   console.warn('Could not create UPLOADS_DIR:', e.message);
 }
 
+// مجلد خاص غير عام لتخزين صور الشيكات المضغوطة (محمي بتسجيل الدخول)
+const PRIVATE_CHECKS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'private-checks')
+  : path.join(__dirname, 'data', 'private-checks');
+try {
+  if (!fs.existsSync(PRIVATE_CHECKS_DIR)) {
+    fs.mkdirSync(PRIVATE_CHECKS_DIR, { recursive: true });
+  }
+} catch (e) {
+  console.warn('Could not create PRIVATE_CHECKS_DIR:', e.message);
+}
+
 // Ø¥Ø¹Ø¯Ø§Ø¯ Multer Ù„ØªØ®Ø²ÙŠÙ† ØµÙˆØ± Ø§Ù„Ù…Ù†ØªØ¬Ø§Øª
 function formatServerDateTime(dateInput) {
   const d = new Date(dateInput || Date.now());
@@ -1872,6 +1884,386 @@ app.post('/api/upload', requireAuth, upload.single('image'), async (req, res) =>
   }
 });
 
+// =============================================================
+// نظام أرشفة الشيكات وصورها المضغوطة بصيغة WebP (محمي بتسجيل الدخول)
+// =============================================================
+const CHECK_BUCKET_NAME = 'check-images';
+const SAFE_CHECK_FILENAME_RE = /^chk-[a-zA-Z0-9_-]+\.webp$/;
+let _checkBucketChecked = false;
+
+async function ensureCheckImageBucket() {
+  if (_checkBucketChecked || !supabaseClient.supabase) return;
+  try {
+    const sb = supabaseClient.supabase;
+    const { data: buckets } = await sb.storage.listBuckets();
+    if (buckets && !buckets.some(b => b.name === CHECK_BUCKET_NAME)) {
+      await sb.storage.createBucket(CHECK_BUCKET_NAME, { public: false });
+      console.log('✅ تم إنشاء bucket خاص لصور الشيكات (check-images) في Supabase');
+    }
+    _checkBucketChecked = true;
+  } catch (err) {
+    console.warn('⚠️ فحص/إنشاء bucket صور الشيكات:', err.message);
+  }
+}
+
+async function removeCheckImageFiles(checkObj) {
+  if (!checkObj) return;
+  const targets = [checkObj.fileName, checkObj.thumbFileName]
+    .map(n => String(n || '').trim())
+    .filter(n => SAFE_CHECK_FILENAME_RE.test(n));
+  if (targets.length === 0) return;
+
+  for (const fname of targets) {
+    try {
+      const localPath = path.join(PRIVATE_CHECKS_DIR, fname);
+      if (fs.existsSync(localPath)) fs.unlinkSync(localPath);
+    } catch (_) {}
+  }
+
+  const sb = supabaseClient.supabase;
+  if (sb) {
+    try {
+      await sb.storage.from(CHECK_BUCKET_NAME).remove(targets);
+    } catch (_) {}
+  }
+}
+
+// 1. رفع صورة شيك وتحويلها تلقائياً إلى WebP خفيفة جداً + صورة مصغرة (Thumbnail)
+app.post('/api/checks/upload-image', requireAuth, upload.single('image'), async (req, res) => {
+  const rawPath = req.file ? req.file.path : null;
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, error: 'لم يتم اختيار صورة الشيك' });
+    }
+
+    const originalBuffer = fs.readFileSync(rawPath);
+    const originalSizeBytes = originalBuffer.length;
+    const stamp = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+    const mainFilename = `chk-${stamp}.webp`;
+    const thumbFilename = `chk-${stamp}-thumb.webp`;
+
+    let mainBuffer = originalBuffer;
+    let thumbBuffer = null;
+    let outWidth = 0;
+    let outHeight = 0;
+    let format = 'webp';
+    let mainMime = 'image/webp';
+
+    if (sharp) {
+      // ضغط ذكي يحافظ على وضوح الأرقام والتواقيع مع تقليص الحجم بنسبة 95%-99%
+      const pass1 = await sharp(originalBuffer)
+        .rotate()
+        .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 68, effort: 5, smartSubsample: true })
+        .toBuffer({ resolveWithObject: true });
+
+      mainBuffer = pass1.data;
+      outWidth = pass1.info.width || 0;
+      outHeight = pass1.info.height || 0;
+
+      // ضغط إضافي تلقائي إذا كان حجم الصورة ما يزال فوق 140 كيلوبايت
+      if (mainBuffer.length > 140 * 1024) {
+        const pass2 = await sharp(originalBuffer)
+          .rotate()
+          .resize(1080, 1080, { fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: 54, effort: 5, smartSubsample: true })
+          .toBuffer({ resolveWithObject: true });
+        if (pass2.data.length < mainBuffer.length) {
+          mainBuffer = pass2.data;
+          outWidth = pass2.info.width || outWidth;
+          outHeight = pass2.info.height || outHeight;
+        }
+      }
+
+      // صورة مصغرة خفيفة جداً للعرض الفوري في كشف الحساب وجدول السندات
+      thumbBuffer = await sharp(mainBuffer)
+        .resize(360, 360, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 58, effort: 4, smartSubsample: true })
+        .toBuffer();
+    } else {
+      // في حال عدم توفر sharp، نقبل الصورة كما هي لكنها عادةً مضغوطة مسبقاً من المتصفح إلى WebP
+      mainMime = req.file.mimetype || 'image/webp';
+      format = mainMime.includes('webp') ? 'webp' : (path.extname(req.file.originalname).replace('.', '').toLowerCase() || 'jpg');
+    }
+
+    // حذف الملف الأصلي المؤقت فوراً من مجلد uploads العام لحماية الخصوصية والمساحة
+    if (rawPath && fs.existsSync(rawPath)) {
+      try { fs.unlinkSync(rawPath); } catch (_) {}
+    }
+
+    // حفظ نسخة محلية في المجلد الخاص (غير متاح للعامة)
+    try {
+      fs.writeFileSync(path.join(PRIVATE_CHECKS_DIR, mainFilename), mainBuffer);
+      if (thumbBuffer) {
+        fs.writeFileSync(path.join(PRIVATE_CHECKS_DIR, thumbFilename), thumbBuffer);
+      }
+    } catch (fsErr) {
+      console.warn('⚠️ تعذر حفظ صورة الشيك محلياً:', fsErr.message);
+    }
+
+    // رفع إلى Supabase Private Bucket (إن توفر)
+    let uploadedToCloud = false;
+    const sb = supabaseClient.supabase;
+    if (sb) {
+      try {
+        await ensureCheckImageBucket();
+        const { error: upErr } = await sb.storage
+          .from(CHECK_BUCKET_NAME)
+          .upload(mainFilename, mainBuffer, {
+            contentType: mainMime,
+            cacheControl: '31536000',
+            upsert: true
+          });
+        if (!upErr) {
+          uploadedToCloud = true;
+          if (thumbBuffer) {
+            await sb.storage
+              .from(CHECK_BUCKET_NAME)
+              .upload(thumbFilename, thumbBuffer, {
+                contentType: 'image/webp',
+                cacheControl: '31536000',
+                upsert: true
+              })
+              .catch(() => {});
+          }
+        } else {
+          console.warn('⚠️ تعذر رفع صورة الشيك لـ Supabase Storage:', upErr.message);
+        }
+      } catch (sbErr) {
+        console.warn('⚠️ استثناء رفع صورة الشيك لـ Supabase Storage:', sbErr.message);
+      }
+    }
+
+    const savedThumbName = thumbBuffer ? thumbFilename : mainFilename;
+    const imageUrl = `/api/checks/image/${mainFilename}`;
+    const thumbUrl = `/api/checks/image/${savedThumbName}`;
+    const needsInlineFallback = (!uploadedToCloud && Boolean(process.env.VERCEL));
+    const inlineDataUrl = needsInlineFallback
+      ? `data:${mainMime};base64,${mainBuffer.toString('base64')}`
+      : '';
+    const thumbDataUrl = (needsInlineFallback && thumbBuffer)
+      ? `data:image/webp;base64,${thumbBuffer.toString('base64')}`
+      : '';
+
+    const reductionPct = originalSizeBytes > 0
+      ? Math.max(0, Math.round((1 - (mainBuffer.length / originalSizeBytes)) * 1000) / 10)
+      : 0;
+
+    res.json({
+      success: true,
+      fileName: mainFilename,
+      thumbFileName: savedThumbName,
+      imageUrl: needsInlineFallback ? inlineDataUrl : imageUrl,
+      thumbUrl: needsInlineFallback ? (thumbDataUrl || inlineDataUrl) : thumbUrl,
+      ...(inlineDataUrl ? { inlineDataUrl } : {}),
+      ...(thumbDataUrl ? { thumbDataUrl } : {}),
+      format,
+      width: outWidth,
+      height: outHeight,
+      sizeBytes: mainBuffer.length,
+      thumbSizeBytes: thumbBuffer ? thumbBuffer.length : mainBuffer.length,
+      originalSizeBytes,
+      reductionPct,
+      storage: uploadedToCloud ? 'supabase' : (needsInlineFallback ? 'inline' : 'local')
+    });
+  } catch (err) {
+    if (rawPath && fs.existsSync(rawPath)) {
+      try { fs.unlinkSync(rawPath); } catch (_) {}
+    }
+    console.error('Check image upload error:', err);
+    res.status(500).json({ success: false, error: 'تعذر معالجة وحفظ صورة الشيك: ' + err.message });
+  }
+});
+
+// 2. عرض صورة الشيك المحمية (يتطلب جلسة موثقة فقط)
+app.get('/api/checks/image/:filename', requireAuth, async (req, res) => {
+  try {
+    const filename = String(req.params.filename || '').trim();
+    if (!SAFE_CHECK_FILENAME_RE.test(filename)) {
+      return res.status(400).json({ success: false, error: 'اسم ملف غير صالح' });
+    }
+
+    const localPath = path.join(PRIVATE_CHECKS_DIR, filename);
+    if (fs.existsSync(localPath)) {
+      res.set('Content-Type', 'image/webp');
+      res.set('Cache-Control', 'private, max-age=86400');
+      return res.sendFile(localPath);
+    }
+
+    const sb = supabaseClient.supabase;
+    if (sb) {
+      const { data: blobData, error } = await sb.storage
+        .from(CHECK_BUCKET_NAME)
+        .download(filename);
+      if (!error && blobData) {
+        const arrBuf = await blobData.arrayBuffer();
+        const buf = Buffer.from(arrBuf);
+        try { fs.writeFileSync(localPath, buf); } catch (_) {}
+        res.set('Content-Type', 'image/webp');
+        res.set('Cache-Control', 'private, max-age=86400');
+        return res.send(buf);
+      }
+    }
+
+    return res.status(404).json({ success: false, error: 'صورة الشيك غير موجودة' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 3. سياسة إلزام صور الشيكات الجديدة + قائمة السندات الجديدة التي ينقصها صور شيكات
+app.get('/api/checks/policy', requireAuth, async (req, res) => {
+  try {
+    if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
+      await dataStore.getReceiptChecksMapAsync();
+    }
+    const receipts = typeof dataStore.getReceiptsAsync === 'function'
+      ? await dataStore.getReceiptsAsync()
+      : dataStore.getReceipts();
+    const pendingReceipts = receipts
+      .map(r => dataStore.enrichReceiptWithChecks(r, { stripInline: true }))
+      .filter(r => r.needsCheckImages)
+      .map(r => ({
+        id: r.id,
+        receiptNumber: r.voucherNumber || r.receiptNumber || r.id,
+        customerName: r.customerName || r.partyName || '',
+        amount: Number(r.amount) || 0,
+        cashAmount: Number(r.cashAmount) || 0,
+        checkAmount: Number(r.checkAmount) || 0,
+        paymentMethod: r.paymentMethod || 'check',
+        createdAt: r.createdAt
+      }));
+
+    res.json({
+      success: true,
+      policyStartAt: dataStore.getChecksPolicyStartAt(),
+      pendingCount: pendingReceipts.length,
+      pendingReceipts
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 4. جلب الشيكات المرفقة بسند معين
+app.get('/api/receipts/:id/checks', requireAuth, async (req, res) => {
+  try {
+    if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
+      await dataStore.getReceiptChecksMapAsync();
+    }
+    const rid = String(req.params.id || '').trim();
+    const receipts = dataStore.getReceipts();
+    const receipt = receipts.find(r => r.id === rid || String(r.receiptNumber) === rid || String(r.voucherNumber) === rid);
+    const targetId = receipt ? receipt.id : rid;
+    const enriched = receipt
+      ? dataStore.enrichReceiptWithChecks(receipt, { stripInline: false })
+      : { id: targetId, checks: dataStore.getReceiptChecks(targetId), isCheckVoucher: true, checksRequired: false, needsCheckImages: false };
+
+    res.json({
+      success: true,
+      receiptId: targetId,
+      checks: enriched.checks || [],
+      checksCount: (enriched.checks || []).length,
+      isCheckVoucher: Boolean(enriched.isCheckVoucher),
+      checksRequired: Boolean(enriched.checksRequired),
+      needsCheckImages: Boolean(enriched.needsCheckImages),
+      policyStartAt: dataStore.getChecksPolicyStartAt()
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 5. حفظ أو تحديث صور وبيانات الشيكات لسند موجود (جديد أو قديم اختيارياً)
+app.post('/api/receipts/:id/checks', requireAuth, async (req, res) => {
+  try {
+    const rid = String(req.params.id || '').trim();
+    const receipts = dataStore.getReceipts();
+    const receipt = receipts.find(r => r.id === rid || String(r.receiptNumber) === rid || String(r.voucherNumber) === rid);
+    const targetId = receipt ? receipt.id : rid;
+    const incomingChecks = Array.isArray(req.body?.checks) ? req.body.checks : [];
+    const replace = req.body?.replace !== false;
+
+    const mandatory = receipt ? dataStore.isVoucherCheckMandatory(receipt) : false;
+    const validCount = incomingChecks.filter(ch => dataStore.sanitizeCheckRecord(ch, { receiptId: targetId })).length;
+    if (mandatory && replace && validCount === 0) {
+      return res.status(400).json({
+        success: false,
+        code: 'CHECK_IMAGES_REQUIRED',
+        error: 'هذا سند قبض جديد يحتوي على شيكات — يجب إرفاق صورة واحدة على الأقل للشيكات.'
+      });
+    }
+
+    const actor = authSecurity.getAuditActor(req);
+    const previousChecks = dataStore.getReceiptChecks(targetId);
+    const saved = await dataStore.saveReceiptChecks(targetId, incomingChecks, {
+      uploadedBy: actor.userName || req.authSession?.userName || '',
+      replace
+    });
+
+    // حذف الملفات القديمة التي أُزيلت فعلاً عند الاستبدال
+    if (replace && Array.isArray(previousChecks) && previousChecks.length > 0) {
+      const keptNames = new Set(saved.flatMap(c => [c.fileName, c.thumbFileName]).filter(Boolean));
+      for (const oldChk of previousChecks) {
+        if (oldChk && oldChk.fileName && !keptNames.has(oldChk.fileName)) {
+          removeCheckImageFiles(oldChk).catch(() => {});
+        }
+      }
+    }
+
+    await dataStore.appendAuditLog({
+      ...actor,
+      action: 'RECEIPT_CHECKS_UPDATE',
+      category: 'vouchers',
+      targetId,
+      targetLabel: receipt ? `#${receipt.receiptNumber || receipt.voucherNumber || targetId}` : targetId,
+      details: { checksCount: saved.length, replace }
+    });
+
+    res.json({
+      success: true,
+      receiptId: targetId,
+      checks: saved,
+      checksCount: saved.length,
+      hasChecks: saved.length > 0,
+      needsCheckImages: Boolean(mandatory && saved.length === 0)
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 6. حذف شيك واحد من سند
+app.delete('/api/receipts/:id/checks/:checkId', requireAuth, async (req, res) => {
+  try {
+    const rid = String(req.params.id || '').trim();
+    const cid = String(req.params.checkId || '').trim();
+    const receipts = dataStore.getReceipts();
+    const receipt = receipts.find(r => r.id === rid || String(r.receiptNumber) === rid || String(r.voucherNumber) === rid);
+    const targetId = receipt ? receipt.id : rid;
+
+    const currentChecks = dataStore.getReceiptChecks(targetId);
+    const mandatory = receipt ? dataStore.isVoucherCheckMandatory(receipt) : false;
+    if (mandatory && currentChecks.length <= 1 && (!req.authSession || req.authSession.role !== 'admin')) {
+      return res.status(400).json({
+        success: false,
+        error: 'لا يمكن حذف آخر صورة شيك لسند قبض جديد إلزامي. يمكنك استبدالها بصورة جديدة.'
+      });
+    }
+
+    const result = await dataStore.deleteReceiptCheck(targetId, cid);
+    if (!result.deleted) {
+      return res.status(404).json({ success: false, error: 'الشيك غير موجود' });
+    }
+    if (result.removed) {
+      removeCheckImageFiles(result.removed).catch(() => {});
+    }
+    res.json({ success: true, remaining: result.remaining || [], checksCount: (result.remaining || []).length });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // -------------------------------------------------------------
 
 
@@ -2215,6 +2607,9 @@ app.post('/api/sync/vouchers', requireSyncAuth, async (req, res) => {
 // API Ù…Ø±Ø§Ø¯Ù Ù„Ø¬Ù„Ø¨ Ø§Ù„Ø³Ù†Ø¯Ø§Øª Ù…Ø¹ ØªØµÙÙŠØ© Ù†ÙˆØ¹ Ø§Ù„Ø³Ù†Ø¯
 app.get('/api/vouchers', async (req, res) => {
   try {
+    if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
+      await dataStore.getReceiptChecksMapAsync().catch(() => {});
+    }
     const { type, page, limit, search, from, to, sortOrder, full, direct } = req.query;
     if ((page !== undefined || limit !== undefined) && typeof dataStore.queryReceiptsPaginated === 'function') {
       const result = await dataStore.queryReceiptsPaginated({
@@ -3037,6 +3432,9 @@ app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (
 // Ø¬Ù„Ø¨ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø³Ù†Ø¯Ø§Øª
 app.get('/api/receipts', async (req, res) => {
   try {
+    if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
+      await dataStore.getReceiptChecksMapAsync().catch(() => {});
+    }
     const { page, limit, type, search, from, to, sortOrder, full, direct } = req.query;
     if ((page !== undefined || limit !== undefined) && typeof dataStore.queryReceiptsPaginated === 'function') {
       const result = await dataStore.queryReceiptsPaginated({
@@ -3080,6 +3478,9 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
       isSupplier,
       accountType,
       amount,
+      cashAmount,
+      checkAmount,
+      checks,
       description,
       notes,
       paymentMethod
@@ -3100,6 +3501,28 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
     }
 
     // â”€â”€â”€ ÙØ­Øµ ØªÙƒØ±Ø§Ø± Ø§Ù„Ø·Ù„Ø¨ (Idempotency) â”€â”€â”€
+    const parsedAmount = parseFloat(amount) || 0;
+    const normMethod = String(paymentMethod || 'cash').toLowerCase();
+    const parsedCashAmt = cashAmount !== undefined ? Math.max(0, parseFloat(cashAmount) || 0) : (normMethod === 'cash' ? parsedAmount : 0);
+    const parsedCheckAmt = checkAmount !== undefined ? Math.max(0, parseFloat(checkAmount) || 0) : (normMethod === 'check' ? parsedAmount : 0);
+    const involvesChecks = normMethod === 'check' || normMethod === 'mixed' || parsedCheckAmt > 0;
+    if (normMethod === 'mixed' && parsedCheckAmt <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'في السند المختلط (كاش + شيك) يجب أن يكون مبلغ الشيكات أكبر من صفر'
+      });
+    }
+    const sanitizedChecks = Array.isArray(checks)
+      ? checks.map(ch => dataStore.sanitizeCheckRecord(ch)).filter(Boolean)
+      : [];
+    if (involvesChecks && !Boolean(isSupplier || accountType === 'supplier') && sanitizedChecks.length === 0) {
+      return res.status(400).json({
+        success: false,
+        code: 'CHECK_IMAGES_REQUIRED',
+        error: 'يجب إرفاق صورة كل شيك في نافذة الشيكات قبل حفظ سند القبض.'
+      });
+    }
+
     const receiptFingerprint = generateReceiptFingerprint(req.body);
     const receiptIdem = checkIdempotency(receiptFingerprint);
     if (receiptIdem.isDuplicate) {
@@ -3116,10 +3539,13 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
       remainingBalance,
       isSupplier,
       accountType,
-      amount,
+      amount: parsedAmount,
+      cashAmount: parsedCashAmt,
+      checkAmount: parsedCheckAmt,
+      checks: sanitizedChecks,
       description,
       notes,
-      paymentMethod
+      paymentMethod: normMethod
     });
 
     // Ø¥Ø´Ø¹Ø§Ø± ØªÙŠÙ„ÙŠØ¬Ø±Ø§Ù… Ù„Ù„Ø³Ù†Ø¯ Ø¨ØªÙ†Ø³ÙŠÙ‚ ÙˆØ§Ø¶Ø­
@@ -3354,6 +3780,9 @@ app.get('/api/customers/download-template', (req, res) => {
 app.get('/api/suppliers/:id/statement', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
+    if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
+      await dataStore.getReceiptChecksMapAsync().catch(() => {});
+    }
     if (dataStore.getSuppliers().length === 0 && typeof dataStore.getSuppliersAsync === 'function') {
       await Promise.allSettled([
         dataStore.getSuppliersAsync(),
@@ -3378,6 +3807,9 @@ app.get('/api/suppliers/:id/statement', async (req, res) => {
 app.get('/api/customers/:id/statement', async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
+    if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
+      await dataStore.getReceiptChecksMapAsync().catch(() => {});
+    }
     if (dataStore.getCustomers().length === 0 && typeof dataStore.getCustomersAsync === 'function') {
       await Promise.allSettled([
         dataStore.getCustomersAsync(),
@@ -3726,8 +4158,14 @@ app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'
 // Ø­Ø°Ù Ø³Ù†Ø¯ Ù‚Ø¨Ø¶
 app.delete('/api/receipts/:id', requireAdmin, async (req, res) => {
   try {
+    const existingChecks = typeof dataStore.getReceiptChecks === 'function'
+      ? dataStore.getReceiptChecks(req.params.id)
+      : [];
     const deleted = await dataStore.deleteReceipt(req.params.id);
     if (deleted) {
+      if (Array.isArray(existingChecks) && existingChecks.length > 0) {
+        existingChecks.forEach(ch => removeCheckImageFiles(ch).catch(() => {}));
+      }
       await dataStore.appendAuditLog({
         ...authSecurity.getAuditActor(req),
         action: 'RECEIPT_DELETE',

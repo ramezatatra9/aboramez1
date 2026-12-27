@@ -94,6 +94,7 @@
   <link rel="stylesheet" href="/css/admin-modern.css?v=12.7.0">
   <link rel="stylesheet" href="/css/display-settings.css?v=12.8.0">
   <link rel="stylesheet" href="/css/admin-themes.css?v=12.8.0">
+  <link rel="stylesheet" href="/css/checks-manager.css?v=1.0.0">
   <link rel="icon" type="image/png" href="/icons/favicon-64x64.png?v=2">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -1600,6 +1601,9 @@
         </div>
       </div>
 
+      <!-- تنبيه السندات الجديدة التي تحتوي على شيكات بدون صور مرفقة -->
+      <div id="pendingChecksAlertBar" class="chk-pending-alert" style="display: none;"></div>
+
       <div class="receipts-layout">
         <!-- Form Column -->
         <div class="card" style="border-top: 4px solid var(--success);">
@@ -1691,10 +1695,11 @@
             <div class="grid-2" style="margin-top: 0.75rem;">
               <div class="form-group">
                 <label class="form-label" for="rcpPaymentMethod">طريقة الدفع:</label>
-                <select id="rcpPaymentMethod" class="form-control">
+                <select id="rcpPaymentMethod" class="form-control" onchange="window.checksManager && window.checksManager.handleReceiptPaymentMethodChange()">
                   <option value="cash">💵 نقداً (كاش)</option>
                   <option value="transfer">🏦 تحويل بنكي</option>
-                  <option value="check">📝 شيك مصرفي</option>
+                  <option value="check">📝 شيك مصرفي (إرفاق صورة إجباري)</option>
+                  <option value="mixed">💵+📝 مختلط: كاش + شيك (إرفاق صورة إجباري)</option>
                 </select>
               </div>
 
@@ -1704,7 +1709,28 @@
               </div>
             </div>
 
-            <div class="form-group">
+            <!-- تقسيم السند المختلط (كاش + شيك) -->
+            <div id="rcpMixedSplitBox" class="rcp-mixed-split-box" style="display: none;">
+              <div class="rcp-mixed-split-title">
+                <span>💵+📝 تقسيم السند المختلط (كاش + شيكات)</span>
+                <span style="font-size:0.74rem;font-weight:700;color:#64748b;">يتزامن تلقائياً مع المبلغ الإجمالي</span>
+              </div>
+              <div class="grid-2">
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="rcpCashAmount" style="font-size:0.8rem;">💵 المبلغ نقداً (كاش):</label>
+                  <input type="number" id="rcpCashAmount" class="form-control" min="0" step="any" placeholder="0.00" oninput="window.checksManager && window.checksManager.handleReceiptMixedSplitInput('cash')">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="rcpCheckAmount" style="font-size:0.8rem;">📝 مبلغ الشيكات:</label>
+                  <input type="number" id="rcpCheckAmount" class="form-control" min="0" step="any" placeholder="0.00" oninput="window.checksManager && window.checksManager.handleReceiptMixedSplitInput('check')">
+                </div>
+              </div>
+            </div>
+
+            <!-- شريط حالة إرفاق صور الشيكات الإجباري -->
+            <div id="rcpCheckAttachBanner" class="rcp-check-banner" style="display: none;"></div>
+
+            <div class="form-group" style="margin-top: 0.75rem;">
               <label class="form-label" for="rcpNotes">ملاحظات إضافية:</label>
               <textarea id="rcpNotes" class="form-control" rows="2" placeholder="أي ملاحظات تخص السند..."></textarea>
             </div>
@@ -6182,5 +6208,6 @@
     </div>
   </div>
 
+  <script src="/js/checks-manager.js?v=1.0.0"></script>
 </body>
 </html>

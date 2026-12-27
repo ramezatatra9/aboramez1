@@ -982,6 +982,8 @@ let _auditLogsCache = null;
 let _auditLogsCacheTime = 0;
 let _authSessionsCache = null;
 let _authSessionsCacheTime = 0;
+let _receiptChecksCache = null;
+let _receiptChecksCacheTime = 0;
 const _syncHealthCache = {
   products: null,
   customers: null,
@@ -1019,7 +1021,8 @@ const _cacheVersion = {
   settings: 0,
   trustedDevices: 0,
   auditLogs: 0,
-  authSessions: 0
+  authSessions: 0,
+  receiptChecks: 0
 };
 
 function bumpCacheVersion(key) {
@@ -1232,7 +1235,8 @@ const SETTINGS_GROUP_IDS = [
   'sync_health_status',
   'trusted_devices',
   'audit_logs',
-  'auth_sessions'
+  'auth_sessions',
+  'receipt_checks_map'
 ];
 
 async function fetchSettingsGroupFromSupabase() {
@@ -1244,6 +1248,7 @@ async function fetchSettingsGroupFromSupabase() {
   const verDevices = _cacheVersion.trustedDevices;
   const verAudit = _cacheVersion.auditLogs;
   const verSessions = _cacheVersion.authSessions;
+  const verReceiptChecks = _cacheVersion.receiptChecks;
 
   const { data: rows, error } = await withTimeout(
     sb.from('settings').select('id,data').in('id', SETTINGS_GROUP_IDS),
@@ -1328,6 +1333,17 @@ async function fetchSettingsGroupFromSupabase() {
     _authSessionsCacheTime = Date.now();
   }
 
+  if (map.has('receipt_checks_map') && map.get('receipt_checks_map') && typeof map.get('receipt_checks_map') === 'object') {
+    if (verReceiptChecks === _cacheVersion.receiptChecks) {
+      _receiptChecksCache = { ...map.get('receipt_checks_map') };
+      _receiptChecksCacheTime = Date.now();
+      updatedKeys.push('receipt_checks_map:' + Object.keys(_receiptChecksCache).length);
+    }
+  } else if (_receiptChecksCache === null) {
+    _receiptChecksCache = {};
+    _receiptChecksCacheTime = Date.now();
+  }
+
   return { updatedKeys };
 }
 
@@ -1359,13 +1375,144 @@ function slimInvoiceForList(inv, { light = false } = {}) {
   };
 }
 
-function slimReceiptForList(r, { full = false } = {}) {
-  if (!r || full) return r;
-  const desc = typeof r.description === 'string' ? r.description : '';
-  const notes = typeof r.notes === 'string' ? r.notes : '';
-  if (desc.length <= 240 && notes.length <= 240) return r;
+const DEFAULT_CHECKS_POLICY_START_AT = '2026-12-27T00:00:00.000Z';
+
+function getChecksPolicyStartAt() {
+  const configured = _settingsCache && _settingsCache.checksPolicyStartAt;
+  if (configured && !isNaN(new Date(configured).getTime())) {
+    return String(configured);
+  }
+  return DEFAULT_CHECKS_POLICY_START_AT;
+}
+
+function isCheckVoucher(r) {
+  if (!r) return false;
+  const pm = String(r.paymentMethod || '').toLowerCase();
+  return pm === 'check' || pm === 'mixed' || (Number(r.checkAmount) > 0);
+}
+
+function isVoucherCheckMandatory(r) {
+  if (!isCheckVoucher(r)) return false;
+  if (r.voucherType === 'payment' || r.typeCode === 'P') {
+    // الإلزام على سندات القبض (والمختلط) التي تتكون من شيكات من اليوم فصاعداً
+    return false;
+  }
+  const createdTs = new Date(r.createdAt || Date.now()).getTime();
+  const policyTs = new Date(getChecksPolicyStartAt()).getTime();
+  if (isNaN(createdTs) || isNaN(policyTs)) return false;
+  return createdTs >= policyTs;
+}
+
+function sanitizeCheckRecord(ch, fallback = {}) {
+  if (!ch || typeof ch !== 'object') return null;
+  const rawFileName = String(ch.fileName || '').trim();
+  const safeFileName = /^chk-[a-zA-Z0-9_-]+\.webp$/.test(rawFileName) ? rawFileName : '';
+  const rawThumbFileName = String(ch.thumbFileName || '').trim();
+  const safeThumbFileName = /^chk-[a-zA-Z0-9_-]+\.webp$/.test(rawThumbFileName) ? rawThumbFileName : '';
+
+  const safeImgUrl = String(ch.imageUrl || '').trim();
+  const safeThumbUrl = String(ch.thumbUrl || '').trim();
+  const inlineDataUrl = (typeof ch.inlineDataUrl === 'string' && ch.inlineDataUrl.startsWith('data:image/')) ? ch.inlineDataUrl : '';
+  const thumbDataUrl = (typeof ch.thumbDataUrl === 'string' && ch.thumbDataUrl.startsWith('data:image/')) ? ch.thumbDataUrl : '';
+
+  const hasValidImage = Boolean(
+    safeFileName ||
+    safeImgUrl.startsWith('/api/checks/image/') ||
+    safeImgUrl.startsWith('data:image/') ||
+    inlineDataUrl
+  );
+  if (!hasValidImage) return null;
+
+  const finalImageUrl = safeImgUrl.startsWith('/api/checks/image/')
+    ? safeImgUrl
+    : (safeFileName ? `/api/checks/image/${safeFileName}` : (safeImgUrl.startsWith('data:image/') ? safeImgUrl : inlineDataUrl));
+  const finalThumbUrl = safeThumbUrl.startsWith('/api/checks/image/')
+    ? safeThumbUrl
+    : (safeThumbFileName ? `/api/checks/image/${safeThumbFileName}` : (safeThumbUrl.startsWith('data:image/') ? safeThumbUrl : (thumbDataUrl || finalImageUrl)));
+
+  return {
+    id: String(ch.id || `CHK-${Date.now()}-${Math.round(Math.random() * 1e5)}`),
+    receiptId: String(ch.receiptId || fallback.receiptId || ''),
+    checkNumber: String(ch.checkNumber || '').trim().slice(0, 64),
+    bankName: String(ch.bankName || '').trim().slice(0, 120),
+    dueDate: String(ch.dueDate || '').trim().slice(0, 20),
+    amount: Math.max(0, Number(ch.amount) || 0),
+    notes: String(ch.notes || '').trim().slice(0, 300),
+    fileName: safeFileName,
+    thumbFileName: safeThumbFileName,
+    imageUrl: finalImageUrl,
+    thumbUrl: finalThumbUrl,
+    ...(inlineDataUrl ? { inlineDataUrl } : {}),
+    ...(thumbDataUrl ? { thumbDataUrl } : {}),
+    sizeBytes: Math.max(0, parseInt(ch.sizeBytes, 10) || 0),
+    originalSizeBytes: Math.max(0, parseInt(ch.originalSizeBytes, 10) || 0),
+    width: Math.max(0, parseInt(ch.width, 10) || 0),
+    height: Math.max(0, parseInt(ch.height, 10) || 0),
+    format: String(ch.format || 'webp').toLowerCase().slice(0, 12),
+    storage: String(ch.storage || (safeFileName ? 'local' : 'inline')).slice(0, 20),
+    uploadedBy: String(ch.uploadedBy || fallback.uploadedBy || '').trim().slice(0, 100),
+    uploadedAt: ch.uploadedAt || new Date().toISOString()
+  };
+}
+
+function getReceiptChecksSync(receiptId) {
+  if (!receiptId || !_receiptChecksCache || typeof _receiptChecksCache !== 'object') return [];
+  const list = _receiptChecksCache[String(receiptId)];
+  return Array.isArray(list) ? list : [];
+}
+
+function enrichReceiptWithChecks(r, { stripInline = false } = {}) {
+  if (!r) return r;
+  const rawChecks = getReceiptChecksSync(r.id);
+  const checks = stripInline
+    ? rawChecks.map(c => {
+        if (!c || (!c.inlineDataUrl && !c.thumbDataUrl)) return c;
+        const { inlineDataUrl, ...rest } = c;
+        // احتفظ بـ thumbDataUrl فقط إذا كان imageUrl ليس مسار خادم
+        return rest;
+      })
+    : rawChecks;
+  const isCheck = isCheckVoucher(r);
+  const mandatory = isVoucherCheckMandatory(r);
   return {
     ...r,
+    checks,
+    checksCount: checks.length,
+    hasChecks: checks.length > 0,
+    isCheckVoucher: isCheck,
+    checksRequired: mandatory,
+    needsCheckImages: Boolean(mandatory && checks.length === 0)
+  };
+}
+
+async function persistReceiptChecksMap(mapObj) {
+  const sb = getSb();
+  if (!sb) {
+    return { success: true, localOnly: true };
+  }
+  try {
+    const { error } = await withTimeout(
+      sb.from('settings').upsert({ id: 'receipt_checks_map', data: mapObj }, { onConflict: 'id' }),
+      10000
+    );
+    if (error) {
+      return { success: false, error: error.message || String(error) };
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err && err.message ? err.message : String(err) };
+  }
+}
+
+function slimReceiptForList(r, { full = false } = {}) {
+  if (!r) return r;
+  const enriched = enrichReceiptWithChecks(r, { stripInline: !full });
+  if (full) return enriched;
+  const desc = typeof enriched.description === 'string' ? enriched.description : '';
+  const notes = typeof enriched.notes === 'string' ? enriched.notes : '';
+  if (desc.length <= 240 && notes.length <= 240) return enriched;
+  return {
+    ...enriched,
     description: desc.length > 240 ? desc.slice(0, 240) + '...' : desc,
     notes: notes.length > 240 ? notes.slice(0, 240) + '...' : notes
   };
@@ -2416,9 +2563,11 @@ const dataStore = {
       previousBalance: prevBal,
       remainingBalance: remBal,
       amount: amt,
+      cashAmount: data.cashAmount !== undefined ? Math.max(0, Number(data.cashAmount) || 0) : (data.paymentMethod === 'cash' ? amt : 0),
+      checkAmount: data.checkAmount !== undefined ? Math.max(0, Number(data.checkAmount) || 0) : (data.paymentMethod === 'check' ? amt : 0),
       description: (data.description || '').trim(),
       notes: (data.notes || '').trim(),
-      paymentMethod: data.paymentMethod || 'cash'  // cash | transfer | check
+      paymentMethod: data.paymentMethod || 'cash'  // cash | transfer | check | mixed
     };
 
     // التحقق من الحفظ السحابي أولاً لمنع حفظ مالي غير مؤكد
@@ -2455,11 +2604,103 @@ const dataStore = {
       receipt.customerSystemNumber = newCust.systemNumber;
     }
 
+    // حفظ صور وبيانات الشيكات إن وُجدت
+    if (Array.isArray(data.checks) && data.checks.length > 0) {
+      try {
+        await this.saveReceiptChecks(receipt.id, data.checks, { uploadedBy: receipt.employeeName });
+      } catch (chkErr) {
+        console.warn('⚠️ تعذر حفظ مرفقات الشيكات للسند ' + receipt.id + ':', chkErr.message);
+      }
+    }
+
     bumpCacheVersion('receipts');
     receipts.unshift(receipt);
     _receiptsCache = receipts;
     _receiptsCacheTime = Date.now();
-    return receipt;
+    return enrichReceiptWithChecks(receipt);
+  },
+
+  async getReceiptChecksMapAsync(force = false) {
+    if (!force && _receiptChecksCache && typeof _receiptChecksCache === 'object' && (Date.now() - _receiptChecksCacheTime < LIST_CACHE_TTL_MS)) {
+      return _receiptChecksCache;
+    }
+    const sb = getSb();
+    if (!sb) {
+      if (!_receiptChecksCache) _receiptChecksCache = {};
+      _receiptChecksCacheTime = Date.now();
+      return _receiptChecksCache;
+    }
+    const startVer = _cacheVersion.receiptChecks;
+    try {
+      const { data, error } = await withTimeout(
+        sb.from('settings').select('data').eq('id', 'receipt_checks_map').maybeSingle(),
+        8000
+      );
+      if (!error && startVer === _cacheVersion.receiptChecks) {
+        _receiptChecksCache = (data && data.data && typeof data.data === 'object') ? { ...data.data } : {};
+        _receiptChecksCacheTime = Date.now();
+      }
+    } catch (err) {
+      console.warn('⚠️ تعذر جلب خريطة الشيكات:', err.message);
+      if (!_receiptChecksCache) _receiptChecksCache = {};
+    }
+    return _receiptChecksCache || {};
+  },
+
+  getReceiptChecks(receiptId) {
+    return getReceiptChecksSync(receiptId);
+  },
+
+  async saveReceiptChecks(receiptId, checksInput, { uploadedBy = '', replace = true } = {}) {
+    const rid = String(receiptId || '').trim();
+    if (!rid) throw new Error('رقم السند غير صالح');
+    const existingMap = await this.getReceiptChecksMapAsync(false);
+    const currentList = Array.isArray(existingMap[rid]) ? existingMap[rid] : [];
+    const incoming = Array.isArray(checksInput) ? checksInput : [];
+    const sanitized = incoming
+      .map(ch => sanitizeCheckRecord(ch, { receiptId: rid, uploadedBy }))
+      .filter(Boolean);
+
+    const nextList = replace ? sanitized : [...currentList, ...sanitized];
+    const nextMap = { ...existingMap };
+    if (nextList.length > 0) {
+      nextMap[rid] = nextList;
+    } else {
+      delete nextMap[rid];
+    }
+
+    const persistRes = await persistReceiptChecksMap(nextMap);
+    if (!persistRes.success) {
+      throw new Error('تعذر حفظ صور وبيانات الشيكات في قاعدة البيانات: ' + persistRes.error);
+    }
+
+    bumpCacheVersion('receiptChecks');
+    _receiptChecksCache = nextMap;
+    _receiptChecksCacheTime = Date.now();
+    return nextList;
+  },
+
+  async deleteReceiptCheck(receiptId, checkId) {
+    const rid = String(receiptId || '').trim();
+    const cid = String(checkId || '').trim();
+    if (!rid || !cid) return { deleted: false, removed: null };
+    const existingMap = await this.getReceiptChecksMapAsync(false);
+    const currentList = Array.isArray(existingMap[rid]) ? existingMap[rid] : [];
+    const removed = currentList.find(c => c && String(c.id) === cid) || null;
+    if (!removed) return { deleted: false, removed: null };
+    const nextList = currentList.filter(c => c && String(c.id) !== cid);
+    const nextMap = { ...existingMap };
+    if (nextList.length > 0) nextMap[rid] = nextList;
+    else delete nextMap[rid];
+
+    const persistRes = await persistReceiptChecksMap(nextMap);
+    if (!persistRes.success) {
+      throw new Error('تعذر حذف الشيك من قاعدة البيانات: ' + persistRes.error);
+    }
+    bumpCacheVersion('receiptChecks');
+    _receiptChecksCache = nextMap;
+    _receiptChecksCacheTime = Date.now();
+    return { deleted: true, removed, remaining: nextList };
   },
 
   async deleteReceipt(id) {
@@ -2479,6 +2720,19 @@ const dataStore = {
     const filtered = receipts.filter(r => r.id !== id);
     _receiptsCache = filtered;
     _receiptsCacheTime = Date.now();
+
+    // حذف مرفقات الشيكات المرتبطة بالسند (إن وجدت)
+    try {
+      const existingMap = _receiptChecksCache || {};
+      if (existingMap[id]) {
+        const nextMap = { ...existingMap };
+        delete nextMap[id];
+        await persistReceiptChecksMap(nextMap);
+        bumpCacheVersion('receiptChecks');
+        _receiptChecksCache = nextMap;
+        _receiptChecksCacheTime = Date.now();
+      }
+    } catch (_) {}
 
     // إعادة عكس رصيد الزبون أو المورد بحذر
     if (toDelete && toDelete.customerId && toDelete.amount && toDelete.customerName !== 'زبون نقدي') {
@@ -3270,6 +3524,7 @@ const dataStore = {
         }
       }
 
+      const enrichedVch = enrichReceiptWithChecks(vch);
       movements.push({
         type,
         typeTitle,
@@ -3280,6 +3535,14 @@ const dataStore = {
         date: vch.createdAt,
         employeeName: vch.employeeName || 'الشامل لايت',
         paymentMethod: vch.paymentMethod || 'cash',
+        cashAmount: Number(vch.cashAmount) || 0,
+        checkAmount: Number(vch.checkAmount) || 0,
+        checks: enrichedVch.checks || [],
+        checksCount: enrichedVch.checksCount || 0,
+        hasChecks: Boolean(enrichedVch.hasChecks),
+        isCheckVoucher: Boolean(enrichedVch.isCheckVoucher),
+        checksRequired: Boolean(enrichedVch.checksRequired),
+        needsCheckImages: Boolean(enrichedVch.needsCheckImages),
         debit,
         credit,
         amount,
@@ -6090,7 +6353,12 @@ const dataStore = {
   mapCustomerRow,
   mapSupplierRow,
   mapInvoiceRow,
-  mapReceiptRow
+  mapReceiptRow,
+  getChecksPolicyStartAt,
+  isCheckVoucher,
+  isVoucherCheckMandatory,
+  enrichReceiptWithChecks,
+  sanitizeCheckRecord
 
 };
 

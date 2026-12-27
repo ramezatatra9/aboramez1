@@ -673,7 +673,8 @@ function buildPrintableReceiptHtml(receipt) {
   const methodLabel = {
     cash: 'نقداً (Cash)',
     transfer: 'تحويل بنكي (Bank Transfer)',
-    check: 'شيك مصرفي (Bank Cheque)'
+    check: 'شيك مصرفي (Bank Cheque)',
+    mixed: `مختلط: كاش (${(Number(receipt.cashAmount) || 0).toLocaleString('en-US')} ${cur}) + شيك (${(Number(receipt.checkAmount) || 0).toLocaleString('en-US')} ${cur})`
   }[receipt.paymentMethod] || 'نقداً';
 
   const prevBal = parseFloat(receipt.previousBalance) || 0;
@@ -5756,10 +5757,13 @@ function handleReceiptAmountChange(val) {
     if (remInput) remInput.value = rem;
     remHint.innerHTML = `الرصيد بعد السند: <strong style="color: ${rem === 0 ? '#059669' : '#dc2626'};">${rem.toLocaleString('en-US')} ${cur}</strong>`;
   }
+  if (window.checksManager && document.getElementById('rcpPaymentMethod')?.value === 'mixed') {
+    window.checksManager.handleReceiptMixedSplitInput('total');
+  }
 }
 
-async function handleReceiptSubmit(event) {
-  event.preventDefault();
+async function handleReceiptSubmit(event, _confirmedChecks = null) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
 
   const employeeName = document.getElementById('rcpEmployeeName').value.trim();
   const customerName = document.getElementById('rcpCustomerName').value.trim();
@@ -5782,6 +5786,36 @@ async function handleReceiptSubmit(event) {
     return;
   }
 
+  const customerId = document.getElementById('rcpCustomerId')?.value || '';
+  const customerSystemNumber = document.getElementById('rcpCustomerSystemNumber')?.value || '';
+  const previousBalance = parseFloat(document.getElementById('rcpPreviousBalance')?.value) || 0;
+  const remainingBalance = parseFloat(document.getElementById('rcpRemainingBalance')?.value) || 0;
+  const matchedAcc = state.customers.find(c => (customerId && c.id === customerId) || (c.name && c.name.trim().toLowerCase() === customerName.trim().toLowerCase()));
+  const isSupplier = Boolean(matchedAcc?.isSupplier || matchedAcc?.accountType === 'supplier');
+  const accountType = isSupplier ? 'supplier' : 'customer';
+
+  // حساب تفاصيل الكاش والشيكات للسندات المختلطة والشيكات
+  const payInfo = window.checksManager
+    ? window.checksManager.getReceiptPaymentInfo()
+    : { method: paymentMethod, total: amount, cashAmount: paymentMethod === 'cash' ? amount : 0, checkAmount: paymentMethod === 'check' ? amount : 0, involvesChecks: paymentMethod === 'check' || paymentMethod === 'mixed' };
+
+  if (paymentMethod === 'mixed' && payInfo.checkAmount <= 0) {
+    showToast('في السند المختلط (كاش + شيك) يجب إدخال مبلغ للشيكات أكبر من صفر', 'error');
+    return;
+  }
+
+  let attachedChecks = Array.isArray(_confirmedChecks)
+    ? _confirmedChecks
+    : (window.checksManager ? window.checksManager.getDraftChecks() : []);
+
+  // فتح النافذة المنبثقة الإجبارية لكل سند قبض جديد يتكون من شيكات أو مختلط (كاش + شيكات)
+  if (!isSupplier && payInfo.involvesChecks && attachedChecks.length === 0 && window.checksManager) {
+    window.checksManager.openForNewReceipt(async (checksFromModal) => {
+      await handleReceiptSubmit(null, checksFromModal);
+    });
+    return;
+  }
+
   // حفظ اسم الموظف للاستخدام اللاحق
   localStorage.setItem('last_employee_name', employeeName);
 
@@ -5790,14 +5824,6 @@ async function handleReceiptSubmit(event) {
     submitBtn.disabled = true;
     submitBtn.innerHTML = '<span>⏳</span><span>جاري الحفظ وإرسال الإشعار...</span>';
   }
-
-  const customerId = document.getElementById('rcpCustomerId')?.value || '';
-  const customerSystemNumber = document.getElementById('rcpCustomerSystemNumber')?.value || '';
-  const previousBalance = parseFloat(document.getElementById('rcpPreviousBalance')?.value) || 0;
-  const remainingBalance = parseFloat(document.getElementById('rcpRemainingBalance')?.value) || 0;
-  const matchedAcc = state.customers.find(c => (customerId && c.id === customerId) || (c.name && c.name.trim().toLowerCase() === customerName.trim().toLowerCase()));
-  const isSupplier = Boolean(matchedAcc?.isSupplier || matchedAcc?.accountType === 'supplier');
-  const accountType = isSupplier ? 'supplier' : 'customer';
 
   try {
     const res = await fetch('/api/receipts', {
@@ -5814,6 +5840,9 @@ async function handleReceiptSubmit(event) {
         isSupplier,
         accountType,
         amount,
+        cashAmount: payInfo.cashAmount,
+        checkAmount: payInfo.checkAmount,
+        checks: attachedChecks,
         paymentMethod,
         description,
         notes
@@ -5838,6 +5867,11 @@ async function handleReceiptSubmit(event) {
       resetReceiptForm();
       await loadCustomers();
       viewReceipt(data.receipt.id);
+    } else if (data.code === 'CHECK_IMAGES_REQUIRED' && window.checksManager) {
+      showToast(data.error || 'يجب إرفاق صورة كل شيك قبل حفظ السند', 'error');
+      window.checksManager.openForNewReceipt(async (checksFromModal) => {
+        await handleReceiptSubmit(null, checksFromModal);
+      });
     } else {
       showToast(data.error || 'حدث خطأ أثناء إصدار السند', 'error');
     }
@@ -5846,7 +5880,7 @@ async function handleReceiptSubmit(event) {
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.innerHTML = '<span>💾</span><span>حفظ وإصدار السند</span>';
+      submitBtn.innerHTML = '<span>💾</span><span>حفظ وإصدار سند القبض</span>';
     }
   }
 }
@@ -5858,6 +5892,7 @@ function resetReceiptForm() {
   if (tafqeetBox) tafqeetBox.style.display = 'none';
   const debtCard = document.getElementById('rcpCustomerDebtCard');
   if (debtCard) debtCard.style.display = 'none';
+  if (window.checksManager) window.checksManager.clearDraftChecks();
   const lastEmp = localStorage.getItem('last_employee_name');
   if (lastEmp) {
     const empInput = document.getElementById('rcpEmployeeName');
@@ -6045,6 +6080,12 @@ function renderReceiptsTable() {
     const partyCode = r.partyCode || r.customerSystemNumber || r.supplierShamelCode;
     const partyCodeBadge = partyCode ? `<span style="font-family:monospace;font-size:0.75rem;color:#64748b;background:#f1f5f9;padding:1px 5px;border-radius:4px;margin-right:4px;">${escapeHtml(partyCode)}</span>` : '';
 
+    const methodCellHtml = (methodBadges[r.paymentMethod] || '<span class="badge badge-success">💵 نقداً</span>')
+      + ((r.paymentMethod === 'mixed' && (Number(r.cashAmount) > 0 || Number(r.checkAmount) > 0))
+          ? `<div style="font-size:0.71rem;color:#475569;margin-top:2px;">كاش: ${(Number(r.cashAmount) || 0).toLocaleString('en-US')} • شيك: ${(Number(r.checkAmount) || 0).toLocaleString('en-US')}</div>`
+          : '')
+      + (window.checksManager ? `<div style="margin-top:4px;display:flex;gap:3px;flex-wrap:wrap;">${window.checksManager.getReceiptCheckBadgeHtml(r)}</div>` : '');
+
     return `
       <tr style="${isPayment ? 'background:#fff8f8;' : ''}">
         <td data-label="رقم السند">
@@ -6062,7 +6103,7 @@ function renderReceiptsTable() {
         <td data-label="المبلغ" style="font-weight: 800; color: ${isPayment ? '#b91c1c' : 'var(--success-dark)'}; font-size: 1.05rem;">
           ${(parseFloat(r.amount) || 0).toLocaleString('en-US')} ${cur}
         </td>
-        <td data-label="الدفع">${methodBadges[r.paymentMethod] || '<span class="badge badge-success">💵 نقداً</span>'}</td>
+        <td data-label="الدفع">${methodCellHtml}</td>
         <td data-label="الموظف" style="font-size: 0.88rem;">${escapeHtml(r.employeeName || 'الشامل لايت')}</td>
         <td data-label="إجراءات">
           <div style="display: flex; gap: 0.4rem;">
@@ -6079,6 +6120,7 @@ function renderReceiptsTable() {
   }).join('');
   // ★ تنقل صفحات السندات
   renderTablePagination('receiptsPagination', _rcpFiltered.length, _rcpPage, _rcpPageSize, 'goToReceiptsPage', 'سند');
+  if (window.checksManager) window.checksManager.renderPendingChecksAlert();
 }
 
 function viewReceipt(id) {
@@ -6096,8 +6138,22 @@ function viewReceipt(id) {
   const methodLabel = {
     cash: 'نقداً (Cash)',
     transfer: 'تحويل بنكي (Bank Transfer)',
-    check: 'شيك مصرفي (Bank Cheque)'
+    check: 'شيك مصرفي (Bank Cheque)',
+    mixed: `مختلط: كاش (${(Number(receipt.cashAmount) || 0).toLocaleString('en-US')} ${cur}) + شيك (${(Number(receipt.checkAmount) || 0).toLocaleString('en-US')} ${cur})`
   }[receipt.paymentMethod] || 'نقداً';
+
+  const checksSectionHtml = (window.checksManager && Array.isArray(receipt.checks) && receipt.checks.length > 0)
+    ? window.checksManager.getPrintableReceiptChecksHtml(receipt)
+    : ((window.checksManager && (receipt.paymentMethod === 'check' || receipt.paymentMethod === 'mixed' || Number(receipt.checkAmount) > 0))
+        ? `<div class="receipt-checks-preview-section no-print chk-no-print" style="background:${receipt.needsCheckImages ? '#fef3c7' : '#f8fafc'};border-color:${receipt.needsCheckImages ? '#f59e0b' : '#cbd5e1'};display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+            <span style="font-size:0.84rem;font-weight:700;color:${receipt.needsCheckImages ? '#92400e' : '#475569'};">
+              ${receipt.needsCheckImages ? '⚠️ سند شيكات جديد بدون صور شيكات مرفقة (مطلوب)' : 'ℹ️ سند شيكات قديم — لا توجد صور شيكات مرفقة (اختياري)'}
+            </span>
+            <button type="button" class="btn btn-sm ${receipt.needsCheckImages ? 'btn-warning' : 'btn-secondary'}" onclick="window.checksManager.openForExistingReceipt('${escapeHtml(receipt.id)}')">
+              📸 ${receipt.needsCheckImages ? 'رفع صور الشيكات الآن' : 'إرفاق صور شيكات'}
+            </button>
+          </div>`
+        : '');
 
   container.innerHTML = `
     <div class="receipt-header-row">
@@ -6155,6 +6211,8 @@ function viewReceipt(id) {
         <span class="line-content" style="font-weight: 500; font-size: 0.95rem; color: #475569;">${escapeHtml(receipt.notes)}</span>
       </div>` : ''}
     </div>
+
+    ${checksSectionHtml}
 
     <div class="receipt-signatures-row">
       <div class="receipt-sig-box">
@@ -10143,6 +10201,7 @@ async function _loadStatementData() {
       return;
     }
     currentStatementData = data.statement;
+    window.currentStatementData = data.statement;
     renderCustomerStatementHtml(data.statement);
     var countEl = document.getElementById('stmtRowCount');
     if (countEl) {
@@ -10192,6 +10251,7 @@ function closeCustomerStatementModal() {
   var modal = document.getElementById('customerStatementModal');
   if (modal) modal.classList.remove('active');
   currentStatementData = null;
+  window.currentStatementData = null;
   _stmtCurrentCustomerId = null;
 }
 
@@ -10271,6 +10331,7 @@ function renderCustomerStatementHtml(st) {
                 🔍 (${m.itemsCount || 0})
               </button>
             ` : ''}
+            ${isVoucher && window.checksManager ? window.checksManager.getStatementCheckHtml(m) : ''}
           </td>
           <td style="border: 1px solid #cbd5e1; padding: 7px; font-size: 0.82rem;">${escapeHtml(m.notes || '--')}</td>
           <td style="border: 1px solid #cbd5e1; padding: 7px; text-align: left; font-weight: 700; color: ${m.debit > 0 ? '#dc2626' : '#94a3b8'};">
