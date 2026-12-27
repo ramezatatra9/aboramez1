@@ -5627,6 +5627,7 @@ const dataStore = {
       brands: [],
       offers: [],
       bundles: [],
+      faqItems: [],
       deliveryZones: [],
       featuredConfig: {
         enabled: true,
@@ -5666,6 +5667,9 @@ const dataStore = {
       bundles: Array.isArray(newConfig.bundles)
         ? newConfig.bundles
         : (Array.isArray(current.bundles) ? current.bundles : []),
+      faqItems: Array.isArray(newConfig.faqItems)
+        ? newConfig.faqItems
+        : (Array.isArray(current.faqItems) ? current.faqItems : []),
       customerReviews: Array.isArray(newConfig.customerReviews)
         ? newConfig.customerReviews
         : (Array.isArray(current.customerReviews) ? current.customerReviews : [])

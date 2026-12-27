@@ -51,6 +51,17 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+function escapeAttr(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+window.escapeAttr = escapeAttr;
+
 // ============================================================
 // طباعة مضمونة على صفحة واحدة — Auto-Scale Single Page Print
 // تحسب ارتفاع المحتوى تلقائياً وتطبق zoom مناسب قبل الطباعة
@@ -11718,21 +11729,42 @@ const STORE_SUBTAB_TITLES = {
   'categories': 'أقسام المعرض والصور | إدارة المتجر',
   'brands': 'العلامات التجارية والماركات | إدارة المتجر',
   'offers': 'العروض والنافذة المنبثقة | إدارة المتجر',
+  'bundles': 'باقات التوفير وتجهيز العرسان | إدارة المتجر',
   'featured': 'مختارات المعرض | إدارة المتجر',
   'delivery': 'مناطق وأسعار التوصيل | إدارة المتجر',
   'products': 'تخصيص أسماء الأصناف والظهور | إدارة المتجر',
   'restock': 'تنبيهات التوفر | إدارة المتجر',
-  'settings': 'نصوص وبيانات المتجر العامة | إدارة المتجر'
+  'settings': 'نصوص وبيانات المتجر الكاملة | إدارة المتجر'
 };
 
+function updateStoreManagerKpiBar() {
+  const setKpi = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  const pendingOrders = Array.isArray(_storeManagerOrders) ? _storeManagerOrders.filter(o => o.status === 'pending').length : 0;
+  const cfg = _storeManagerConfig || {};
+  const cats = Array.isArray(cfg.categories) ? cfg.categories.filter(c => c && c.visible !== false).length : 0;
+  const brands = Array.isArray(cfg.brands) ? cfg.brands.filter(b => b && b.visible !== false).length : 0;
+  const offers = Array.isArray(cfg.offers) ? cfg.offers.filter(o => o && o.visible !== false).length : 0;
+  const bundles = Array.isArray(cfg.bundles) ? cfg.bundles.filter(b => b && b.enabled !== false).length : 0;
+  const reviews = Array.isArray(cfg.customerReviews) ? cfg.customerReviews.length : 0;
+  setKpi('smKpiOrders', pendingOrders);
+  setKpi('smKpiCats', cats);
+  setKpi('smKpiBrands', brands);
+  setKpi('smKpiOffers', offers);
+  setKpi('smKpiBundles', bundles);
+  setKpi('smKpiReviews', reviews);
+  const subBundlesCnt = document.getElementById('storeSubBundlesCount');
+  if (subBundlesCnt) subBundlesCnt.textContent = bundles;
+}
+
 function switchStoreSubtab(subId, updateUrl = true) {
-  const validSub = ['orders', 'categories', 'brands', 'offers', 'featured', 'delivery', 'products', 'restock', 'settings'].includes(subId) ? subId : 'orders';
+  const validSub = ['orders', 'categories', 'brands', 'offers', 'bundles', 'featured', 'delivery', 'products', 'restock', 'settings'].includes(subId) ? subId : 'orders';
 
   document.querySelectorAll('.store-pane').forEach(el => el.style.display = 'none');
   document.querySelectorAll('.store-subtab-btn').forEach(b => {
     b.style.background = '#ffffff';
     b.style.color = '#334155';
     b.style.borderColor = '#cbd5e1';
+    b.classList.remove('active');
   });
 
   const pane = document.getElementById('storePane-' + validSub);
@@ -11742,6 +11774,7 @@ function switchStoreSubtab(subId, updateUrl = true) {
     btn.style.background = '#2563eb';
     btn.style.color = '#ffffff';
     btn.style.borderColor = '#2563eb';
+    btn.classList.add('active');
   }
 
   // تحديث مسار المتصفح وعنوان الصفحة ذكياً (Dynamic Sub-Page Navigation)
@@ -11773,7 +11806,12 @@ function refreshStoreSubtabContent(subId) {
     renderAdminBrands(_storeManagerConfig.brands || []);
   } else if (subId === 'offers') {
     renderAdminOffers(_storeManagerConfig.offers || []);
-    renderAdminBundles(_storeManagerConfig.bundles || []);
+  } else if (subId === 'bundles') {
+    if (_storeManagerAllProducts.length === 0) {
+      loadStoreProductsForTable().then(() => renderAdminBundles(_storeManagerConfig.bundles || []));
+    } else {
+      renderAdminBundles(_storeManagerConfig.bundles || []);
+    }
   } else if (subId === 'featured') {
     loadFeaturedTabData();
   } else if (subId === 'delivery') {
@@ -11787,6 +11825,7 @@ function refreshStoreSubtabContent(subId) {
   } else if (subId === 'settings') {
     populateStoreSettingsForm(_storeManagerConfig);
     renderAdminReviews(_storeManagerConfig.customerReviews || []);
+    renderAdminFaqs(_storeManagerConfig.faqItems || []);
   }
 }
 function _old_switchStoreSubtab(subId) {
@@ -11826,6 +11865,7 @@ async function loadAdminStoreManager() {
       renderAdminOffers(_storeManagerConfig.offers || []);
       renderAdminBundles(_storeManagerConfig.bundles || []);
       renderAdminReviews(_storeManagerConfig.customerReviews || []);
+      renderAdminFaqs(_storeManagerConfig.faqItems || []);
       renderAdminDeliveryZones(_storeManagerConfig.deliveryZones || []);
       populateFeaturedForm(_storeManagerConfig);
     }
@@ -11836,6 +11876,7 @@ async function loadAdminStoreManager() {
       updatePendingOrdersBadges();
     }
 
+    updateStoreManagerKpiBar();
     loadAdminRestockAlerts();
   } catch (err) {
     console.error('Error loading store manager data:', err);
@@ -13198,6 +13239,9 @@ async function toggleProductManualShow(productId, checkbox) {
 // General Store Settings (Hero, Contact, Ticker)
 // ----------------------------------------------------------------
 const CMS_FIELD_MAP = [
+  ['adminStoreCompanyName', 'companyName'],
+  ['adminStoreBrandSub', 'brandSubText'],
+  ['adminStoreCurrency', 'currency'],
   ['adminStoreLogo', 'companyLogo'],
   ['adminAnnouncementText', 'announcementText'],
   ['adminStorePhone', 'phone'],
@@ -13208,33 +13252,75 @@ const CMS_FIELD_MAP = [
   ['adminStoreFacebookUrl', 'facebookUrl'],
   ['adminStoreInstagramUrl', 'instagramUrl'],
   ['adminStoreTiktokUrl', 'tiktokUrl'],
+  ['adminSeoTitle', 'seoTitle'],
+  ['adminSeoDescription', 'seoDescription'],
   ['adminHeroBadge', 'heroBadge'],
   ['adminHeroTitle', 'heroTitle'],
   ['adminHeroSubtitle', 'heroSubtitle'],
   ['adminHeroPrimaryBtnText', 'heroPrimaryBtnText'],
   ['adminHeroSecondaryBtnText', 'heroSecondaryBtnText'],
+  ['adminHeroSlide1Image', 'heroSlide1Image'],
   ['adminHeroSlide2Badge', 'heroSlide2Badge'],
   ['adminHeroSlide2Title', 'heroSlide2Title'],
   ['adminHeroSlide2Subtitle', 'heroSlide2Subtitle'],
+  ['adminHeroSlide2PrimaryBtnText', 'heroSlide2PrimaryBtnText'],
+  ['adminHeroSlide2SecondaryBtnText', 'heroSlide2SecondaryBtnText'],
+  ['adminHeroSlide2Image', 'heroSlide2Image'],
   ['adminHeroSlide3Badge', 'heroSlide3Badge'],
   ['adminHeroSlide3Title', 'heroSlide3Title'],
   ['adminHeroSlide3Subtitle', 'heroSlide3Subtitle'],
+  ['adminHeroSlide3PrimaryBtnText', 'heroSlide3PrimaryBtnText'],
+  ['adminHeroSlide3SecondaryBtnText', 'heroSlide3SecondaryBtnText'],
+  ['adminHeroSlide3Image', 'heroSlide3Image'],
+  ['adminTrust1Title', 'trust1Title'],
+  ['adminTrust1Desc', 'trust1Desc'],
+  ['adminTrust2Title', 'trust2Title'],
+  ['adminTrust2Desc', 'trust2Desc'],
+  ['adminTrust3Title', 'trust3Title'],
+  ['adminTrust3Desc', 'trust3Desc'],
+  ['adminTrust4Title', 'trust4Title'],
+  ['adminTrust4Desc', 'trust4Desc'],
   ['adminCatsEyebrow', 'catsEyebrow'],
   ['adminCatsTitle', 'catsTitle'],
   ['adminCatsSubtitle', 'catsSubtitle'],
   ['adminOffersEyebrow', 'offersEyebrow'],
   ['adminOffersTitle', 'offersTitle'],
   ['adminOffersSubtitle', 'offersSubtitle'],
+  ['adminBundlesEyebrow', 'bundlesEyebrow'],
+  ['adminBundlesTitle', 'bundlesTitle'],
+  ['adminBundlesSubtitle', 'bundlesSubtitle'],
+  ['adminPopularEyebrow', 'popularEyebrow'],
+  ['adminPopularTitle', 'popularTitle'],
+  ['adminPopularSubtitle', 'popularSubtitle'],
+  ['adminRecentEyebrow', 'recentEyebrow'],
+  ['adminRecentTitle', 'recentTitle'],
+  ['adminRecentSubtitle', 'recentSubtitle'],
   ['adminBrandsEyebrow', 'brandsEyebrow'],
   ['adminBrandsTitle', 'brandsTitle'],
   ['adminBrandsSubtitle', 'brandsSubtitle'],
   ['adminProductsEyebrow', 'productsEyebrow'],
   ['adminProductsTitle', 'productsTitle'],
   ['adminProductsSubtitle', 'productsSubtitle'],
+  ['adminReviewsEyebrow', 'reviewsEyebrow'],
+  ['adminReviewsTitle', 'reviewsTitle'],
+  ['adminReviewsSubtitle', 'reviewsSubtitle'],
+  ['adminFaqEyebrow', 'faqEyebrow'],
+  ['adminFaqTitle', 'faqTitle'],
+  ['adminFaqSubtitle', 'faqSubtitle'],
+  ['adminFooterMapEyebrow', 'footerMapEyebrow'],
+  ['adminFooterMapTitle', 'footerMapTitle'],
   ['adminStoreAboutText', 'aboutText'],
   ['adminStorePolicyTitle', 'footerPolicyTitle'],
   ['adminStorePolicyText', 'policyText'],
-  ['adminStoreCopyrightText', 'copyrightText']
+  ['adminStoreCopyrightText', 'copyrightText'],
+  ['adminFooterBottomTagline', 'footerBottomTagline']
+];
+
+const CMS_TOGGLE_MAP = [
+  ['adminPopularEnabled', 'popularEnabled'],
+  ['adminRecentEnabled', 'recentEnabled'],
+  ['adminReviewsEnabled', 'reviewsEnabled'],
+  ['adminFaqEnabled', 'faqEnabled']
 ];
 
 function populateStoreSettingsForm(config) {
@@ -13244,6 +13330,11 @@ function populateStoreSettingsForm(config) {
   CMS_FIELD_MAP.forEach(([elId, key]) => {
     const el = document.getElementById(elId);
     if (el) el.value = s[key] || '';
+  });
+
+  CMS_TOGGLE_MAP.forEach(([elId, key]) => {
+    const el = document.getElementById(elId);
+    if (el) el.checked = s[key] !== false;
   });
 
   const preview = document.getElementById('adminStoreLogoPreview');
@@ -13277,13 +13368,18 @@ async function saveAdminGeneralStoreSettings() {
     if (el) _storeManagerConfig.storeSettings[key] = (el.value || '').trim();
   });
 
+  CMS_TOGGLE_MAP.forEach(([elId, key]) => {
+    const el = document.getElementById(elId);
+    if (el) _storeManagerConfig.storeSettings[key] = Boolean(el.checked);
+  });
+
   const preview = document.getElementById('adminStoreLogoPreview');
   if (preview) {
     preview.src = _storeManagerConfig.storeSettings.companyLogo || '/images/company-logo.png?v=2';
   }
 
   await saveStoreConfigToServer(_storeManagerConfig);
-  showToast('تم حفظ ونشر إعدادات ونصوص المتجر بنجاح!', 'success');
+  showToast('تم حفظ ونشر كافة إعدادات ونصوص المتجر بنجاح!', 'success');
 }
 
 async function saveStoreConfigToServer(config) {
@@ -13296,6 +13392,7 @@ async function saveStoreConfigToServer(config) {
     const data = await res.json();
     if (data.success) {
       _storeManagerConfig = data.config;
+      if (typeof updateStoreManagerKpiBar === 'function') updateStoreManagerKpiBar();
       return data.config;
     } else {
       throw new Error(data.error || 'فشل الحفظ');
@@ -13523,37 +13620,142 @@ async function saveAdminDeliveryZones() {
 // ================================================================
 // إدارة باقات تجهيز البيت والعرسان (Bundle Deals)
 // ================================================================
+function getAdminBundlePricing(b) {
+  const byId = new Map(getAllKnownProductsForAdmin().map(p => [String(p.id), p]));
+  const ids = Array.isArray(b.productIds) ? b.productIds.map(String).filter(Boolean) : [];
+  const items = ids.map(id => byId.get(id)).filter(Boolean);
+  const regularTotal = items.reduce((s, p) => s + Math.round(parseFloat(p.sellPrice) || 0), 0);
+  const customPrice = Math.max(0, Math.round(parseFloat(b.bundlePrice) || 0));
+  const discPct = Math.max(0, Math.min(50, parseFloat(b.discountPct) || 0));
+  let finalTotal = regularTotal;
+  if (customPrice > 0 && regularTotal > 0) {
+    finalTotal = customPrice;
+  } else if (discPct > 0 && regularTotal > 0) {
+    finalTotal = Math.round(regularTotal * (1 - discPct / 100));
+  }
+  const savings = Math.max(0, regularTotal - finalTotal);
+  const savingsPct = regularTotal > 0 && savings > 0 ? Math.round((savings / regularTotal) * 100) : 0;
+  return { items, regularTotal, finalTotal, savings, savingsPct };
+}
+
+function renderAdminBundlePickerHtml(idx, query) {
+  const b = (_storeManagerConfig && Array.isArray(_storeManagerConfig.bundles)) ? _storeManagerConfig.bundles[idx] : null;
+  if (!b) return '';
+  const selectedSet = new Set((Array.isArray(b.productIds) ? b.productIds : []).map(String));
+  const q = String(query || '').trim().toLowerCase();
+  const matches = getAllKnownProductsForAdmin().filter(p => {
+    if (!p || !p.name || p.isSuspended) return false;
+    if (!q) return true;
+    return `${p.name || ''} ${p.code || ''} ${p.brand || ''} ${p.category || ''}`.toLowerCase().includes(q);
+  }).slice(0, 18);
+
+  if (!matches.length) {
+    return `<div style="padding:0.9rem; text-align:center; color:#64748b; font-size:0.83rem;">لا توجد منتجات مطابقة للبحث «${escapeHtml(query)}»</div>`;
+  }
+  return matches.map(p => {
+    const pid = String(p.id);
+    const isSel = selectedSet.has(pid);
+    const img = p.thumb || p.image || (Array.isArray(p.images) && p.images[0]) || '';
+    const price = Math.round(parseFloat(p.sellPrice) || 0).toLocaleString('en-US');
+    return `
+      <div style="display:flex; align-items:center; gap:0.55rem; padding:0.45rem 0.6rem; border:1px solid ${isSel ? '#86efac' : '#e2e8f0'}; background:${isSel ? '#f0fdf4' : '#ffffff'}; border-radius:9px;">
+        ${img ? `<img src="${escapeAttr(img)}" alt="" style="width:34px;height:34px;object-fit:contain;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;flex-shrink:0;">` : `<div style="width:34px;height:34px;border-radius:6px;background:#f1f5f9;display:grid;place-items:center;flex-shrink:0;">📦</div>`}
+        <div style="flex:1; min-width:0;">
+          <div style="font-weight:700; font-size:0.82rem; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.name)}</div>
+          <div style="font-size:0.74rem; color:#64748b;">${escapeHtml(p.brand || 'بدون ماركة')} • <strong style="color:#1e40af;">${price} ₪</strong> ${p.code ? `• #${escapeHtml(p.code)}` : ''}</div>
+        </div>
+        ${isSel
+          ? `<button type="button" class="btn btn-sm btn-danger" onclick="removeProductFromAdminBundle(${idx}, '${escapeJsStr(pid)}')" style="padding:3px 9px; font-size:0.76rem; white-space:nowrap;">إزالة</button>`
+          : `<button type="button" class="btn btn-sm btn-primary" onclick="addProductToAdminBundle(${idx}, '${escapeJsStr(pid)}')" style="padding:3px 9px; font-size:0.76rem; white-space:nowrap;">➕ إضافة</button>`}
+      </div>
+    `;
+  }).join('');
+}
+
+function filterAdminBundlePicker(idx, query) {
+  const box = document.getElementById('adminBundlePickerList_' + idx);
+  if (box) box.innerHTML = renderAdminBundlePickerHtml(idx, query);
+}
+
+function refreshAdminBundlePricingBox(idx) {
+  const b = (_storeManagerConfig && Array.isArray(_storeManagerConfig.bundles)) ? _storeManagerConfig.bundles[idx] : null;
+  const el = document.getElementById('adminBundlePricing_' + idx);
+  if (!b || !el) return;
+  const pr = getAdminBundlePricing(b);
+  el.innerHTML = pr.items.length
+    ? `<span style="color:#475569;">المجموع الأصلي: <strong>${pr.regularTotal.toLocaleString('en-US')} ₪</strong></span>
+       <span style="color:#0f172a;">• سعر الباقة: <strong style="color:#1d4ed8;">${pr.finalTotal.toLocaleString('en-US')} ₪</strong></span>
+       ${pr.savings > 0 ? `<span style="background:#dcfce7;color:#166534;padding:2px 9px;border-radius:999px;font-weight:800;">وفّر ${pr.savings.toLocaleString('en-US')} ₪ (${pr.savingsPct}%)</span>` : `<span style="color:#64748b;">(أضف نسبة خصم أو سعر ثابت لحساب التوفير)</span>`}`
+    : `<span style="color:#92400e;font-weight:700;">⚠ اختر جهازاً واحداً على الأقل من قائمة البحث أدناه ليتم تفعيل الباقة في المتجر.</span>`;
+}
+
 function renderAdminBundles(bundles) {
   const wrap = document.getElementById('adminBundlesWrap');
   if (!wrap) return;
   const list = Array.isArray(bundles) ? bundles : [];
+  if (typeof updateStoreManagerKpiBar === 'function') updateStoreManagerKpiBar();
   if (!list.length) {
     wrap.innerHTML = `
-      <div style="text-align:center; padding:1.75rem 1rem; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:12px; color:#475569;">
-        <div style="font-weight:800; margin-bottom:4px;">لا توجد باقات مخصصة حالياً</div>
-        <div style="font-size:0.84rem; color:#64748b;">سيعرض المتجر تلقائياً باقات ذكية من أجهزتك المتوفرة. اضغط «إضافة باقة جديدة» لتخصيص باقة عرسان أو مطبخ مع نسبة خصم محددة.</div>
+      <div style="text-align:center; padding:2.2rem 1.25rem; background:linear-gradient(135deg,#f8fafc 0%,#eff6ff 100%); border:1.5px dashed #93c5fd; border-radius:14px; color:#334155;">
+        <div style="font-size:2rem; margin-bottom:0.35rem;">🎁</div>
+        <div style="font-weight:900; font-size:1.02rem; color:#0f172a; margin-bottom:4px;">لا توجد باقات مخصصة حالياً</div>
+        <div style="font-size:0.86rem; color:#64748b; max-width:540px; margin:0 auto 1rem;">سيعرض المتجر تلقائياً باقات ذكية من أجهزتك المتوفرة. اضغط «إضافة باقة جديدة» أو اختر قالباً جاهزاً لتخصيص باقة عرسان أو مطبخ مع اختيار الأجهزة مباشرة بالبحث.</div>
+        <div style="display:flex; gap:0.5rem; justify-content:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" onclick="addAdminBundleDraft()" style="font-weight:800;">➕ إنشاء باقة مخصصة</button>
+          <button type="button" class="btn btn-secondary" onclick="addAdminBundlePreset('bride')" style="font-weight:800;">💍 قالب باقة العرسان</button>
+          <button type="button" class="btn btn-secondary" onclick="addAdminBundlePreset('kitchen')" style="font-weight:800;">🍳 قالب باقة المطبخ</button>
+        </div>
       </div>
     `;
     return;
   }
+
+  const byId = new Map(getAllKnownProductsForAdmin().map(p => [String(p.id), p]));
   wrap.innerHTML = list.map((b, idx) => {
-    const idsText = Array.isArray(b.productIds) ? b.productIds.join(', ') : '';
+    const ids = Array.isArray(b.productIds) ? b.productIds.map(String).filter(Boolean) : [];
+    const idsText = ids.join(', ');
+    const pr = getAdminBundlePricing(b);
+    const isActive = b.enabled !== false;
+    const selectedHtml = ids.length
+      ? ids.map((id, pIdx) => {
+          const p = byId.get(id);
+          const img = p ? (p.thumb || p.image || (Array.isArray(p.images) && p.images[0]) || '') : '';
+          const pName = p ? p.name : `صنف #${id}`;
+          const pPrice = p ? `${Math.round(parseFloat(p.sellPrice) || 0).toLocaleString('en-US')} ₪` : 'غير موجود في القائمة';
+          return `
+            <div style="display:flex; align-items:center; gap:0.55rem; background:#fff; border:1px solid #bfdbfe; border-radius:9px; padding:0.45rem 0.65rem;">
+              ${img ? `<img src="${escapeAttr(img)}" alt="" style="width:34px;height:34px;object-fit:contain;border-radius:6px;background:#f8fafc;flex-shrink:0;">` : `<div style="width:34px;height:34px;border-radius:6px;background:#eff6ff;display:grid;place-items:center;flex-shrink:0;">📦</div>`}
+              <div style="flex:1; min-width:0;">
+                <div style="font-weight:800; font-size:0.82rem; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${pIdx + 1}. ${escapeHtml(pName)}</div>
+                <div style="font-size:0.74rem; color:#1d4ed8; font-weight:700;">${pPrice}</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-danger" onclick="removeProductFromAdminBundle(${idx}, '${escapeJsStr(id)}')" style="padding:2px 8px; font-size:0.75rem;">✕</button>
+            </div>
+          `;
+        }).join('')
+      : `<div style="padding:1rem; text-align:center; color:#64748b; font-size:0.82rem; border:1px dashed #cbd5e1; border-radius:9px; background:#fff;">لم تضف أي أجهزة لهذه الباقة بعد — ابحث في القائمة المقابلة واضغط «➕ إضافة».</div>`;
+
     return `
-      <div style="border:1.5px solid #e2e8f0; border-radius:14px; padding:1rem; background:#f8fafc;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.75rem; flex-wrap:wrap;">
-          <strong style="color:#0f172a;">باقة #${idx + 1}: ${escapeHtml(b.title || 'بدون عنوان')}</strong>
-          <div style="display:flex; align-items:center; gap:0.5rem;">
-            <label style="font-size:0.82rem; font-weight:700; display:flex; align-items:center; gap:4px; cursor:pointer;">
-              <input type="checkbox" ${b.enabled !== false ? 'checked' : ''} onchange="updateAdminBundleField(${idx}, 'enabled', this.checked)">
+      <div style="border:1.5px solid ${isActive ? '#cbd5e1' : '#e2e8f0'}; border-radius:16px; padding:1.15rem; background:${isActive ? '#ffffff' : '#f8fafc'}; box-shadow:0 4px 14px rgba(15,23,42,0.04);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.65rem; margin-bottom:0.85rem; flex-wrap:wrap; border-bottom:1px solid #e2e8f0; padding-bottom:0.65rem;">
+          <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+            <span style="background:${isActive ? '#dbeafe' : '#e2e8f0'}; color:${isActive ? '#1e40af' : '#475569'}; font-weight:900; font-size:0.78rem; padding:3px 10px; border-radius:999px;">باقة #${idx + 1}</span>
+            <strong id="adminBundleHeadTitle_${idx}" style="color:#0f172a; font-size:1rem;">${escapeHtml(b.title || 'بدون عنوان')}</strong>
+            <span style="font-size:0.75rem; font-weight:700; color:${isActive ? '#15803d' : '#64748b'};">${isActive ? '● ظاهرة بالمتجر' : '○ مخفية'}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+            <label style="font-size:0.82rem; font-weight:700; display:flex; align-items:center; gap:5px; cursor:pointer; background:#f1f5f9; padding:4px 10px; border-radius:8px;">
+              <input type="checkbox" ${isActive ? 'checked' : ''} onchange="updateAdminBundleField(${idx}, 'enabled', this.checked); renderAdminBundles(_storeManagerConfig.bundles);">
               مفعّلة بالمتجر
             </label>
-            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBundle(${idx})">حذف</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBundle(${idx})">🗑 حذف الباقة</button>
           </div>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.65rem;">
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.7rem;">
           <div>
             <label style="font-size:0.78rem; font-weight:700;">عنوان الباقة</label>
-            <input type="text" class="form-control" value="${escapeAttr(b.title || '')}" placeholder="مثال: باقة المطبخ الكاملة" oninput="updateAdminBundleField(${idx}, 'title', this.value)">
+            <input type="text" class="form-control" value="${escapeAttr(b.title || '')}" placeholder="مثال: باقة المطبخ الكاملة" oninput="updateAdminBundleField(${idx}, 'title', this.value); const h=document.getElementById('adminBundleHeadTitle_${idx}'); if(h) h.textContent=this.value||'بدون عنوان';">
           </div>
           <div>
             <label style="font-size:0.78rem; font-weight:700;">الشارة (Badge)</label>
@@ -13561,24 +13763,106 @@ function renderAdminBundles(bundles) {
           </div>
           <div>
             <label style="font-size:0.78rem; font-weight:700;">نسبة الخصم % (اختياري)</label>
-            <input type="number" class="form-control" min="0" max="50" step="1" value="${escapeAttr(b.discountPct ?? '')}" placeholder="مثال: 7" oninput="updateAdminBundleField(${idx}, 'discountPct', parseFloat(this.value) || 0)">
+            <input type="number" class="form-control" min="0" max="50" step="1" value="${escapeAttr(b.discountPct ?? '')}" placeholder="مثال: 7" oninput="updateAdminBundleField(${idx}, 'discountPct', parseFloat(this.value) || 0); refreshAdminBundlePricingBox(${idx});">
           </div>
           <div>
             <label style="font-size:0.78rem; font-weight:700;">سعر الباقة الثابت (شيكل، اختياري)</label>
-            <input type="number" class="form-control" min="0" step="10" value="${escapeAttr(b.bundlePrice ?? '')}" placeholder="يتجاوز نسبة الخصم إن وُجد" oninput="updateAdminBundleField(${idx}, 'bundlePrice', parseFloat(this.value) || 0)">
+            <input type="number" class="form-control" min="0" step="10" value="${escapeAttr(b.bundlePrice ?? '')}" placeholder="يتجاوز نسبة الخصم إن وُجد" oninput="updateAdminBundleField(${idx}, 'bundlePrice', parseFloat(this.value) || 0); refreshAdminBundlePricingBox(${idx});">
           </div>
         </div>
+
         <div style="margin-top:0.65rem;">
-          <label style="font-size:0.78rem; font-weight:700;">وصف مختصر</label>
-          <input type="text" class="form-control" value="${escapeAttr(b.subtitle || '')}" placeholder="مثال: ثلاجة + غسالة + طباخ + شاشة" oninput="updateAdminBundleField(${idx}, 'subtitle', this.value)">
+          <label style="font-size:0.78rem; font-weight:700;">وصف مختصر يظهر أسفل العنوان</label>
+          <input type="text" class="form-control" value="${escapeAttr(b.subtitle || '')}" placeholder="مثال: ثلاجة + غسالة + طباخ + شاشة مع كفالة رسمية وتوصيل مجاني" oninput="updateAdminBundleField(${idx}, 'subtitle', this.value)">
         </div>
-        <div style="margin-top:0.65rem;">
-          <label style="font-size:0.78rem; font-weight:700;">معرّفات المنتجات (Product IDs مفصولة بفاصلة)</label>
-          <input type="text" class="form-control" dir="ltr" value="${escapeAttr(idsText)}" placeholder="مثال: 101, 205, 312, 418" oninput="updateAdminBundleField(${idx}, 'productIds', this.value.split(',').map(s => s.trim()).filter(Boolean))">
+
+        <!-- Live pricing & savings bar -->
+        <div id="adminBundlePricing_${idx}" style="margin-top:0.75rem; background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:0.6rem 0.85rem; display:flex; flex-wrap:wrap; align-items:center; gap:0.75rem; font-size:0.84rem;"></div>
+
+        <!-- Visual Product Picker Grid -->
+        <div style="margin-top:0.85rem; display:grid; grid-template-columns:repeat(auto-fit, minmax(270px, 1fr)); gap:0.85rem;">
+          <div style="background:#f8fbff; border:1px solid #dbeafe; border-radius:12px; padding:0.75rem;">
+            <div style="font-weight:800; font-size:0.84rem; color:#1e40af; margin-bottom:0.5rem;">الأجهزة المضافة للباقة (${ids.length})</div>
+            <div style="display:flex; flex-direction:column; gap:0.45rem; max-height:230px; overflow-y:auto;">${selectedHtml}</div>
+          </div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:0.75rem;">
+            <div style="font-weight:800; font-size:0.84rem; color:#0f172a; margin-bottom:0.45rem;">🔍 ابحث وأضف أجهزة من الكتالوج</div>
+            <input type="text" class="form-control" placeholder="اكتب اسم الجهاز، الماركة أو الكود..." oninput="filterAdminBundlePicker(${idx}, this.value)" style="margin-bottom:0.5rem; font-size:0.84rem;">
+            <div id="adminBundlePickerList_${idx}" style="display:flex; flex-direction:column; gap:0.4rem; max-height:190px; overflow-y:auto;">${renderAdminBundlePickerHtml(idx, '')}</div>
+          </div>
         </div>
+
+        <details style="margin-top:0.65rem;">
+          <summary style="cursor:pointer; font-size:0.77rem; color:#64748b; font-weight:700;">خيار متقدم: تعديل معرّفات المنتجات (Product IDs) يدوياً</summary>
+          <input type="text" class="form-control" dir="ltr" style="margin-top:0.4rem; font-size:0.82rem;" value="${escapeAttr(idsText)}" placeholder="مثال: 101, 205, 312, 418" oninput="updateAdminBundleField(${idx}, 'productIds', this.value.split(',').map(s => s.trim()).filter(Boolean)); refreshAdminBundlePricingBox(${idx});">
+        </details>
       </div>
     `;
   }).join('');
+
+  list.forEach((_, idx) => refreshAdminBundlePricingBox(idx));
+}
+
+function addProductToAdminBundle(idx, productId) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.bundles) || !_storeManagerConfig.bundles[idx]) return;
+  const b = _storeManagerConfig.bundles[idx];
+  if (!Array.isArray(b.productIds)) b.productIds = [];
+  const pid = String(productId);
+  if (!b.productIds.map(String).includes(pid)) {
+    b.productIds.push(pid);
+    renderAdminBundles(_storeManagerConfig.bundles);
+    showToast('تمت إضافة الجهاز للباقة — اضغط «حفظ ونشر الباقات» لتثبيتها', 'info');
+  }
+}
+
+function removeProductFromAdminBundle(idx, productId) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.bundles) || !_storeManagerConfig.bundles[idx]) return;
+  const b = _storeManagerConfig.bundles[idx];
+  const pid = String(productId);
+  b.productIds = (Array.isArray(b.productIds) ? b.productIds : []).filter(x => String(x) !== pid);
+  renderAdminBundles(_storeManagerConfig.bundles);
+}
+
+function addAdminBundlePreset(kind) {
+  const presets = {
+    bride: {
+      title: 'باقة تجهيز العرسان المتكاملة',
+      subtitle: 'ثلاجة + غسالة + طباخ + شاشة بخصم خاص لتجهيز البيت الجديد',
+      badge: '💍 باقة العرسان',
+      discountPct: 7
+    },
+    kitchen: {
+      title: 'باقة المطبخ الكاملة',
+      subtitle: 'ثلاجة + طباخ + جلاية أو مايكروويف بخصم مجمّع',
+      badge: '🍳 باقة المطبخ',
+      discountPct: 5
+    },
+    living: {
+      title: 'باقة الراحة والمنزل العصري',
+      subtitle: 'شاشة ذكية + مكيف إنفرتر موفّر للطاقة مع كفالة رسمية',
+      badge: '✨ باقة التوفير',
+      discountPct: 5
+    }
+  };
+  const p = presets[kind] || presets.bride;
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.bundles)) _storeManagerConfig.bundles = [];
+  _storeManagerConfig.bundles.push({
+    id: 'bundle_' + Date.now(),
+    title: p.title,
+    subtitle: p.subtitle,
+    badge: p.badge,
+    discountPct: p.discountPct,
+    bundlePrice: 0,
+    productIds: [],
+    enabled: true
+  });
+  if (_storeManagerAllProducts.length === 0) {
+    loadStoreProductsForTable().then(() => renderAdminBundles(_storeManagerConfig.bundles));
+  } else {
+    renderAdminBundles(_storeManagerConfig.bundles);
+  }
+  showToast('تمت إضافة الباقة! اختر الأجهزة من قائمة البحث ثم اضغط «حفظ ونشر الباقات».', 'success');
 }
 
 function addAdminBundleDraft() {
@@ -13586,15 +13870,20 @@ function addAdminBundleDraft() {
   if (!Array.isArray(_storeManagerConfig.bundles)) _storeManagerConfig.bundles = [];
   _storeManagerConfig.bundles.push({
     id: 'bundle_' + Date.now(),
-    title: 'باقة المطبخ الكاملة',
+    title: 'باقة تجهيز البيت والعرسان',
     subtitle: 'ثلاجة + غسالة + طباخ + شاشة',
-    badge: 'باقة تجهيز البيت والعرسان',
+    badge: 'باقة العرسان',
     discountPct: 5,
     bundlePrice: 0,
     productIds: [],
     enabled: true
   });
-  renderAdminBundles(_storeManagerConfig.bundles);
+  if (_storeManagerAllProducts.length === 0) {
+    loadStoreProductsForTable().then(() => renderAdminBundles(_storeManagerConfig.bundles));
+  } else {
+    renderAdminBundles(_storeManagerConfig.bundles);
+  }
+  showToast('تم إنشاء مسودة الباقة بنجاح — أضف الأجهزة ثم اضغط «حفظ ونشر الباقات»', 'success');
 }
 
 function updateAdminBundleField(idx, field, value) {
@@ -13607,6 +13896,7 @@ function deleteAdminBundle(idx) {
   if (!confirm('هل تريد حذف هذه الباقة؟')) return;
   _storeManagerConfig.bundles.splice(idx, 1);
   renderAdminBundles(_storeManagerConfig.bundles);
+  showToast('تم حذف الباقة — اضغط «حفظ ونشر الباقات» لتثبيت التغيير', 'info');
 }
 
 async function saveAdminBundles() {
@@ -13922,7 +14212,113 @@ async function saveAdminCustomerReviews() {
   showToast('تم حفظ ونشر تقييمات العملاء وتحديث AggregateRating بنجاح!', 'success');
 }
 
+// ================================================================
+// إدارة الأسئلة الشائعة الديناميكية (FAQ + SEO FAQPage JSON-LD)
+// ================================================================
+const DEFAULT_ADMIN_FAQS = [
+  { q: 'هل جميع الأجهزة الكهربائية أصلية وتأتي بكفالة رسمية؟', a: 'نعم، جميع الأجهزة في معرض أبو رامز أصلية 100% من الوكلاء المعتمدين وتأتي مع كفالة رسمية مكتوبة وفحص كامل قبل التسليم.', enabled: true },
+  { q: 'هل تتوفر خدمة التوصيل والتركيب لكافة مناطق جنين وفلسطين؟', a: 'نعم، نوفّر توصيلاً سريعاً ومباشراً إلى يعبد وجنين وكافة المدن والقرى، مع تنسيق خدمة التركيب عبر الفنيين المعتمدين للغسالات والمكيفات والشاشات والأجهزة الكبيرة.', enabled: true },
+  { q: 'كيف يتم الدفع؟ وهل يتوفر الدفع عند الاستلام؟', a: 'نعم، يتوفر الدفع نقداً عند الاستلام بعد معاينة الجهاز والتأكد من مطابقته وسلامته الكاملة، دون أي رسوم خفية.', enabled: true },
+  { q: 'متى يكون التوصيل مجانياً؟', a: 'تظهر لك قيمة التوصيل تلقائياً داخل سلة الشراء حسب منطقتك، كما يظهر شريط يوضح لك المبلغ المتبقي للحصول على التوصيل المجاني عند تجاوز الحد المعتمد.', enabled: true },
+  { q: 'هل تتوفر باقات خاصة لتجهيز البيت والعرسان؟', a: 'نعم، نوفّر باقات متكاملة مثل «باقة المطبخ الكاملة» (ثلاجة + غسالة + طباخ + شاشة) مع حساب تلقائي للتوفير الإجمالي وإمكانية إضافتها للسلة بضغطة واحدة أو تخصيصها عبر واتساب.', enabled: true },
+  { q: 'كيف أتواصل معكم للاستفسار أو الصيانة بعد البيع؟', a: 'يمكنك التواصل معنا مباشرة عبر واتساب أو الاتصال الهاتفي خلال ساعات العمل اليومية أو زيارة معرضنا في يعبد - الشارع الرئيسي، وفريقنا يتابع معك جميع إجراءات الكفالة والصيانة.', enabled: true }
+];
+
+function renderAdminFaqs(faqs) {
+  const wrap = document.getElementById('adminFaqsWrap');
+  if (!wrap) return;
+  const list = Array.isArray(faqs) ? faqs : [];
+  if (!list.length) {
+    wrap.innerHTML = `<div style="padding:1rem;background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:0.84rem;text-align:center;">يعرض المتجر حالياً الأسئلة الافتراضية الـ 6. اضغط «تحميل الأسئلة الافتراضية للتعديل» أو «إضافة سؤال جديد» لتخصيصها بالكامل.</div>`;
+    return;
+  }
+  wrap.innerHTML = list.map((f, idx) => `
+    <div style="border:1.5px solid #e2e8f0;border-radius:12px;padding:0.9rem;background:#f8fafc;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.5rem;flex-wrap:wrap;">
+        <strong style="font-size:0.85rem;color:#0f172a;">سؤال #${idx + 1}</strong>
+        <div style="display:flex;align-items:center;gap:0.35rem;">
+          <label style="font-size:0.78rem;font-weight:700;display:flex;align-items:center;gap:4px;cursor:pointer;margin-left:6px;">
+            <input type="checkbox" ${f.enabled !== false ? 'checked' : ''} onchange="updateAdminFaqField(${idx}, 'enabled', this.checked)">
+            ظاهر
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="moveAdminFaq(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} style="padding:2px 7px;">⬆</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="moveAdminFaq(${idx}, 1)" ${idx === list.length - 1 ? 'disabled' : ''} style="padding:2px 7px;">⬇</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminFaq(${idx})" style="padding:2px 9px;">حذف</button>
+        </div>
+      </div>
+      <input type="text" class="form-control" placeholder="اكتب السؤال..." value="${escapeAttr(f.q || '')}" oninput="updateAdminFaqField(${idx}, 'q', this.value)" style="margin-bottom:0.45rem;font-weight:700;">
+      <textarea class="form-control" rows="2" placeholder="اكتب الإجابة الواضحة للزبون..." oninput="updateAdminFaqField(${idx}, 'a', this.value)">${escapeHtml(f.a || '')}</textarea>
+    </div>
+  `).join('');
+}
+
+function addAdminFaqDraft() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.faqItems)) _storeManagerConfig.faqItems = [];
+  _storeManagerConfig.faqItems.push({ q: '', a: '', enabled: true });
+  renderAdminFaqs(_storeManagerConfig.faqItems);
+}
+
+function loadDefaultAdminFaqs() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (Array.isArray(_storeManagerConfig.faqItems) && _storeManagerConfig.faqItems.length > 0) {
+    if (!confirm('سيتم استبدال الأسئلة الحالية بالأسئلة الافتراضية الـ 6، هل تريد المتابعة؟')) return;
+  }
+  _storeManagerConfig.faqItems = DEFAULT_ADMIN_FAQS.map(item => ({ ...item }));
+  renderAdminFaqs(_storeManagerConfig.faqItems);
+  showToast('تم تحميل الأسئلة الافتراضية — عدّلها ثم اضغط «حفظ الأسئلة الشائعة»', 'info');
+}
+
+function updateAdminFaqField(idx, field, value) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.faqItems) || !_storeManagerConfig.faqItems[idx]) return;
+  _storeManagerConfig.faqItems[idx][field] = value;
+}
+
+function moveAdminFaq(idx, dir) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.faqItems)) return;
+  const target = idx + dir;
+  if (target < 0 || target >= _storeManagerConfig.faqItems.length) return;
+  const tmp = _storeManagerConfig.faqItems[idx];
+  _storeManagerConfig.faqItems[idx] = _storeManagerConfig.faqItems[target];
+  _storeManagerConfig.faqItems[target] = tmp;
+  renderAdminFaqs(_storeManagerConfig.faqItems);
+}
+
+function deleteAdminFaq(idx) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.faqItems)) return;
+  _storeManagerConfig.faqItems.splice(idx, 1);
+  renderAdminFaqs(_storeManagerConfig.faqItems);
+}
+
+async function saveAdminFaqs() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  const list = (Array.isArray(_storeManagerConfig.faqItems) ? _storeManagerConfig.faqItems : [])
+    .map(f => ({
+      q: String(f.q || '').trim(),
+      a: String(f.a || '').trim(),
+      enabled: f.enabled !== false
+    }))
+    .filter(f => f.q && f.a);
+  _storeManagerConfig.faqItems = list;
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminFaqs(_storeManagerConfig.faqItems);
+  showToast('تم حفظ ونشر الأسئلة الشائعة وتحديث بيانات SEO بنجاح!', 'success');
+}
+
 // Expose all Store Manager functions globally to window
+window.updateStoreManagerKpiBar = updateStoreManagerKpiBar;
+window.renderAdminFaqs = renderAdminFaqs;
+window.addAdminFaqDraft = addAdminFaqDraft;
+window.loadDefaultAdminFaqs = loadDefaultAdminFaqs;
+window.updateAdminFaqField = updateAdminFaqField;
+window.moveAdminFaq = moveAdminFaq;
+window.deleteAdminFaq = deleteAdminFaq;
+window.saveAdminFaqs = saveAdminFaqs;
+window.filterAdminBundlePicker = filterAdminBundlePicker;
+window.addProductToAdminBundle = addProductToAdminBundle;
+window.removeProductFromAdminBundle = removeProductFromAdminBundle;
+window.addAdminBundlePreset = addAdminBundlePreset;
+window.refreshAdminBundlePricingBox = refreshAdminBundlePricingBox;
 window.renderAdminReviews = renderAdminReviews;
 window.addAdminReviewDraft = addAdminReviewDraft;
 window.updateAdminReviewField = updateAdminReviewField;

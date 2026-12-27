@@ -24,7 +24,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.5.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.6.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -194,7 +194,7 @@
         <div class="brand-copy">
           <span class="brand-name" id="headerCompanyName">شركة أبو رامز</span>
           <span class="brand-sub">
-            <span>للأجهزة الكهربائية</span>
+            <span id="headerBrandSub">للأجهزة الكهربائية</span>
             <span class="verified-dot" title="معرض معتمد">
               <svg width="13" height="13"><use href="#i-badge-check"/></svg>
             </span>
@@ -282,7 +282,7 @@
             <picture>
               <source srcset="/images/store/hero-kitchen-sm.webp" media="(max-width: 768px)" type="image/webp">
               <source srcset="/images/store/hero-kitchen.webp" type="image/webp">
-              <img src="/images/store/hero-kitchen.jpg" alt="مطبخ عصري مجهز بأجهزة منزلية فاخرة من معرض أبو رامز" fetchpriority="high" decoding="async">
+              <img id="heroSlide1Img" src="/images/store/hero-kitchen.jpg" alt="مطبخ عصري مجهز بأجهزة منزلية فاخرة من معرض أبو رامز" fetchpriority="high" decoding="async">
             </picture>
           </div>
           <div class="hero-scrim" aria-hidden="true"></div>
@@ -312,7 +312,7 @@
             <picture>
               <source srcset="/images/store/hero-living-sm.webp" media="(max-width: 768px)" type="image/webp">
               <source srcset="/images/store/hero-living.webp" type="image/webp">
-              <img src="/images/store/hero-living.jpg" alt="غرفة معيشة حديثة بشاشة ذكية ومكيف إنفرتر" loading="lazy" decoding="async">
+              <img id="heroSlide2Img" src="/images/store/hero-living.jpg" alt="غرفة معيشة حديثة بشاشة ذكية ومكيف إنفرتر" loading="lazy" decoding="async">
             </picture>
           </div>
           <div class="hero-scrim" aria-hidden="true"></div>
@@ -325,12 +325,12 @@
               </p>
               <div class="hero-cta-row">
                 <a href="#productsSection" class="btn-hero-primary">
-                  <span>تصفّح المنتجات</span>
+                  <span id="heroSlide2PrimaryBtnText">تصفّح المنتجات</span>
                   <svg class="icon icon-md"><use href="#i-arrow-left"/></svg>
                 </a>
                 <a id="heroSlide2Wa" href="#" target="_blank" rel="noopener" class="btn-hero-secondary">
                   <svg class="icon icon-md"><use href="#i-wa"/></svg>
-                  <span>استشرنا عبر واتساب</span>
+                  <span id="heroSlide2SecondaryBtnText">استشرنا عبر واتساب</span>
                 </a>
               </div>
             </div>
@@ -343,7 +343,7 @@
             <picture>
               <source srcset="/images/store/hero-laundry-sm.webp" media="(max-width: 768px)" type="image/webp">
               <source srcset="/images/store/hero-laundry.webp" type="image/webp">
-              <img src="/images/store/hero-laundry.jpg" alt="غرفة غسيل حديثة بغسالة ونشافة أوتوماتيك" loading="lazy" decoding="async">
+              <img id="heroSlide3Img" src="/images/store/hero-laundry.jpg" alt="غرفة غسيل حديثة بغسالة ونشافة أوتوماتيك" loading="lazy" decoding="async">
             </picture>
           </div>
           <div class="hero-scrim" aria-hidden="true"></div>
@@ -356,12 +356,12 @@
               </p>
               <div class="hero-cta-row">
                 <a href="#categoriesSection" class="btn-hero-primary">
-                  <span>اختر قسمك</span>
+                  <span id="heroSlide3PrimaryBtnText">اختر قسمك</span>
                   <svg class="icon icon-md"><use href="#i-arrow-left"/></svg>
                 </a>
                 <a id="heroWaBtn" href="#" target="_blank" rel="noopener" class="btn-hero-secondary">
                   <svg class="icon icon-md"><use href="#i-wa"/></svg>
-                  <span>تواصل معنا</span>
+                  <span id="heroSlide3SecondaryBtnText">تواصل معنا</span>
                 </a>
               </div>
             </div>
@@ -481,10 +481,10 @@
           <div>
             <div class="section-eyebrow bundles-eyebrow">
               <svg class="icon icon-sm" style="vertical-align:-2px;margin-left:4px"><use href="#i-sparkles"/></svg>
-              <span>تجهيز البيت والعرسان</span>
+              <span id="bundlesEyebrowText">تجهيز البيت والعرسان</span>
             </div>
-            <h2 class="section-title">باقات التوفير المتكاملة</h2>
-            <p class="section-subtitle">اختر باقتك الجاهزة مع حساب تلقائي للتوفير الإجمالي وأضفها كاملة إلى السلة بضغطة واحدة</p>
+            <h2 class="section-title" id="bundlesTitle">باقات التوفير المتكاملة</h2>
+            <p class="section-subtitle" id="bundlesSubtitle">اختر باقتك الجاهزة مع حساب تلقائي للتوفير الإجمالي وأضفها كاملة إلى السلة بضغطة واحدة</p>
           </div>
           <a href="#productsSection" class="section-link-btn">
             <span>تخصيص من الكتالوج</span>
@@ -526,10 +526,10 @@
           <div>
             <div class="section-eyebrow" style="color:var(--gold)">
               <svg class="icon icon-sm" style="vertical-align:-2px;margin-left:4px"><use href="#i-flame"/></svg>
-              اختيارات الزبائن
+              <span id="popularEyebrowText">اختيارات الزبائن</span>
             </div>
-            <h2 class="section-title">الأكثر طلباً</h2>
-            <p class="section-subtitle">أكثر الأجهزة مبيعاً وطلباً عبر متجرنا الإلكتروني</p>
+            <h2 class="section-title" id="popularTitle">الأكثر طلباً</h2>
+            <p class="section-subtitle" id="popularSubtitle">أكثر الأجهزة مبيعاً وطلباً عبر متجرنا الإلكتروني</p>
           </div>
           <div class="carousel-nav-btns">
             <button type="button" class="carousel-arrow-btn" onclick="scrollCarouselStrip('popularStrip', 1)" aria-label="السابق">
@@ -554,10 +554,10 @@
           <div>
             <div class="section-eyebrow">
               <svg class="icon icon-sm" style="vertical-align:-2px;margin-left:4px"><use href="#i-history"/></svg>
-              تابِع تصفحك
+              <span id="recentEyebrowText">تابِع تصفحك</span>
             </div>
-            <h2 class="section-title">شاهدتها مؤخراً</h2>
-            <p class="section-subtitle">آخر الأجهزة التي اطّلعت عليها للعودة السريعة وإتمام الطلب</p>
+            <h2 class="section-title" id="recentTitle">شاهدتها مؤخراً</h2>
+            <p class="section-subtitle" id="recentSubtitle">آخر الأجهزة التي اطّلعت عليها للعودة السريعة وإتمام الطلب</p>
           </div>
           <div class="carousel-nav-btns">
             <button type="button" class="btn-clear-recent" onclick="clearRecentlyViewed()">مسح السجل</button>
@@ -596,7 +596,23 @@
     <!-- Full Catalog & Products Grid -->
     <section class="products-section" id="productsSection">
       <div class="container">
-        <div class="section-header reveal">
+        <!-- Focused Search Results Header (shown only when searching) -->
+        <div class="search-focus-banner" id="searchFocusBanner" role="status" aria-live="polite">
+          <div class="search-focus-info">
+            <div class="search-focus-eyebrow">
+              <svg class="icon icon-sm"><use href="#i-search"/></svg>
+              <span>نتائج البحث المباشرة</span>
+            </div>
+            <h2 class="search-focus-title" id="searchFocusTitle">نتائج البحث</h2>
+            <p class="search-focus-sub" id="searchFocusSub">نعرض لك جميع الأجهزة المطابقة لبحثك فقط</p>
+          </div>
+          <button type="button" class="btn-exit-search" onclick="clearAllFilters()">
+            <svg class="icon icon-sm"><use href="#i-x"/></svg>
+            <span>مسح البحث والعودة للرئيسية</span>
+          </button>
+        </div>
+
+        <div class="section-header reveal" id="catalogSectionHeader">
           <div>
             <div class="section-eyebrow" id="productsEyebrow">الأجهزة والموديلات</div>
             <h2 class="section-title" id="productsHeadingTitle">الأصناف المتوفرة بالمعرض</h2>
@@ -646,7 +662,7 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow" style="color:var(--gold)">تقييمات موثّقة</div>
+            <div class="section-eyebrow" id="reviewsEyebrow" style="color:var(--gold)">تقييمات موثّقة</div>
             <h2 class="section-title" id="reviewsTitle">آراء عملائنا في Google وFacebook</h2>
             <p class="section-subtitle" id="reviewsSubtitle">تجارب حقيقية لعملاء معرض أبو رامز حول الجودة والتوصيل وخدمة ما بعد البيع</p>
           </div>
@@ -663,12 +679,12 @@
       <div class="container">
         <div class="section-header reveal">
           <div>
-            <div class="section-eyebrow">إجابات واضحة</div>
+            <div class="section-eyebrow" id="faqEyebrow">إجابات واضحة</div>
             <h2 class="section-title" id="faqTitle">الأسئلة الشائعة</h2>
-            <p class="section-subtitle">كل ما تحتاج معرفته حول الكفالة، التركيب، التوصيل، والدفع عند الاستلام</p>
+            <p class="section-subtitle" id="faqSubtitle">كل ما تحتاج معرفته حول الكفالة، التركيب، التوصيل، والدفع عند الاستلام</p>
           </div>
         </div>
-        <div class="faq-list">
+        <div class="faq-list" id="faqListWrap">
           <details class="faq-item" open>
             <summary>هل جميع الأجهزة الكهربائية أصلية وتأتي بكفالة رسمية؟</summary>
             <p>نعم، جميع الأجهزة في معرض أبو رامز أصلية 100% من الوكلاء المعتمدين وتأتي مع كفالة رسمية مكتوبة وفحص كامل قبل التسليم.</p>
@@ -773,9 +789,9 @@
         <div class="footer-map-info">
           <div class="footer-map-eyebrow">
             <svg class="icon icon-sm"><use href="#i-map"/></svg>
-            <span>زيارة المعرض</span>
+            <span id="footerMapEyebrow">زيارة المعرض</span>
           </div>
-          <h3 class="footer-map-title">موقع المعرض على الخريطة وساعات العمل</h3>
+          <h3 class="footer-map-title" id="footerMapTitle">موقع المعرض على الخريطة وساعات العمل</h3>
           <div class="footer-map-meta">
             <div class="footer-map-row">
               <svg class="icon icon-md"><use href="#i-map"/></svg>
@@ -811,7 +827,7 @@
 
       <div class="footer-bottom">
         <div>جميع الحقوق محفوظة © <span class="num-en" id="yearSpan">2026</span> <strong id="copyCompany">شركة أبو رامز للأجهزة الكهربائية</strong></div>
-        <div>المتجر الإلكتروني الرسمي</div>
+        <div id="footerBottomTagline">المتجر الإلكتروني الرسمي</div>
       </div>
     </div>
   </footer>
@@ -1068,6 +1084,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.5.0" defer></script>
+  <script src="/js/store.js?v=2.6.0" defer></script>
 </body>
 </html>

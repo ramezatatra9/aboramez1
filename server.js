@@ -989,6 +989,10 @@ app.get('/api/public/store-data', async (req, res) => {
     const activeReviews = (Array.isArray(storeConfig.customerReviews) ? storeConfig.customerReviews : [])
       .filter(r => r && r.author && r.text && (parseFloat(r.rating) || 0) >= 1);
 
+    const activeFaqItems = (Array.isArray(storeConfig.faqItems) ? storeConfig.faqItems : [])
+      .filter(f => f && String(f.q || '').trim() && String(f.a || '').trim() && f.enabled !== false)
+      .map(f => ({ q: String(f.q).trim(), a: String(f.a).trim() }));
+
     res.json({
       success: true,
       products: publicProducts,
@@ -997,13 +1001,14 @@ app.get('/api/public/store-data', async (req, res) => {
       brands: activeBrands,
       offers: activeOffers,
       bundles: activeBundles,
+      faqItems: activeFaqItems,
       customerReviews: activeReviews,
       deliveryZones: activeDeliveryZones,
       featuredConfig,
       popupOffer: storeConfig.popupOffer || { enabled: false },
       storeSettings: storeConfig.storeSettings || {},
       company: {
-        name: settings.companyName || 'معرض أبو رامز للأجهزة الكهربائية',
+        name: (storeConfig.storeSettings && storeConfig.storeSettings.companyName) || settings.companyName || 'معرض أبو رامز للأجهزة الكهربائية',
         phone: (storeConfig.storeSettings && storeConfig.storeSettings.phone) || settings.companyPhone || '',
         whatsapp: (storeConfig.storeSettings && storeConfig.storeSettings.whatsapp) || settings.companyPhone || '',
         address: (storeConfig.storeSettings && storeConfig.storeSettings.address) || settings.companyAddress || '',
@@ -5141,59 +5146,49 @@ function buildStoreSeoHeadHtml(req) {
     })
   };
 
+  const defaultFaqEntries = [
+    {
+      q: 'هل جميع الأجهزة الكهربائية أصلية وتأتي بكفالة رسمية؟',
+      a: 'نعم، جميع الأجهزة في معرض أبو رامز أصلية 100% من الوكلاء المعتمدين وتأتي مع كفالة رسمية مكتوبة وفحص كامل قبل التسليم.'
+    },
+    {
+      q: 'هل تتوفر خدمة التوصيل والتركيب لكافة مناطق جنين وفلسطين؟',
+      a: 'نعم، نوفّر توصيلاً سريعاً ومباشراً إلى يعبد وجنين وكافة المدن والقرى، مع تنسيق خدمة التركيب عبر الفنيين المعتمدين للغسالات والمكيفات والشاشات والأجهزة الكبيرة.'
+    },
+    {
+      q: 'كيف يتم الدفع؟ وهل يتوفر الدفع عند الاستلام؟',
+      a: 'نعم، يتوفر الدفع نقداً عند الاستلام بعد معاينة الجهاز والتأكد من مطابقته وسلامته الكاملة، دون أي رسوم خفية.'
+    },
+    {
+      q: 'متى يكون التوصيل مجانياً؟',
+      a: 'تظهر لك قيمة التوصيل تلقائياً داخل سلة الشراء حسب منطقتك، كما يظهر شريط يوضح لك المبلغ المتبقي للحصول على التوصيل المجاني عند تجاوز الحد المعتمد.'
+    },
+    {
+      q: 'هل تتوفر باقات خاصة لتجهيز البيت والعرسان؟',
+      a: 'نعم، نوفّر باقات متكاملة مثل باقة المطبخ الكاملة (ثلاجة + غسالة + طباخ + شاشة) مع حساب تلقائي للتوفير الإجمالي وإمكانية إضافتها للسلة بضغطة واحدة أو تخصيصها عبر واتساب.'
+    },
+    {
+      q: 'كيف أتواصل معكم للاستفسار أو الصيانة بعد البيع؟',
+      a: 'يمكنك التواصل معنا مباشرة عبر واتساب أو الاتصال الهاتفي خلال ساعات العمل اليومية أو زيارة معرضنا في يعبد - الشارع الرئيسي، وفريقنا يتابع معك جميع إجراءات الكفالة والصيانة.'
+    }
+  ];
+  const configuredFaqs = (Array.isArray(storeConfig.faqItems) ? storeConfig.faqItems : [])
+    .filter(f => f && String(f.q || '').trim() && String(f.a || '').trim() && f.enabled !== false)
+    .map(f => ({ q: String(f.q).trim(), a: String(f.a).trim() }));
+  const faqEntries = configuredFaqs.length ? configuredFaqs : defaultFaqEntries;
+  const faqDisabled = storeConfig.storeSettings && storeConfig.storeSettings.faqEnabled === false;
+
   const faqPage = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: [
-      {
-        '@type': 'Question',
-        name: 'هل جميع الأجهزة الكهربائية أصلية وتأتي بكفالة رسمية؟',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'نعم، جميع الأجهزة في معرض أبو رامز أصلية 100% من الوكلاء المعتمدين وتأتي مع كفالة رسمية مكتوبة وفحص كامل قبل التسليم.'
-        }
-      },
-      {
-        '@type': 'Question',
-        name: 'هل تتوفر خدمة التوصيل والتركيب لكافة مناطق جنين وفلسطين؟',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'نعم، نوفّر توصيلاً سريعاً ومباشراً إلى يعبد وجنين وكافة المدن والقرى، مع تنسيق خدمة التركيب عبر الفنيين المعتمدين للغسالات والمكيفات والشاشات والأجهزة الكبيرة.'
-        }
-      },
-      {
-        '@type': 'Question',
-        name: 'كيف يتم الدفع؟ وهل يتوفر الدفع عند الاستلام؟',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'نعم، يتوفر الدفع نقداً عند الاستلام بعد معاينة الجهاز والتأكد من مطابقته وسلامته الكاملة، دون أي رسوم خفية.'
-        }
-      },
-      {
-        '@type': 'Question',
-        name: 'متى يكون التوصيل مجانياً؟',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'تظهر لك قيمة التوصيل تلقائياً داخل سلة الشراء حسب منطقتك، كما يظهر شريط يوضح لك المبلغ المتبقي للحصول على التوصيل المجاني عند تجاوز الحد المعتمد.'
-        }
-      },
-      {
-        '@type': 'Question',
-        name: 'هل تتوفر باقات خاصة لتجهيز البيت والعرسان؟',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'نعم، نوفّر باقات متكاملة مثل باقة المطبخ الكاملة (ثلاجة + غسالة + طباخ + شاشة) مع حساب تلقائي للتوفير الإجمالي وإمكانية إضافتها للسلة بضغطة واحدة أو تخصيصها عبر واتساب.'
-        }
-      },
-      {
-        '@type': 'Question',
-        name: 'كيف أتواصل معكم للاستفسار أو الصيانة بعد البيع؟',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'يمكنك التواصل معنا مباشرة عبر واتساب أو الاتصال الهاتفي خلال ساعات العمل اليومية أو زيارة معرضنا في يعبد - الشارع الرئيسي، وفريقنا يتابع معك جميع إجراءات الكفالة والصيانة.'
-        }
+    mainEntity: faqEntries.map(f => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: f.a
       }
-    ]
+    }))
   };
 
   const verifiedReviews = (Array.isArray(storeConfig.customerReviews) ? storeConfig.customerReviews : [])
@@ -5232,7 +5227,7 @@ function buildStoreSeoHeadHtml(req) {
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:image" content="${escapeXml(homeOgUrl)}">`,
     getSafeJsonLdScript(localBusiness),
-    getSafeJsonLdScript(faqPage),
+    !faqDisabled ? getSafeJsonLdScript(faqPage) : '',
     topProducts.length ? getSafeJsonLdScript(itemList) : ''
   ].filter(Boolean).join('\n  ');
 }

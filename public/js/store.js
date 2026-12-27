@@ -25,6 +25,7 @@
   let offersList = [];
   let bundlesList = [];
   let resolvedBundles = [];
+  let faqItemsList = [];
   let customerReviewsList = [];
   let deliveryZonesList = [];
   let selectedDeliveryZoneId = '';
@@ -195,6 +196,7 @@
         brandsList = Array.isArray(data.brands) ? data.brands : [];
         offersList = Array.isArray(data.offers) ? data.offers : [];
         bundlesList = Array.isArray(data.bundles) ? data.bundles : [];
+        faqItemsList = Array.isArray(data.faqItems) ? data.faqItems : [];
         customerReviewsList = Array.isArray(data.customerReviews) ? data.customerReviews : [];
         deliveryZonesList = Array.isArray(data.deliveryZones) ? data.deliveryZones : [];
         if (data.featuredConfig && typeof data.featuredConfig === 'object') {
@@ -212,6 +214,7 @@
         renderOffersSection();
         renderBundlesSection();
         renderCustomerReviewsSection();
+        renderFaqSection();
         renderFeaturedSection();
         renderPopularSection();
         renderRecentSection();
@@ -432,6 +435,61 @@
     setIf('productsTitle', storeConfig.productsTitle || storeConfig.catalogTitle);
     setIf('productsHeadingTitle', storeConfig.productsTitle);
     setIf('productsSubtitle', storeConfig.productsSubtitle);
+
+    // Additional full-CMS fields (100% admin-controlled storefront)
+    setIf('headerBrandSub', storeConfig.brandSubText);
+    if (storeConfig.seoTitle) {
+      document.title = storeConfig.seoTitle;
+    }
+    if (storeConfig.seoDescription) {
+      const descMeta = document.querySelector('meta[name="description"]');
+      if (descMeta) descMeta.setAttribute('content', storeConfig.seoDescription);
+    }
+
+    // Hero Slide 1/2/3 custom images (overrides <picture> <source> srcset when set)
+    const applyHeroImage = (imgId, url) => {
+      const clean = String(url || '').trim();
+      if (!clean) return;
+      const img = document.getElementById(imgId);
+      if (!img) return;
+      const pic = img.closest('picture');
+      if (pic) {
+        pic.querySelectorAll('source').forEach(srcEl => { srcEl.srcset = clean; });
+      }
+      img.src = clean;
+    };
+    applyHeroImage('heroSlide1Img', storeConfig.heroSlide1Image);
+    applyHeroImage('heroSlide2Img', storeConfig.heroSlide2Image);
+    applyHeroImage('heroSlide3Img', storeConfig.heroSlide3Image);
+
+    setIf('heroSlide2PrimaryBtnText', storeConfig.heroSlide2PrimaryBtnText);
+    setIf('heroSlide2SecondaryBtnText', storeConfig.heroSlide2SecondaryBtnText);
+    setIf('heroSlide3PrimaryBtnText', storeConfig.heroSlide3PrimaryBtnText);
+    setIf('heroSlide3SecondaryBtnText', storeConfig.heroSlide3SecondaryBtnText);
+
+    setIf('bundlesEyebrowText', storeConfig.bundlesEyebrow);
+    setIf('bundlesTitle', storeConfig.bundlesTitle);
+    setIf('bundlesSubtitle', storeConfig.bundlesSubtitle);
+
+    setIf('popularEyebrowText', storeConfig.popularEyebrow);
+    setIf('popularTitle', storeConfig.popularTitle);
+    setIf('popularSubtitle', storeConfig.popularSubtitle);
+
+    setIf('recentEyebrowText', storeConfig.recentEyebrow);
+    setIf('recentTitle', storeConfig.recentTitle);
+    setIf('recentSubtitle', storeConfig.recentSubtitle);
+
+    setIf('reviewsEyebrow', storeConfig.reviewsEyebrow);
+    setIf('reviewsTitle', storeConfig.reviewsTitle);
+    setIf('reviewsSubtitle', storeConfig.reviewsSubtitle);
+
+    setIf('faqEyebrow', storeConfig.faqEyebrow);
+    setIf('faqTitle', storeConfig.faqTitle);
+    setIf('faqSubtitle', storeConfig.faqSubtitle);
+
+    setIf('footerMapEyebrow', storeConfig.footerMapEyebrow);
+    setIf('footerMapTitle', storeConfig.footerMapTitle);
+    setIf('footerBottomTagline', storeConfig.footerBottomTagline);
 
     setIf('footerAboutText', storeConfig.aboutText);
     setIf('footerPolicyTitle', storeConfig.footerPolicyTitle);
@@ -1081,8 +1139,14 @@
   // 5c. Verified Customer Reviews Strip (Google / Facebook)
   // ========================================================================
   function renderCustomerReviewsSection() {
+    const sec = document.getElementById('reviewsSection');
     const wrap = document.getElementById('reviewsContentWrap');
     const aggBadge = document.getElementById('reviewsAggregateBadge');
+    if (sec && storeConfig && storeConfig.reviewsEnabled === false) {
+      sec.style.display = 'none';
+      return;
+    }
+    if (sec) sec.style.display = '';
     if (!wrap) return;
 
     const reviews = (Array.isArray(customerReviewsList) ? customerReviewsList : [])
@@ -1153,6 +1217,30 @@
   }
 
   // ========================================================================
+  // 5d. Dynamic FAQ Section (Controlled from Admin Store Manager)
+  // ========================================================================
+  function renderFaqSection() {
+    const sec = document.getElementById('faqSection');
+    const wrap = document.getElementById('faqListWrap');
+    if (!sec) return;
+    if (storeConfig && storeConfig.faqEnabled === false) {
+      sec.style.display = 'none';
+      return;
+    }
+    sec.style.display = '';
+    if (!wrap) return;
+    const list = (Array.isArray(faqItemsList) ? faqItemsList : [])
+      .filter(f => f && String(f.q || '').trim() && String(f.a || '').trim());
+    if (!list.length) return;
+    wrap.innerHTML = list.map((f, i) => `
+      <details class="faq-item"${i === 0 ? ' open' : ''}>
+        <summary>${escapeHtml(f.q)}</summary>
+        <p>${escapeHtml(f.a)}</p>
+      </details>
+    `).join('');
+  }
+
+  // ========================================================================
   // 6. Featured Showroom Picks (Controlled from Admin Store Manager)
   // ========================================================================
   function renderFeaturedSection() {
@@ -1200,6 +1288,10 @@
     const sec = document.getElementById('popularSection');
     const strip = document.getElementById('popularStrip');
     if (!sec || !strip) return;
+    if (storeConfig && storeConfig.popularEnabled === false) {
+      sec.style.display = 'none';
+      return;
+    }
 
     const byId = new Map(allProducts.map(p => [String(p.id), p]));
     let picks = popularProductIds.map(id => byId.get(String(id))).filter(Boolean);
@@ -1247,6 +1339,10 @@
     const sec = document.getElementById('recentSection');
     const strip = document.getElementById('recentStrip');
     if (!sec || !strip) return;
+    if (storeConfig && storeConfig.recentEnabled === false) {
+      sec.style.display = 'none';
+      return;
+    }
 
     const byId = new Map(allProducts.map(p => [String(p.id), p]));
     const items = recentlyViewed.map(id => byId.get(String(id))).filter(Boolean);
@@ -1345,6 +1441,7 @@
   }
 
   function handleSearchInput(val) {
+    const wasSearching = document.body.classList.contains('store-search-mode');
     searchQuery = val || '';
     const dInput = document.getElementById('storeSearchInput');
     const mInput = document.getElementById('mobileSearchInput');
@@ -1356,11 +1453,17 @@
     if (dClear) dClear.classList.toggle('visible', Boolean(searchQuery));
     if (mClear) mClear.classList.toggle('visible', Boolean(searchQuery));
 
+    const isSearching = Boolean(searchQuery.trim());
+    document.body.classList.toggle('store-search-mode', isSearching);
+    hideSearchSuggestions();
+    if (isSearching && !wasSearching) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+
     if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => {
-      renderSearchSuggestions(searchQuery);
       applyFiltersAndSort();
-    }, 150);
+    }, 90);
   }
 
   // Smart Arabic/English normalization, synonyms & typo-tolerant fuzzy search
@@ -1700,7 +1803,11 @@
   }
 
   function showSearchSuggestions() {
-    if (searchQuery.trim().length > 0) renderSearchSuggestions(searchQuery);
+    // Full-page search focus mode shows results directly on the page without a blocking dropdown
+    if (searchQuery.trim().length > 0) {
+      hideSearchSuggestions();
+      return;
+    }
   }
 
   function hideSearchSuggestions() {
@@ -1713,7 +1820,12 @@
       e.preventDefault();
       hideSearchSuggestions();
       applyFiltersAndSort();
-      document.getElementById('productsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (searchQuery.trim()) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (e.key === 'Escape' && searchQuery.trim()) {
+      e.preventDefault();
+      clearSearch();
     }
   }
 
@@ -1726,6 +1838,7 @@
     if (mInput) mInput.value = '';
     document.getElementById('searchClearBtn')?.classList.remove('visible');
     document.getElementById('mobileSearchClearBtn')?.classList.remove('visible');
+    document.body.classList.remove('store-search-mode');
     hideSearchSuggestions();
     applyFiltersAndSort();
   }
@@ -1742,6 +1855,8 @@
   function applyFiltersAndSort() {
     storeCurrentPage = 1;
     const q = searchQuery.trim();
+    const isSearching = Boolean(q);
+    document.body.classList.toggle('store-search-mode', isSearching);
     const sortVal = document.getElementById('sortSelect')?.value || 'default';
     const scoreMap = new Map();
     lastSearchUsedSmartMatch = false;
@@ -1766,6 +1881,19 @@
       filteredProducts.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar'));
     } else if (q) {
       filteredProducts.sort((a, b) => (scoreMap.get(String(b.id)) || 0) - (scoreMap.get(String(a.id)) || 0));
+    }
+
+    if (isSearching) {
+      const fTitle = document.getElementById('searchFocusTitle');
+      const fSub = document.getElementById('searchFocusSub');
+      if (fTitle) fTitle.textContent = `نتائج البحث عن: «${q}»`;
+      if (fSub) {
+        if (filteredProducts.length > 0) {
+          fSub.textContent = `تم العثور على ${filteredProducts.length} ${filteredProducts.length === 1 ? 'جهاز مطابق' : 'أجهزة مطابقة'}${lastSearchUsedSmartMatch ? ' (يشمل البحث الذكي والمرادفات)' : ''}`;
+        } else {
+          fSub.textContent = 'لم يتم العثور على أجهزة مطابقة تماماً — جرّب كلمة أخرى مثل: ثلاجة، غسالة، شاشة، مكيف';
+        }
+      }
     }
 
     renderActiveFilterTags();
