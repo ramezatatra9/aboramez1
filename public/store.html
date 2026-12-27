@@ -11,6 +11,7 @@
   <meta property="og:description" content="تصفّح كافة أقسام المعرض والموديلات المتوفرة بأسعارها المعتمدة واطلب مباشرة.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="/images/company-logo.png?v=2">
+  <!-- SEO_HEAD_INJECT -->
   <link rel="icon" type="image/png" href="/icons/favicon-64x64.png?v=2">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2">
 
@@ -23,7 +24,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.4.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.5.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -131,6 +132,27 @@
     </symbol>
     <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v3M20.5 4.5h-3"/>
+    </symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+    </symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+    </symbol>
+    <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>
+    </symbol>
+    <symbol id="i-navigation" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+    </symbol>
+    <symbol id="i-facebook" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+      <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z"/>
+    </symbol>
+    <symbol id="i-instagram" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-tiktok" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+      <path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5 2.59 2.59 0 0 1-2.59-2.59 2.59 2.59 0 0 1 2.59-2.59c.27 0 .53.04.77.12V9.7a5.7 5.7 0 0 0-.77-.05A5.68 5.68 0 0 0 4.18 15.3a5.68 5.68 0 0 0 5.68 5.68 5.68 5.68 0 0 0 5.68-5.68V9.04a7.35 7.35 0 0 0 4.28 1.37V7.33a4.28 4.28 0 0 1-3.22-1.51z"/>
     </symbol>
   </svg>
 
@@ -471,6 +493,63 @@
       </div>
     </section>
 
+    <!-- Most Requested Horizontal Carousel -->
+    <section class="store-section tight carousel-section" id="popularSection" style="display:none">
+      <div class="container">
+        <div class="section-header reveal">
+          <div>
+            <div class="section-eyebrow" style="color:var(--gold)">
+              <svg class="icon icon-sm" style="vertical-align:-2px;margin-left:4px"><use href="#i-flame"/></svg>
+              اختيارات الزبائن
+            </div>
+            <h2 class="section-title">الأكثر طلباً</h2>
+            <p class="section-subtitle">أكثر الأجهزة مبيعاً وطلباً عبر متجرنا الإلكتروني</p>
+          </div>
+          <div class="carousel-nav-btns">
+            <button type="button" class="carousel-arrow-btn" onclick="scrollCarouselStrip('popularStrip', 1)" aria-label="السابق">
+              <svg class="icon icon-sm"><use href="#i-chevron-right"/></svg>
+            </button>
+            <button type="button" class="carousel-arrow-btn" onclick="scrollCarouselStrip('popularStrip', -1)" aria-label="التالي">
+              <svg class="icon icon-sm"><use href="#i-chevron-left"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="h-carousel-strip" id="popularStrip" role="list">
+          <!-- Dynamic -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Recently Viewed Horizontal Carousel (localStorage) -->
+    <section class="store-section tight carousel-section" id="recentSection" style="display:none">
+      <div class="container">
+        <div class="section-header reveal">
+          <div>
+            <div class="section-eyebrow">
+              <svg class="icon icon-sm" style="vertical-align:-2px;margin-left:4px"><use href="#i-history"/></svg>
+              تابِع تصفحك
+            </div>
+            <h2 class="section-title">شاهدتها مؤخراً</h2>
+            <p class="section-subtitle">آخر الأجهزة التي اطّلعت عليها للعودة السريعة وإتمام الطلب</p>
+          </div>
+          <div class="carousel-nav-btns">
+            <button type="button" class="btn-clear-recent" onclick="clearRecentlyViewed()">مسح السجل</button>
+            <button type="button" class="carousel-arrow-btn" onclick="scrollCarouselStrip('recentStrip', 1)" aria-label="السابق">
+              <svg class="icon icon-sm"><use href="#i-chevron-right"/></svg>
+            </button>
+            <button type="button" class="carousel-arrow-btn" onclick="scrollCarouselStrip('recentStrip', -1)" aria-label="التالي">
+              <svg class="icon icon-sm"><use href="#i-chevron-left"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="h-carousel-strip" id="recentStrip" role="list">
+          <!-- Dynamic -->
+        </div>
+      </div>
+    </section>
+
     <!-- Brands Section -->
     <section class="store-section tight" id="brandsSection" style="display:none">
       <div class="container">
@@ -559,6 +638,15 @@
             <a id="footerPhoneSocial" href="#" aria-label="اتصال هاتفي" title="اتصال هاتفي">
               <svg class="icon icon-md"><use href="#i-phone"/></svg>
             </a>
+            <a id="footerFacebookSocial" href="#" target="_blank" rel="noopener" class="fb-social" aria-label="فيسبوك" title="فيسبوك" style="display:none">
+              <svg class="icon icon-md"><use href="#i-facebook"/></svg>
+            </a>
+            <a id="footerInstagramSocial" href="#" target="_blank" rel="noopener" class="ig-social" aria-label="إنستغرام" title="إنستغرام" style="display:none">
+              <svg class="icon icon-md"><use href="#i-instagram"/></svg>
+            </a>
+            <a id="footerTiktokSocial" href="#" target="_blank" rel="noopener" class="tt-social" aria-label="تيك توك" title="تيك توك" style="display:none">
+              <svg class="icon icon-md"><use href="#i-tiktok"/></svg>
+            </a>
           </div>
         </div>
 
@@ -594,6 +682,47 @@
           <p class="footer-policy" id="footerPolicyText">
             أضف الأجهزة إلى السلة ثم اضغط "تأكيد وإرسال الطلب". يُسجّل طلبك فوراً ويتواصل معك فريق المعرض لتنسيق موعد التوصيل. تخضع جميع الأجهزة للفحص المعتمد قبل التسليم، والدفع نقداً عند الاستلام والمعاينة.
           </p>
+        </div>
+      </div>
+
+      <!-- Showroom Map & Working Hours Section -->
+      <div class="footer-map-band" id="footerMapBand">
+        <div class="footer-map-info">
+          <div class="footer-map-eyebrow">
+            <svg class="icon icon-sm"><use href="#i-map"/></svg>
+            <span>زيارة المعرض</span>
+          </div>
+          <h3 class="footer-map-title">موقع المعرض على الخريطة وساعات العمل</h3>
+          <div class="footer-map-meta">
+            <div class="footer-map-row">
+              <svg class="icon icon-md"><use href="#i-map"/></svg>
+              <div>
+                <strong>العنوان</strong>
+                <span id="footerMapAddress">يعبد - الشارع الرئيسي</span>
+              </div>
+            </div>
+            <div class="footer-map-row">
+              <svg class="icon icon-md"><use href="#i-clock"/></svg>
+              <div>
+                <strong>ساعات العمل</strong>
+                <span id="footerMapHours">يومياً 8:00 ص - 9:00 م</span>
+              </div>
+            </div>
+          </div>
+          <a id="footerOpenMapBtn" href="https://www.google.com/maps/search/?api=1&query=%D9%8A%D8%B9%D8%A8%D8%AF%20-%20%D8%A7%D9%84%D8%B4%D8%A7%D8%B1%D8%B9%20%D8%A7%D9%84%D8%B1%D8%A6%D9%8A%D8%B3%D9%8A" target="_blank" rel="noopener" class="btn-open-gmaps">
+            <svg class="icon icon-md"><use href="#i-navigation"/></svg>
+            <span>افتح الموقع على خرائط Google</span>
+            <svg class="icon icon-sm"><use href="#i-external"/></svg>
+          </a>
+        </div>
+        <div class="footer-map-frame-wrap">
+          <iframe
+            id="footerMapIframe"
+            title="موقع معرض أبو رامز على خرائط Google"
+            src="https://maps.google.com/maps?q=%D9%8A%D8%B9%D8%A8%D8%AF%20-%20%D8%A7%D9%84%D8%B4%D8%A7%D8%B1%D8%B9%20%D8%A7%D9%84%D8%B1%D8%A6%D9%8A%D8%B3%D9%8A&t=&z=15&ie=UTF8&iwloc=&output=embed"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            allowfullscreen></iframe>
         </div>
       </div>
 
@@ -725,10 +854,53 @@
     </div>
   </div>
 
-  <!-- Floating WhatsApp (Desktop only) -->
+  <!-- Smart Floating WhatsApp (Desktop only, hidden when cart/modal is open) -->
   <a id="floatingWaBtn" href="https://wa.me/" target="_blank" rel="noopener" class="floating-wa" aria-label="تواصل عبر واتساب" title="تواصل مباشرة عبر واتساب">
     <svg class="icon icon-lg"><use href="#i-wa"/></svg>
+    <span class="floating-wa-tip" id="floatingWaTip">تواصل معنا عبر واتساب</span>
   </a>
+
+  <!-- Restock Alert Modal ("نبّهني عند التوفر") -->
+  <div class="modal-overlay" id="restockModal" role="dialog" aria-modal="true" aria-labelledby="restockModalTitle" onclick="if(event.target===this)closeRestockModal()">
+    <div class="restock-modal">
+      <button type="button" class="pd-close" onclick="closeRestockModal()" aria-label="إغلاق">
+        <svg class="icon icon-md"><use href="#i-x"/></svg>
+      </button>
+      <div class="restock-modal-head">
+        <div class="restock-icon-circle">
+          <svg class="icon icon-md"><use href="#i-bell"/></svg>
+        </div>
+        <div>
+          <h3 id="restockModalTitle">نبّهني عند التوفر</h3>
+          <p>اترك رقم هاتفك أو واتساب وسنبلغك فور توفر الجهاز في المعرض</p>
+        </div>
+      </div>
+
+      <div class="restock-product-preview" id="restockProductPreview"></div>
+
+      <form id="restockForm" onsubmit="submitRestockAlert(event)">
+        <input type="hidden" id="restockProductId">
+        <div class="field">
+          <label for="restockPhoneInput">رقم الهاتف / واتساب <span class="req">*</span></label>
+          <input type="tel" id="restockPhoneInput" placeholder="مثال: 0599123456" required autocomplete="tel">
+        </div>
+        <div class="field">
+          <label for="restockNameInput">الاسم الكريم (اختياري)</label>
+          <input type="text" id="restockNameInput" placeholder="مثال: محمد أحمد" autocomplete="name">
+        </div>
+        <div class="field">
+          <label for="restockNotesInput">ملاحظات إضافية (اختياري)</label>
+          <textarea id="restockNotesInput" rows="2" placeholder="مثلاً: يهمني لون معين أو قياس معين..."></textarea>
+        </div>
+        <button type="submit" class="btn-primary-full" id="restockSubmitBtn">
+          <svg class="icon icon-md"><use href="#i-bell"/></svg>
+          <span>تفعيل تنبيه التوفر</span>
+        </button>
+      </form>
+
+      <div id="restockSuccessBox" class="restock-success-box" style="display:none"></div>
+    </div>
+  </div>
 
   <!-- Mobile Fixed Bottom Navigation Bar (Safe Area Ready) -->
   <nav class="mobile-bottom-nav" aria-label="التنقل السفلي">
@@ -804,6 +976,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.3.0" defer></script>
+  <script src="/js/store.js?v=2.4.0" defer></script>
 </body>
 </html>

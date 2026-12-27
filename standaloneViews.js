@@ -115,15 +115,37 @@ function renderProductPreviewHtml(product, settings, req) {
   );
   const waOrderUrl = waPhone ? `https://wa.me/${waPhone}?text=${orderMsg}` : `https://wa.me/?text=${orderMsg}`;
 
+  const currencyCode = currency.includes('$') ? 'USD' : (currency.includes('دينار') ? 'JOD' : 'ILS');
+  const productJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.name,
+    image: imgs.map(src => /^https?:\/\//i.test(src) ? src : `${protocol}://${host}${src.startsWith('/') ? '' : '/'}${src}`),
+    description: product.description || `${product.name} - ${companyName}`,
+    sku: product.code || String(product.id),
+    brand: product.brand && product.brand !== 'عام' ? { '@type': 'Brand', name: product.brand } : undefined,
+    offers: {
+      '@type': 'Offer',
+      url: currentUrl,
+      priceCurrency: currencyCode,
+      price: Math.round(sellPrice),
+      availability: isAvailable ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      seller: { '@type': 'Organization', name: companyName }
+    }
+  };
+  const productJsonLdScript = JSON.stringify(productJsonLd).replace(/</g, '\\u003c');
+
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
   <title>${escapeHtml(product.name)} | ${escapeHtml(companyName)}</title>
+  <link rel="canonical" href="${escapeHtml(currentUrl)}">
   
   <meta property="og:title" content="🛍️ ${escapeHtml(product.name)} | ${escapeHtml(priceDisplay)}">
   <meta property="og:description" content="الماركة: ${escapeHtml(product.brand || 'عام')} | كود: [${escapeHtml(product.code || '--')}] — ${escapeHtml(companyName)}">
+  <meta property="og:url" content="${escapeHtml(currentUrl)}">
   <meta property="og:image" content="${escapeHtml(mainImg)}">
   <meta property="og:image:secure_url" content="${escapeHtml(mainImg)}">
   <meta property="og:image:width" content="600">
@@ -134,6 +156,7 @@ function renderProductPreviewHtml(product, settings, req) {
   <meta name="twitter:title" content="🛍️ ${escapeHtml(product.name)} | ${escapeHtml(priceDisplay)}">
   <meta name="twitter:description" content="الماركة: ${escapeHtml(product.brand || 'عام')} — ${escapeHtml(companyName)}">
   <meta name="twitter:image" content="${escapeHtml(mainImg)}">
+  <script type="application/ld+json">${productJsonLdScript}</script>
   
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   
@@ -359,7 +382,7 @@ function renderProductPreviewHtml(product, settings, req) {
         <div class="actions">
           <a href="${waOrderUrl}" target="_blank" class="btn-wa-order">
             <span>💬</span>
-            <span>اطلب هذا الصنف الآن عبر واتساب</span>
+            <span>${isAvailable ? 'اطلب هذا الصنف الآن عبر واتساب' : 'استفسر عن هذا الصنف عبر واتساب'}</span>
           </a>
           ${companyPhone ? `
             <a href="tel:${cleanPhone}" class="btn-call">
@@ -368,6 +391,53 @@ function renderProductPreviewHtml(product, settings, req) {
             </a>
           ` : ''}
         </div>
+
+        ${!isAvailable ? `
+          <div class="restock-box" style="margin-top:1.25rem;background:#fffbeb;border:1.5px solid #fcd34d;border-radius:14px;padding:1.1rem 1.25rem;">
+            <h4 style="font-size:0.98rem;font-weight:800;color:#92400e;margin-bottom:0.35rem;">🔔 نبّهني عند توفر هذا الجهاز</h4>
+            <p style="font-size:0.84rem;color:#78350f;margin-bottom:0.85rem;">اترك رقم هاتفك أو واتساب وسنتواصل معك فور توفره في المعرض.</p>
+            <form id="standaloneRestockForm" style="display:flex;flex-direction:column;gap:0.6rem;">
+              <input id="rstPhone" type="tel" required placeholder="رقم الهاتف / واتساب (مثال: 0599123456)" style="padding:0.7rem 0.9rem;border:1px solid #d97706;border-radius:10px;font-family:inherit;font-size:0.92rem;">
+              <input id="rstName" type="text" placeholder="الاسم (اختياري)" style="padding:0.65rem 0.9rem;border:1px solid #cbd5e1;border-radius:10px;font-family:inherit;font-size:0.88rem;">
+              <button type="submit" id="rstSubmitBtn" style="background:#0a1931;color:#fff;border:none;border-radius:10px;padding:0.8rem;font-family:inherit;font-weight:800;font-size:0.95rem;cursor:pointer;">سجّلني للتنبيه عند التوفر</button>
+              <div id="rstMsg" style="font-size:0.85rem;font-weight:700;display:none;"></div>
+            </form>
+          </div>
+          <script>
+            document.getElementById('standaloneRestockForm')?.addEventListener('submit', async function(e) {
+              e.preventDefault();
+              const btn = document.getElementById('rstSubmitBtn');
+              const msg = document.getElementById('rstMsg');
+              const phone = (document.getElementById('rstPhone')?.value || '').trim();
+              const name = (document.getElementById('rstName')?.value || '').trim();
+              if (btn) { btn.disabled = true; btn.textContent = 'جاري التسجيل...'; }
+              try {
+                const res = await fetch('/api/public/restock-alerts', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    productId: ${JSON.stringify(String(product.id))},
+                    productName: ${JSON.stringify(String(product.name || ''))},
+                    productCode: ${JSON.stringify(String(product.code || ''))},
+                    productBrand: ${JSON.stringify(String(product.brand || ''))},
+                    phone, name
+                  })
+                });
+                const data = await res.json();
+                if (msg) {
+                  msg.style.display = 'block';
+                  msg.style.color = data && data.success ? '#047857' : '#b91c1c';
+                  msg.textContent = (data && (data.message || data.error)) || 'تم استلام طلبك';
+                }
+                if (data && data.success && btn) { btn.textContent = '✅ تم تسجيل التنبيه'; }
+                else if (btn) { btn.disabled = false; btn.textContent = 'سجّلني للتنبيه عند التوفر'; }
+              } catch (err) {
+                if (msg) { msg.style.display = 'block'; msg.style.color = '#b91c1c'; msg.textContent = 'تعذر الاتصال بالخادم، حاول مجدداً.'; }
+                if (btn) { btn.disabled = false; btn.textContent = 'سجّلني للتنبيه عند التوفر'; }
+              }
+            });
+          </script>
+        ` : ''}
       </div>
     </div>
 

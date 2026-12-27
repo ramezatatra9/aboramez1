@@ -1038,6 +1038,47 @@ ${balDesc}${diffText}
     return this.sendHtmlWithFallback(botToken, chatId, htmlMessage);
   },
 
+  /**
+   * إشعار فوري لطلب "نبّهني عند التوفر" لمنتج منتهي من المخزون
+   */
+  async sendRestockAlertNotification(alert, settings) {
+    const botToken = settings?.telegramBotToken;
+    const chatId = settings?.telegramChatId;
+    if (!botToken || !chatId) {
+      return { ok: false, error: 'إعدادات تيليجرام غير مكتملة' };
+    }
+
+    const companyName = settings?.companyName || 'شركة أبو رامز';
+    const custName = escapeHtml(alert.name || 'زبون المتجر');
+    const custPhone = escapeHtml(alert.phone || 'غير مسجل');
+    const prodName = escapeHtml(alert.productName || 'منتج غير محدد');
+    const prodCode = alert.productCode ? ' [' + escapeHtml(alert.productCode) + ']' : '';
+    const notes = alert.notes ? escapeHtml(alert.notes) : null;
+    const cleanPhone = (alert.phone || '').replace(/[^\d+]/g, '');
+    const waPhone = cleanPhone.startsWith('0') ? '970' + cleanPhone.slice(1) : cleanPhone;
+    const readyWaMsg = encodeURIComponent(
+      `مرحباً ${alert.name || ''}، نبشّرك بأن الجهاز "${alert.productName || ''}" أصبح متوفراً الآن في معرض ${companyName}! يسعدنا تواصلك لتأكيد الحجز والتوصيل.`
+    );
+    const phoneLine = cleanPhone
+      ? '• <b>رقم الهاتف / واتساب:</b> <code>' + custPhone + '</code> (<a href="tel:' + cleanPhone + '">اتصال</a> | <a href="https://wa.me/' + waPhone + '?text=' + readyWaMsg + '">إرسال تنبيه واتساب</a>)'
+      : '• <b>رقم الهاتف / واتساب:</b> <code>' + custPhone + '</code>';
+
+    const lines = [
+      '🔔 <b>طلب تنبيه عند التوفر (Restock Alert)</b>',
+      '🏢 <b>' + escapeHtml(companyName) + '</b>',
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      '📦 <b>المنتج المطلوب:</b> <b>' + prodName + '</b>' + prodCode,
+      '👤 <b>الزبون:</b> ' + custName,
+      phoneLine,
+      notes ? '📝 <b>ملاحظات:</b> <i>' + notes + '</i>' : null,
+      '🕒 <b>الوقت:</b> ' + formatDateTime(alert.createdAt),
+      '━━━━━━━━━━━━━━━━━━━━━━━━━',
+      '<i>💡 عند توفر الجهاز، اضغط على رابط «إرسال تنبيه واتساب» أعلاه لإبلاغ الزبون فوراً.</i>'
+    ].filter(Boolean);
+
+    return this.sendHtmlWithFallback(botToken, chatId, lines.join('\n'));
+  },
+
 };
 
 module.exports = telegramService;

@@ -957,9 +957,36 @@ app.get('/api/public/store-data', async (req, res) => {
       }))
       .sort((a, b) => a.sortOrder - b.sortOrder);
 
+    // 3. حساب الأكثر طلباً من سجل الطلبات غير الملغاة (بدون كشف أي بيانات خاصة بالعملاء)
+    const popularityMap = new Map();
+    const publicIdSet = new Set(publicProducts.map(p => String(p.id)));
+    const codeToPublicId = new Map();
+    publicProducts.forEach(p => {
+      if (p.code) codeToPublicId.set(String(p.code).trim().toLowerCase(), String(p.id));
+    });
+    const allOrders = (typeof dataStore.getOrders === 'function' ? dataStore.getOrders() : []) || [];
+    allOrders.forEach(order => {
+      if (!order || order.status === 'cancelled') return;
+      (Array.isArray(order.items) ? order.items : []).forEach(it => {
+        if (!it) return;
+        let pid = it.id !== undefined ? String(it.id) : '';
+        if (!publicIdSet.has(pid) && it.code) {
+          pid = codeToPublicId.get(String(it.code).trim().toLowerCase()) || '';
+        }
+        if (!pid || !publicIdSet.has(pid)) return;
+        const qty = Math.max(1, parseInt(it.qty) || 1);
+        popularityMap.set(pid, (popularityMap.get(pid) || 0) + qty);
+      });
+    });
+    const popularProductIds = Array.from(popularityMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([id]) => id);
+
     res.json({
       success: true,
       products: publicProducts,
+      popularProductIds,
       categories: activeCategories,
       brands: activeBrands,
       offers: activeOffers,
@@ -1091,6 +1118,93 @@ app.post('/api/public/orders', async (req, res) => {
     });
   } catch (err) {
     console.error('Error creating store order:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ================================================================
+// طلبات "نبّهني عند التوفر" للمنتجات المنتهية من المخزون (Restock Alerts)
+// ================================================================
+app.post('/api/public/restock-alerts', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const productId = String(body.productId || '').trim();
+    const rawPhone = String(body.phone || '').trim();
+    const digitsOnly = rawPhone.replace(/[^\d]/g, '');
+    if (!productId) {
+      return res.status(400).json({ success: false, error: 'يرجى تحديد المنتج المطلوب.' });
+    }
+    if (!rawPhone || digitsOnly.length < 7) {
+      return res.status(400).json({ success: false, error: 'يرجى إدخال رقم هاتف أو واتساب صحيح.' });
+    }
+
+    const products = typeof dataStore.getProductsAsync === 'function'
+      ? await dataStore.getProductsAsync()
+      : (dataStore.getProducts() || []);
+    const matchedProd = products.find(p =>
+      String(p.id) === productId ||
+      String(p.code || '').toLowerCase() === productId.toLowerCase()
+    );
+
+    const productName = String(body.productName || matchedProd?.name || '').trim();
+    const productCode = String(body.productCode || matchedProd?.code || '').trim();
+    const productBrand = String(body.productBrand || matchedProd?.brand || '').trim();
+
+    if (!productName) {
+      return res.status(400).json({ success: false, error: 'تعذر العثور على اسم المنتج المطلوب.' });
+    }
+
+    const { alert, duplicate } = await dataStore.createRestockAlert({
+      productId: matchedProd ? String(matchedProd.id) : productId,
+      productName,
+      productCode,
+      productBrand,
+      name: String(body.name || '').trim().slice(0, 120),
+      phone: rawPhone.slice(0, 32),
+      notes: String(body.notes || '').trim().slice(0, 400)
+    });
+
+    if (!duplicate) {
+      const settings = (typeof dataStore.getSettingsAsync === 'function'
+        ? await dataStore.getSettingsAsync()
+        : dataStore.getSettings()) || {};
+      const telegramBotToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN;
+      const telegramChatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID;
+      if (telegramBotToken && telegramChatId && typeof telegramService.sendRestockAlertNotification === 'function') {
+        telegramService.sendRestockAlertNotification(alert, { ...settings, telegramBotToken, telegramChatId })
+          .catch(err => console.warn('Telegram restock alert failed:', err.message));
+      }
+    }
+
+    res.json({
+      success: true,
+      duplicate,
+      alertId: alert.id,
+      message: duplicate
+        ? 'رقمك مسجل مسبقاً لتنبيه توفر هذا الجهاز، وسنتواصل معك فور وصوله.'
+        : 'تم تسجيل رقمك بنجاح! سنبلغك فور توفر الجهاز في المعرض.'
+    });
+  } catch (err) {
+    console.error('Error creating restock alert:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/restock-alerts', requireAuth, async (req, res) => {
+  try {
+    const alerts = await dataStore.getRestockAlertsAsync();
+    res.json({ success: true, alerts });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/restock-alerts/:id/status', requireAuth, async (req, res) => {
+  try {
+    const updated = await dataStore.updateRestockAlertStatus(req.params.id, req.body?.status || 'notified');
+    if (!updated) return res.status(404).json({ success: false, error: 'الطلب غير موجود' });
+    res.json({ success: true, alert: updated });
+  } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -4587,7 +4701,9 @@ app.use((req, res, next) => {
     req.path.startsWith('/voucher/') ||
     req.path.startsWith('/statement/') ||
     req.path === '/favicon.ico' ||
-    req.path === '/manifest.json'
+    req.path === '/manifest.json' ||
+    req.path === '/robots.txt' ||
+    req.path === '/sitemap.xml'
   ) {
     return next();
   }
@@ -4791,11 +4907,203 @@ app.use((req, res, next) => {
   next();
 });
 
+function getPublicStoreOrigin(req) {
+  const protocol = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  let host = (req.headers['x-forwarded-host'] || req.get('host') || PUBLIC_STORE_DOMAIN).split(',')[0].trim();
+  if (!host || host.includes('admin') || host.includes('onrender')) {
+    host = PUBLIC_STORE_DOMAIN;
+  }
+  return `${protocol}://${host}`;
+}
+
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function getSafeJsonLdScript(obj) {
+  return `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+}
+
+function buildStoreSeoHeadHtml(req) {
+  const origin = getPublicStoreOrigin(req);
+  const canonicalUrl = `${origin}/`;
+  const settings = (typeof dataStore.getSettings === 'function' ? dataStore.getSettings() : {}) || {};
+  const storeConfig = (typeof dataStore.getStoreConfig === 'function' ? dataStore.getStoreConfig() : {}) || {};
+  const s = storeConfig.storeSettings || {};
+  const companyName = settings.companyName || 'شركة أبو رامز للأجهزة الكهربائية';
+  const phone = s.phone || settings.companyPhone || '';
+  const address = s.address || settings.companyAddress || 'يعبد - الشارع الرئيسي';
+  const workHours = s.workHours || 'يومياً 8:00 ص - 9:00 م';
+  const rawLogo = s.companyLogo || settings.companyLogo || PERMANENT_COMPANY_LOGO;
+  const logoUrl = /^https?:\/\//i.test(rawLogo) ? rawLogo : `${origin}${rawLogo.startsWith('/') ? '' : '/'}${rawLogo}`;
+  const sameAs = [s.facebookUrl, s.instagramUrl, s.tiktokUrl].filter(u => typeof u === 'string' && /^https?:\/\//i.test(u.trim()));
+
+  const localBusiness = {
+    '@context': 'https://schema.org',
+    '@type': 'ElectronicsStore',
+    name: companyName,
+    url: canonicalUrl,
+    image: logoUrl,
+    logo: logoUrl,
+    telephone: phone || undefined,
+    priceRange: '₪₪',
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: address,
+      addressLocality: 'يعبد',
+      addressRegion: 'جنين',
+      addressCountry: 'PS'
+    },
+    openingHours: workHours,
+    sameAs: sameAs.length ? sameAs : undefined,
+    hasMap: (s.googleMapsUrl && /^https?:\/\//i.test(s.googleMapsUrl))
+      ? s.googleMapsUrl
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
+  };
+
+  const products = (typeof dataStore.getProducts === 'function' ? dataStore.getProducts() : []) || [];
+  const manualShowSet = new Set((storeConfig.manuallyShownOutOfStock || []).map(String));
+  const customNames = storeConfig.customProductNames || {};
+  const curRaw = s.currency || settings.currency || 'شيكل';
+  const currencyCode = curRaw.includes('$') ? 'USD' : (curRaw.includes('دينار') ? 'JOD' : 'ILS');
+
+  const topProducts = products
+    .filter(p => p && p.name && !p.isSuspended && ((parseInt(p.stock) || 0) > 0 || manualShowSet.has(String(p.id))))
+    .slice(0, 30);
+
+  const itemList = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: `منتجات ${companyName}`,
+    numberOfItems: topProducts.length,
+    itemListElement: topProducts.map((p, idx) => {
+      const stock = parseInt(p.stock) || 0;
+      const sellPrice = Math.round(parseFloat(p.sellPrice) || 0);
+      const img = p.image || (Array.isArray(p.images) && p.images[0]) || rawLogo;
+      const fullImg = /^https?:\/\//i.test(img) ? img : `${origin}${img.startsWith('/') ? '' : '/'}${img}`;
+      const productUrl = `${origin}/p/${encodeURIComponent(p.id)}`;
+      return {
+        '@type': 'ListItem',
+        position: idx + 1,
+        item: {
+          '@type': 'Product',
+          name: customNames[String(p.id)] || p.name,
+          url: productUrl,
+          image: fullImg,
+          sku: p.code || String(p.id),
+          brand: p.brand && p.brand !== 'عام' ? { '@type': 'Brand', name: p.brand } : undefined,
+          description: p.description || undefined,
+          offers: {
+            '@type': 'Offer',
+            url: productUrl,
+            priceCurrency: currencyCode,
+            price: sellPrice,
+            availability: stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            seller: { '@type': 'Organization', name: companyName }
+          }
+        }
+      };
+    })
+  };
+
+  return [
+    `<link rel="canonical" href="${escapeXml(canonicalUrl)}">`,
+    `<meta property="og:url" content="${escapeXml(canonicalUrl)}">`,
+    getSafeJsonLdScript(localBusiness),
+    topProducts.length ? getSafeJsonLdScript(itemList) : ''
+  ].filter(Boolean).join('\n  ');
+}
+
+function renderStoreHtmlWithSeo(req, res, statusCode = 200) {
+  try {
+    const filePath = path.join(__dirname, 'public', 'store.html');
+    const rawHtml = fs.readFileSync(filePath, 'utf8');
+    const seoBlock = buildStoreSeoHeadHtml(req);
+    const html = rawHtml.includes('<!-- SEO_HEAD_INJECT -->')
+      ? rawHtml.replace('<!-- SEO_HEAD_INJECT -->', seoBlock)
+      : rawHtml.replace('</head>', `  ${seoBlock}\n</head>`);
+    res.status(statusCode).setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  } catch (err) {
+    console.warn('SEO HTML inject fallback:', err.message);
+    return res.status(statusCode).sendFile(path.join(__dirname, 'public', 'store.html'));
+  }
+}
+
+// ملف robots.txt لتحسين الأرشفة وحماية المسارات الإدارية
+app.get('/robots.txt', (req, res) => {
+  const origin = getPublicStoreOrigin(req);
+  const body = [
+    'User-agent: *',
+    'Allow: /',
+    'Allow: /store',
+    'Allow: /shop',
+    'Allow: /p/',
+    'Allow: /product/',
+    'Disallow: /admin',
+    'Disallow: /admin/',
+    'Disallow: /api/',
+    'Disallow: /v/',
+    'Disallow: /invoice/',
+    'Disallow: /receipt/',
+    'Disallow: /voucher/',
+    'Disallow: /statement/',
+    `Sitemap: ${origin}/sitemap.xml`,
+    ''
+  ].join('\n');
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(body);
+});
+
+// ملف sitemap.xml ديناميكي يشمل الصفحة الرئيسية وجميع المنتجات المعروضة للزبائن
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const origin = getPublicStoreOrigin(req);
+    const [products, storeConfig] = await Promise.all([
+      typeof dataStore.getProductsAsync === 'function' ? dataStore.getProductsAsync() : Promise.resolve(dataStore.getProducts() || []),
+      typeof dataStore.getStoreConfigAsync === 'function' ? dataStore.getStoreConfigAsync() : Promise.resolve(dataStore.getStoreConfig() || {})
+    ]);
+    const manualShowSet = new Set((storeConfig.manuallyShownOutOfStock || []).map(String));
+    const today = new Date().toISOString().split('T')[0];
+
+    const urls = [
+      `  <url>\n    <loc>${escapeXml(origin + '/')}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`
+    ];
+
+    products
+      .filter(p => p && p.name && !p.isSuspended && ((parseInt(p.stock) || 0) > 0 || manualShowSet.has(String(p.id))))
+      .forEach(p => {
+        const lastModRaw = p.updatedAt || p.lastStockUpdate || p.createdAt || '';
+        const lastMod = lastModRaw && !isNaN(Date.parse(lastModRaw))
+          ? new Date(lastModRaw).toISOString().split('T')[0]
+          : today;
+        const loc = `${origin}/p/${encodeURIComponent(p.id)}`;
+        urls.push(
+          `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.8</priority>\n  </url>`
+        );
+      });
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.send(xml);
+  } catch (err) {
+    console.error('Error generating sitemap.xml:', err);
+    res.status(500).setHeader('Content-Type', 'text/plain; charset=utf-8').send('Error generating sitemap');
+  }
+});
+
 app.get(['/', '/store', '/shop'], (req, res) => {
   if (APP_MODE === 'admin_only' || isAdminHost(req)) {
     return res.sendFile(path.join(__dirname, 'public', 'index.html'));
   }
-  res.sendFile(path.join(__dirname, 'public', 'store.html'));
+  return renderStoreHtmlWithSeo(req, res, 200);
 });
 
 // 6. ÙˆØ§Ø¬Ù‡Ø© Ù†Ø¸Ø§Ù… Ø§Ù„Ø¥Ø¯Ø§Ø±Ø© ÙˆØ§Ù„ÙƒØ§Ø´ÙŠØ± Ø§Ù„Ø¯Ø§Ø®Ù„ÙŠ Ø§Ù„Ù…Ø­Ù…ÙŠ (Protected Admin System)
@@ -4831,10 +5139,10 @@ app.get('*', (req, res, next) => {
     return res.sendFile(path.join(__dirname, 'public', 'index.html'));
   }
   if (req.path.startsWith('/admin')) {
-    if (isStoreOnlyRequest(req)) return res.status(404).sendFile(path.join(__dirname, 'public', 'store.html'));
+    if (isStoreOnlyRequest(req)) return renderStoreHtmlWithSeo(req, res, 404);
     return res.sendFile(path.join(__dirname, 'public', 'index.html'));
   }
-  res.sendFile(path.join(__dirname, 'public', 'store.html'));
+  return renderStoreHtmlWithSeo(req, res, 200);
 });
 
 // ØªØ´ØºÙŠÙ„ Ø§Ù„Ø®Ø§Ø¯Ù…

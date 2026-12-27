@@ -970,6 +970,8 @@ let _suppliersCache = null;
 let _suppliersCacheTime = 0;
 let _warrantiesCache = null;
 let _warrantiesCacheTime = 0;
+let _restockAlertsCache = null;
+let _restockAlertsCacheTime = 0;
 let _ordersCache = null;
 let _ordersCacheTime = 0;
 let _storeConfigCache = null;
@@ -1227,6 +1229,7 @@ const SETTINGS_GROUP_IDS = [
   'general',
   'store_config',
   'orders',
+  'restock_alerts',
   'sync_meta',
   'sync_customers_meta',
   'sync_suppliers_meta',
@@ -1245,6 +1248,7 @@ async function fetchSettingsGroupFromSupabase() {
   const verSettings = _cacheVersion.settings;
   const verStoreCfg = _cacheVersion.storeConfig;
   const verOrders = _cacheVersion.orders;
+  const verRestock = _cacheVersion.restockAlerts;
   const verDevices = _cacheVersion.trustedDevices;
   const verAudit = _cacheVersion.auditLogs;
   const verSessions = _cacheVersion.authSessions;
@@ -1290,6 +1294,17 @@ async function fetchSettingsGroupFromSupabase() {
   } else if (_ordersCache === null) {
     _ordersCache = [];
     _ordersCacheTime = Date.now();
+  }
+
+  if (map.has('restock_alerts') && Array.isArray(map.get('restock_alerts'))) {
+    if (verRestock === _cacheVersion.restockAlerts) {
+      _restockAlertsCache = map.get('restock_alerts');
+      _restockAlertsCacheTime = Date.now();
+      updatedKeys.push('restock_alerts:' + _restockAlertsCache.length);
+    }
+  } else if (_restockAlertsCache === null) {
+    _restockAlertsCache = [];
+    _restockAlertsCacheTime = Date.now();
   }
 
   if (map.get('sync_meta')) _syncMetaCache.products = map.get('sync_meta');
@@ -5802,6 +5817,98 @@ const dataStore = {
   getOrders() {
     const orders = Array.isArray(_ordersCache) ? [..._ordersCache] : [];
     return orders.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  },
+
+  // ================================================================
+  // إدارة طلبات "نبّهني عند التوفر" (Restock Alerts)
+  // ================================================================
+  async getRestockAlertsAsync(force = false) {
+    await swrFetch({
+      key: 'restockAlerts',
+      getCache: () => _restockAlertsCache,
+      getTime: () => _restockAlertsCacheTime,
+      ttlMs: CUSTOMERS_CACHE_TTL_MS,
+      force,
+      fetcher: async (startVer) => {
+        const sb = getSb();
+        if (!sb) return;
+        const { data: row, error } = await withTimeout(
+          sb.from('settings').select('data').eq('id', 'restock_alerts').maybeSingle(),
+          3500
+        );
+        if (!error && row && Array.isArray(row.data)) {
+          if (startVer === _cacheVersion.restockAlerts) {
+            _restockAlertsCache = row.data;
+            _restockAlertsCacheTime = Date.now();
+          }
+        }
+      }
+    });
+    return this.getRestockAlerts();
+  },
+
+  getRestockAlerts() {
+    const list = Array.isArray(_restockAlertsCache) ? [..._restockAlertsCache] : [];
+    return list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  },
+
+  async createRestockAlert(alertData) {
+    const alerts = await this.getRestockAlertsAsync();
+    const productId = String(alertData.productId || '').trim();
+    const phone = String(alertData.phone || '').trim();
+    const normalizedPhone = phone.replace(/[^\d]/g, '');
+
+    // Avoid duplicate pending alerts for same product + phone
+    const existing = alerts.find(a =>
+      a.status !== 'notified' &&
+      String(a.productId || '') === productId &&
+      String(a.phone || '').replace(/[^\d]/g, '') === normalizedPhone
+    );
+    if (existing) {
+      return { alert: existing, duplicate: true };
+    }
+
+    const alert = {
+      id: 'RST-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+      productId,
+      productName: String(alertData.productName || '').trim(),
+      productCode: String(alertData.productCode || '').trim(),
+      productBrand: String(alertData.productBrand || '').trim(),
+      name: String(alertData.name || '').trim(),
+      phone,
+      notes: String(alertData.notes || '').trim(),
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+
+    const next = [alert, ...alerts].slice(0, 1000);
+    bumpCacheVersion('restockAlerts');
+    _restockAlertsCache = next;
+    _restockAlertsCacheTime = Date.now();
+    if (getSb()) {
+      await syncRestockAlertsToSupabase(next);
+    }
+    return { alert, duplicate: false };
+  },
+
+  async updateRestockAlertStatus(id, status) {
+    const alerts = await this.getRestockAlertsAsync();
+    const idx = alerts.findIndex(a => String(a.id) === String(id));
+    if (idx === -1) return null;
+    const allowed = ['pending', 'notified', 'cancelled'];
+    const nextStatus = allowed.includes(status) ? status : 'pending';
+    alerts[idx] = {
+      ...alerts[idx],
+      status: nextStatus,
+      updatedAt: new Date().toISOString()
+    };
+    bumpCacheVersion('restockAlerts');
+    _restockAlertsCache = alerts;
+    _restockAlertsCacheTime = Date.now();
+    if (getSb()) {
+      await syncRestockAlertsToSupabase(alerts);
+    }
+    return alerts[idx];
   },
 
   getOrderById(id) {

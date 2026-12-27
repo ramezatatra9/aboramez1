@@ -4490,3 +4490,627 @@ body.has-compare-bar .floating-wa {
   font-weight: 800;
 }
 
+/* ==========================================================================
+   v2.5.0 Enhancements: Uniform Cards, Status Badges, Mini Gallery, Hover Zoom,
+   Carousels, Smart Floating WA, Restock Alert Modal & Footer Map Section
+   ========================================================================== */
+
+/* 1. Uniform Product Card Heights & Aligned Footer/Buttons */
+.product-card {
+  height: 100%;
+}
+
+.product-footer {
+  margin-top: auto;
+}
+
+.product-warranty-slot {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+.product-warranty-tag.placeholder {
+  visibility: hidden;
+  border-color: transparent;
+  background: transparent;
+}
+
+.product-warranty-tag.official {
+  background: rgba(15, 98, 254, 0.08);
+  color: #0b4fd6;
+  border-color: rgba(15, 98, 254, 0.22);
+}
+
+/* 2. Unified Status Pills (In Stock / Low Stock / Pre-Order / Special / Savings) */
+.status-pill {
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(10, 25, 49, 0.06);
+}
+
+.status-pill.low-stock {
+  background: rgba(255, 241, 242, 0.96);
+  color: #be123c;
+  border: 1px solid rgba(244, 63, 94, 0.35);
+}
+
+.status-pill.low-stock::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e11d48;
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+
+.status-pill.preorder {
+  background: rgba(238, 242, 255, 0.96);
+  color: #3730a3;
+  border: 1px solid rgba(99, 102, 241, 0.32);
+}
+
+@keyframes pulseDot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.55; }
+}
+
+/* 3. Card Interactive Mini Thumbnail Gallery & Hover Zoom */
+.product-stage .card-main-img {
+  transition: transform 0.22s ease-out, opacity 0.22s ease;
+  will-change: transform;
+}
+
+.product-stage.is-hover-zoom .card-main-img {
+  transform: scale(1.62) !important;
+}
+
+.pd-stage.is-hover-zoom:not(.zoomed) #pdMainImg {
+  transform: scale(1.75);
+}
+
+.card-mini-gallery {
+  position: absolute;
+  bottom: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 12px rgba(10, 25, 49, 0.08);
+  z-index: 4;
+  max-width: calc(100% - 16px);
+}
+
+.card-mini-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1.5px solid transparent;
+  background: #f8fafc;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: border-color 0.16s, transform 0.16s;
+}
+
+.card-mini-thumb:hover,
+.card-mini-thumb.active {
+  border-color: var(--royal);
+  transform: translateY(-1px);
+}
+
+.card-mini-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: none !important;
+}
+
+.card-mini-more {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--royal-900);
+  padding-inline: 3px;
+}
+
+/* Quick View Gallery Arrows & View Labels */
+.pd-nav-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--line);
+  color: var(--royal-900);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--sh-sm);
+  z-index: 4;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, transform 0.18s;
+}
+
+.pd-nav-arrow:hover {
+  background: var(--royal-900);
+  color: #ffffff;
+}
+
+.pd-nav-arrow.prev {
+  right: 12px;
+}
+
+.pd-nav-arrow.next {
+  left: 12px;
+}
+
+.pd-thumb {
+  width: 72px;
+  height: auto;
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  cursor: pointer;
+}
+
+.pd-thumb img {
+  width: 56px;
+  height: 50px;
+}
+
+.pd-thumb-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pd-thumb.active .pd-thumb-label {
+  color: var(--royal);
+}
+
+/* 4. Out-of-Stock Restock Alert Button & Modal */
+.btn-card-restock {
+  height: 40px;
+  padding-inline: 10px;
+  border-radius: var(--r-sm);
+  background: #fffbeb;
+  color: #92400e;
+  border: 1.5px solid #fcd34d;
+  font-size: 0.79rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, transform 0.14s;
+}
+
+.btn-card-restock:hover {
+  background: #fef3c7;
+  border-color: #d97706;
+}
+
+.btn-restock-full {
+  height: 48px;
+  border-radius: var(--r-sm);
+  background: #b45309;
+  color: #ffffff;
+  font-size: 0.94rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.18s, transform 0.14s;
+}
+
+.btn-restock-full:hover {
+  background: #92400e;
+}
+
+#restockModal {
+  z-index: 980;
+}
+
+.restock-modal {
+  position: relative;
+  width: min(460px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: 22px;
+  padding: 26px 24px 24px;
+  box-shadow: 0 30px 70px -15px rgba(10, 25, 49, 0.42);
+}
+
+.restock-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-left: 34px;
+}
+
+.restock-icon-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.restock-modal-head h3 {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--royal-900);
+  margin-bottom: 3px;
+}
+
+.restock-modal-head p {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.restock-product-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-stage);
+  border: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+
+.restock-prod-thumb {
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  padding: 4px;
+}
+
+.restock-prod-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.restock-prod-name {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.restock-prod-sub {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+#restockForm .field {
+  margin-bottom: 12px;
+}
+
+.restock-success-box {
+  text-align: center;
+  padding: 14px 8px 4px;
+}
+
+.restock-success-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--ok-soft);
+  color: var(--ok);
+  border: 1px solid var(--ok-border);
+  display: grid;
+  place-items: center;
+  margin: 0 auto 12px;
+}
+
+.restock-success-box h4 {
+  font-size: 1.12rem;
+  font-weight: 900;
+  color: var(--royal-900);
+  margin-bottom: 6px;
+}
+
+.restock-success-box p {
+  font-size: 0.86rem;
+  color: var(--muted);
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
+.restock-success-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* 5. Horizontal Carousels ("الأكثر طلباً" & "شاهدتها مؤخراً") */
+.carousel-nav-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.carousel-arrow-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--royal-900);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+
+.carousel-arrow-btn:hover {
+  background: var(--royal-900);
+  color: #ffffff;
+  border-color: var(--royal-900);
+}
+
+.btn-clear-recent {
+  height: 34px;
+  padding-inline: 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.18s, border-color 0.18s, background 0.18s;
+}
+
+.btn-clear-recent:hover {
+  color: var(--danger);
+  border-color: rgba(192, 50, 43, 0.35);
+  background: rgba(192, 50, 43, 0.05);
+}
+
+.h-carousel-strip {
+  display: flex;
+  gap: 18px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 4px 2px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(10, 25, 49, 0.16) transparent;
+}
+
+.h-carousel-strip::-webkit-scrollbar {
+  height: 6px;
+}
+
+.h-carousel-strip::-webkit-scrollbar-thumb {
+  background: rgba(10, 25, 49, 0.16);
+  border-radius: 99px;
+}
+
+.h-carousel-item {
+  flex: 0 0 278px;
+  scroll-snap-align: start;
+  display: flex;
+}
+
+.h-carousel-item > .product-card {
+  width: 100%;
+}
+
+/* 6. Smart Floating WhatsApp Tooltip & Auto-Hide on Drawer/Modal */
+body.overlay-open .floating-wa {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: scale(0.82) translateY(10px) !important;
+}
+
+.floating-wa-tip {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-6px);
+  background: var(--royal-950);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 7px 12px;
+  border-radius: 10px;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px -8px rgba(10, 25, 49, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.floating-wa:hover .floating-wa-tip,
+.floating-wa:focus-visible .floating-wa-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* 7. Footer Showroom Map Band & Social Links */
+.footer-social a.fb-social:hover {
+  background: #1877f2;
+}
+
+.footer-social a.ig-social:hover {
+  background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
+}
+
+.footer-social a.tt-social:hover {
+  background: #000000;
+}
+
+.footer-map-band {
+  margin-top: 32px;
+  padding: 24px;
+  border-radius: var(--r-xl);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  grid-template-columns: 0.95fr 1.35fr;
+  gap: 24px;
+  align-items: center;
+}
+
+.footer-map-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #8bb8ee;
+  margin-bottom: 6px;
+}
+
+.footer-map-title {
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #ffffff;
+  margin-bottom: 14px;
+  line-height: 1.35;
+}
+
+.footer-map-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.footer-map-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: rgba(226, 234, 245, 0.85);
+}
+
+.footer-map-row .icon {
+  color: var(--gold);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.footer-map-row strong {
+  display: block;
+  font-size: 0.78rem;
+  color: #ffffff;
+  margin-bottom: 2px;
+}
+
+.footer-map-row span {
+  font-size: 0.84rem;
+  color: rgba(226, 234, 245, 0.74);
+}
+
+.btn-open-gmaps {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding-inline: 20px;
+  border-radius: var(--r-pill);
+  background: var(--gold);
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 800;
+  box-shadow: 0 10px 22px -10px rgba(201, 152, 58, 0.7);
+  transition: transform 0.16s var(--ease), filter 0.18s;
+}
+
+.btn-open-gmaps:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+}
+
+.footer-map-frame-wrap {
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  height: 230px;
+}
+
+.footer-map-frame-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+@media (max-width: 900px) {
+  .footer-map-band {
+    grid-template-columns: 1fr;
+    padding: 18px;
+    gap: 18px;
+  }
+  .footer-map-frame-wrap {
+    height: 210px;
+  }
+}
+
+@media (max-width: 640px) {
+  .h-carousel-item {
+    flex: 0 0 218px;
+  }
+  .card-mini-gallery {
+    bottom: 6px;
+    padding: 3px 4px;
+    gap: 3px;
+  }
+  .card-mini-thumb {
+    width: 24px;
+    height: 24px;
+  }
+  .btn-card-restock {
+    font-size: 0.7rem;
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .btn-open-gmaps {
+    width: 100%;
+  }
+  .restock-modal {
+    border-radius: 22px 22px 0 0;
+    width: 100%;
+    padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
+  }
+}
+
+

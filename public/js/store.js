@@ -10,13 +10,16 @@
   const CART_KEY = 'aboramez_cart_v1';
   const WISH_KEY = 'aboramez_wishlist_v1';
   const COMPARE_KEY = 'aboramez_compare_v1';
+  const RECENT_KEY = 'aboramez_recent_v1';
   const MAX_COMPARE_ITEMS = 6;
+  const MAX_RECENT_ITEMS = 10;
   const DEFAULT_LOGO_URL = '/images/company-logo.png?v=2';
   const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // State
   let allProducts = [];
   let filteredProducts = [];
+  let popularProductIds = [];
   let categoriesList = [];
   let brandsList = [];
   let offersList = [];
@@ -52,6 +55,10 @@
   let cart = loadStorage(CART_KEY, []);
   let wishlist = loadStorage(WISH_KEY, []);
   let compareList = loadStorage(COMPARE_KEY, []).slice(0, MAX_COMPARE_ITEMS);
+  let recentlyViewed = loadStorage(RECENT_KEY, []).slice(0, MAX_RECENT_ITEMS);
+  let activeProductContext = null; // Last viewed product for smart WhatsApp context
+  let qvGalleryList = [];
+  let qvGalleryIndex = 0;
 
   // Hero Slider State
   let heroIndex = 0;
@@ -180,6 +187,7 @@
       const data = await res.json();
       if (data && data.success) {
         allProducts = Array.isArray(data.products) ? data.products : [];
+        popularProductIds = Array.isArray(data.popularProductIds) ? data.popularProductIds.map(String) : [];
         categoriesList = Array.isArray(data.categories) ? data.categories : [];
         brandsList = Array.isArray(data.brands) ? data.brands : [];
         offersList = Array.isArray(data.offers) ? data.offers : [];
@@ -198,10 +206,13 @@
         renderMegaAndMobileCategories();
         renderOffersSection();
         renderFeaturedSection();
+        renderPopularSection();
+        renderRecentSection();
         renderBrandsSection();
         renderFooterCategories();
         applyFiltersAndSort();
         renderCompareBar();
+        updateSmartFloatingWa();
         checkPromoPopup(data.popupOffer);
       } else {
         showCatalogErrorState();
@@ -269,12 +280,47 @@
 
     if (companySettings.address) {
       setText('footerAddress', companySettings.address);
+      setText('footerMapAddress', companySettings.address);
     }
 
     ['headerWaDirect', 'heroWaBtn', 'heroSlide2Wa', 'floatingWaBtn', 'mbnWaLink', 'footerWaSocial'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.href = fullWa;
     });
+
+    // Social links (Facebook, Instagram, TikTok) configured from Admin Store Manager
+    const setSocialLink = (id, url) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const clean = String(url || '').trim();
+      if (/^https?:\/\//i.test(clean)) {
+        el.href = clean;
+        el.style.display = '';
+      } else {
+        el.style.display = 'none';
+      }
+    };
+    setSocialLink('footerFacebookSocial', storeConfig.facebookUrl);
+    setSocialLink('footerInstagramSocial', storeConfig.instagramUrl);
+    setSocialLink('footerTiktokSocial', storeConfig.tiktokUrl);
+
+    // Showroom Google Map & Hours
+    const mapAddress = (companySettings.address || 'يعبد - الشارع الرئيسي').trim();
+    setText('footerMapAddress', mapAddress);
+    const mapOpenBtn = document.getElementById('footerOpenMapBtn');
+    const configuredMapUrl = String(storeConfig.googleMapsUrl || '').trim();
+    const mapDirectUrl = /^https?:\/\//i.test(configuredMapUrl)
+      ? configuredMapUrl
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapAddress)}`;
+    if (mapOpenBtn) mapOpenBtn.href = mapDirectUrl;
+    const mapIframe = document.getElementById('footerMapIframe');
+    if (mapIframe && mapAddress) {
+      const embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapAddress)}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+      if (mapIframe.dataset.lastQuery !== mapAddress) {
+        mapIframe.src = embedUrl;
+        mapIframe.dataset.lastQuery = mapAddress;
+      }
+    }
 
     // Apply all Admin CMS storefront texts immediately (no code edit or GitHub push needed)
     const setHtmlLines = (id, val) => {
@@ -302,6 +348,7 @@
     if (storeConfig.workHours) {
       setText('announcementHoursText', storeConfig.workHours);
       setText('footerHours', storeConfig.workHours);
+      setText('footerMapHours', storeConfig.workHours);
     }
 
     setIf('trustTitle1', storeConfig.trust1Title);
@@ -334,6 +381,44 @@
     setIf('footerPolicyTitle', storeConfig.footerPolicyTitle);
     setIf('footerPolicyText', storeConfig.policyText);
     setIf('copyCompany', storeConfig.copyrightText || name);
+  }
+
+  function updateSmartFloatingWa() {
+    const name = companySettings.name || 'شركة أبو رامز';
+    const floatBtn = document.getElementById('floatingWaBtn');
+    const floatTip = document.getElementById('floatingWaTip');
+    const mbnWa = document.getElementById('mbnWaLink');
+
+    let msg = `مرحباً ${name}، أود الاستفسار عن الأجهزة المتوفرة في المتجر.\nالصفحة: ${window.location.href}`;
+    let tip = 'تواصل معنا عبر واتساب';
+
+    if (activeProductContext && activeProductContext.name) {
+      const p = activeProductContext;
+      const pUrl = `${window.location.origin}/p/${encodeURIComponent(p.id)}`;
+      msg = `مرحباً ${name}،\nأود الاستفسار عن المنتج الذي أتصفحه الآن:\nالصنف: ${p.name}${p.code ? `\nالكود: ${p.code}` : ''}\nالسعر: ${formatMoneyPlain(p.sellPrice)}\nالرابط: ${pUrl}`;
+      tip = `استفسر عن: ${String(p.name).slice(0, 26)}${p.name.length > 26 ? '…' : ''}`;
+    } else if (searchQuery && searchQuery.trim()) {
+      const q = searchQuery.trim();
+      msg = `مرحباً ${name}، أبحث حالياً عن "${q}" في متجركم وأود المساعدة في اختيار الجهاز الأنسب.\nالرابط: ${window.location.href}`;
+      tip = `استفسر عن بحث: ${q.slice(0, 22)}`;
+    } else if (activeCategory !== 'all' && activeBrand !== 'all') {
+      msg = `مرحباً ${name}، أتصفح حالياً قسم "${activeCategory}" (ماركة ${activeBrand}) وأود الاستفسار.\nالرابط: ${window.location.href}`;
+      tip = `استفسر عن ${activeCategory} - ${activeBrand}`;
+    } else if (activeCategory !== 'all') {
+      msg = `مرحباً ${name}، أتصفح حالياً قسم "${activeCategory}" وأود الاستفسار عن الموديلات المتوفرة.\nالرابط: ${window.location.href}`;
+      tip = `استفسر عن قسم ${activeCategory}`;
+    } else if (activeBrand !== 'all') {
+      msg = `مرحباً ${name}، أتصفح حالياً منتجات ماركة "${activeBrand}" وأود الاستفسار.\nالرابط: ${window.location.href}`;
+      tip = `استفسر عن ماركة ${activeBrand}`;
+    }
+
+    const url = buildWaUrl(msg);
+    if (floatBtn) {
+      floatBtn.href = url;
+      floatBtn.setAttribute('aria-label', tip);
+    }
+    if (floatTip) floatTip.textContent = tip;
+    if (mbnWa) mbnWa.href = url;
   }
 
   function setText(id, val) {
@@ -653,6 +738,82 @@
   }
 
   // ========================================================================
+  // 6b. Most Requested & Recently Viewed Horizontal Carousels
+  // ========================================================================
+  function renderPopularSection() {
+    const sec = document.getElementById('popularSection');
+    const strip = document.getElementById('popularStrip');
+    if (!sec || !strip) return;
+
+    const byId = new Map(allProducts.map(p => [String(p.id), p]));
+    let picks = popularProductIds.map(id => byId.get(String(id))).filter(Boolean);
+
+    // Fallback: if store has fewer than 3 ordered products yet, show top in-stock products with images
+    if (picks.length < 3) {
+      const used = new Set(picks.map(p => String(p.id)));
+      const fallback = allProducts.filter(p => !used.has(String(p.id)) && p.isAvailable && (p.thumb || p.image));
+      // Prefer products that have discounts or multiple images or higher stock
+      fallback.sort((a, b) => {
+        const scoreA = (getProductDiscountPct(a) > 0 ? 3 : 0) + ((Array.isArray(a.images) && a.images.length > 1) ? 2 : 0) + (a.warranty ? 1 : 0);
+        const scoreB = (getProductDiscountPct(b) > 0 ? 3 : 0) + ((Array.isArray(b.images) && b.images.length > 1) ? 2 : 0) + (b.warranty ? 1 : 0);
+        return scoreB - scoreA;
+      });
+      picks = [...picks, ...fallback].slice(0, 8);
+    } else {
+      picks = picks.slice(0, 10);
+    }
+
+    if (picks.length < 2) {
+      sec.style.display = 'none';
+      return;
+    }
+
+    sec.style.display = 'block';
+    strip.innerHTML = picks.map(p => `<div class="h-carousel-item" role="listitem">${buildProductCardHtml(p)}</div>`).join('');
+  }
+
+  function recordRecentlyViewed(id) {
+    const strId = String(id || '').trim();
+    if (!strId) return;
+    recentlyViewed = [strId, ...recentlyViewed.filter(x => String(x) !== strId)].slice(0, MAX_RECENT_ITEMS);
+    saveStorage(RECENT_KEY, recentlyViewed);
+    renderRecentSection();
+  }
+
+  function clearRecentlyViewed() {
+    recentlyViewed = [];
+    saveStorage(RECENT_KEY, recentlyViewed);
+    renderRecentSection();
+    showToast('تم مسح سجل المشاهدات الأخيرة');
+  }
+
+  function renderRecentSection() {
+    const sec = document.getElementById('recentSection');
+    const strip = document.getElementById('recentStrip');
+    if (!sec || !strip) return;
+
+    const byId = new Map(allProducts.map(p => [String(p.id), p]));
+    const items = recentlyViewed.map(id => byId.get(String(id))).filter(Boolean);
+
+    if (!items.length) {
+      sec.style.display = 'none';
+      strip.innerHTML = '';
+      return;
+    }
+
+    sec.style.display = 'block';
+    strip.innerHTML = items.map(p => `<div class="h-carousel-item" role="listitem">${buildProductCardHtml(p)}</div>`).join('');
+  }
+
+  function scrollCarouselStrip(stripId, direction) {
+    const el = document.getElementById(stripId);
+    if (!el) return;
+    const step = Math.max(260, Math.round(el.clientWidth * 0.72));
+    // RTL scrollLeft convention varies by browser; scrollBy handles negative/positive smoothly
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  }
+
+  // ========================================================================
   // 7. Brands Section
   // ========================================================================
   function renderBrandsSection() {
@@ -691,6 +852,7 @@
   // ========================================================================
   function filterByCategory(cat) {
     activeCategory = (activeCategory === cat) ? 'all' : cat;
+    activeProductContext = null;
     renderCategoriesSection();
     applyFiltersAndSort();
     const target = document.getElementById('productsSection');
@@ -699,6 +861,7 @@
 
   function filterByBrand(brand) {
     activeBrand = brand;
+    activeProductContext = null;
     renderBrandsSection();
     applyFiltersAndSort();
   }
@@ -856,6 +1019,7 @@
 
     renderActiveFilterTags();
     renderProductsGrid();
+    updateSmartFloatingWa();
   }
 
   function renderActiveFilterTags() {
@@ -898,33 +1062,127 @@
     return wishlist.some(itemId => String(itemId) === String(id));
   }
 
+  function getProductGallery(p) {
+    const out = [];
+    const push = (src) => {
+      const s = String(src || '').trim();
+      if (s && !out.includes(s)) out.push(s);
+    };
+    if (Array.isArray(p.images)) p.images.forEach(push);
+    if (p.image) push(p.image);
+    return out;
+  }
+
+  function getGalleryViewLabel(idx) {
+    const labels = ['أمامي', 'جانبي', 'مواصفات', 'تفاصيل'];
+    return labels[idx] || `صورة ${idx + 1}`;
+  }
+
+  function switchCardImage(btn, event) {
+    if (event) event.stopPropagation();
+    const src = btn?.dataset?.src;
+    if (!src) return;
+    const stage = btn.closest('.product-stage');
+    if (!stage) return;
+    const mainImg = stage.querySelector('.card-main-img');
+    if (mainImg && mainImg.getAttribute('src') !== src) {
+      mainImg.style.opacity = '0.45';
+      mainImg.src = src;
+      mainImg.dataset.full = src;
+      mainImg.dataset.triedFull = '1';
+      requestAnimationFrame(() => { mainImg.style.opacity = '1'; });
+    }
+    stage.querySelectorAll('.card-mini-thumb').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+
+  function handleStageZoomMove(event, stage) {
+    if (!stage || prefersReducedMotion) return;
+    if (window.matchMedia && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const img = stage.querySelector('.card-main-img, #pdMainImg');
+    if (!img) return;
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const xPct = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+    img.style.transformOrigin = `${xPct.toFixed(1)}% ${yPct.toFixed(1)}%`;
+    stage.classList.add('is-hover-zoom');
+  }
+
+  function resetStageZoom(stage) {
+    if (!stage) return;
+    stage.classList.remove('is-hover-zoom');
+    const img = stage.querySelector('.card-main-img, #pdMainImg');
+    if (img && !stage.classList.contains('zoomed')) {
+      img.style.transformOrigin = '50% 50%';
+    }
+  }
+
+  function getAvailabilityBadgeHtml(p) {
+    const stock = parseInt(p.stock);
+    const isAvail = Boolean(p.isAvailable);
+    if (p.isPreOrder || p.preOrder) {
+      return '<span class="status-pill preorder">حجز مسبق</span>';
+    }
+    if (!isAvail) {
+      return '<span class="status-pill special">على الطلب</span>';
+    }
+    if (!isNaN(stock) && stock > 0 && stock <= 3) {
+      return `<span class="status-pill low-stock">آخر ${stock === 1 ? 'قطعة' : 'قطع'}</span>`;
+    }
+    return '<span class="status-pill in-stock">متوفر الآن</span>';
+  }
+
   function buildProductCardHtml(p) {
     const priceFormatted = formatMoney(p.sellPrice);
     const pricePlain = formatMoneyPlain(p.sellPrice);
     const oldPrice = getProductOldPrice(p);
     const discountPct = getProductDiscountPct(p);
-    const fullImg = p.image || '';
+    const gallery = getProductGallery(p);
+    const fullImg = gallery[0] || p.image || '';
     const img = p.thumb || fullImg;
     const isAvail = Boolean(p.isAvailable);
     const wishActive = isWishlisted(p.id);
     const cmpActive = isInCompare(p.id);
     const iconId = getCategoryIconId(p.category);
+    const warrantyText = String(p.warranty || '').trim();
+    const isOfficialWarranty = /وكيل|رسمية|معتمد/.test(warrantyText);
+    const displayWarranty = warrantyText || '';
 
-    const waMsg = `مرحباً ${companySettings.name}،\nأود طلب الجهاز التالي عبر المتجر:\nالصنف: ${p.name}\nالماركة: ${p.brand || 'عام'}\nالكود: ${p.code || '--'}\nالسعر: ${pricePlain}\nالرابط: ${window.location.origin}/p/${encodeURIComponent(p.id)}`;
+    const waMsg = `مرحباً ${companySettings.name}،\nأود ${isAvail ? 'طلب' : 'الاستفسار عن'} الجهاز التالي عبر المتجر:\nالصنف: ${p.name}\nالماركة: ${p.brand || 'عام'}\nالكود: ${p.code || '--'}\nالسعر: ${pricePlain}\nالرابط: ${window.location.origin}/p/${encodeURIComponent(p.id)}`;
     const waUrl = buildWaUrl(waMsg);
 
     const mediaHtml = img
-      ? `<img src="${escapeAttr(img)}" alt="${escapeAttr(p.name)}" loading="lazy" decoding="async" data-full="${escapeAttr(fullImg)}" data-fallback-icon="${iconId}" onerror="handleProductImgError(this)">`
+      ? `<img class="card-main-img" src="${escapeAttr(img)}" alt="${escapeAttr(p.name)}" loading="lazy" decoding="async" data-full="${escapeAttr(fullImg)}" data-fallback-icon="${iconId}" onerror="handleProductImgError(this)">`
       : `<div class="product-img-fallback">${svgIcon(iconId, '')}</div>`;
+
+    const miniGalleryHtml = gallery.length > 1
+      ? `<div class="card-mini-gallery" onclick="event.stopPropagation()">
+          ${gallery.slice(0, 4).map((src, idx) => `
+            <button type="button" class="card-mini-thumb ${idx === 0 ? 'active' : ''}" data-src="${escapeAttr(src)}" onclick="switchCardImage(this, event)" onmouseenter="switchCardImage(this, event)" aria-label="${escapeAttr(getGalleryViewLabel(idx))}" title="${escapeAttr(getGalleryViewLabel(idx))}">
+              <img src="${escapeAttr(src)}" alt="" loading="lazy">
+            </button>
+          `).join('')}
+          ${gallery.length > 4 ? `<span class="card-mini-more num-en">+${gallery.length - 4}</span>` : ''}
+        </div>`
+      : '';
+
+    const primaryActionHtml = isAvail
+      ? `<button type="button" class="btn-card-add" data-id="${escapeAttr(p.id)}" onclick="addToCart(this.dataset.id)">
+          ${svgIcon('i-cart', 'icon icon-sm')}
+          <span>أضف للسلة</span>
+        </button>`
+      : `<button type="button" class="btn-card-restock" data-id="${escapeAttr(p.id)}" onclick="openRestockModal(this.dataset.id)">
+          ${svgIcon('i-bell', 'icon icon-sm')}
+          <span>نبّهني عند التوفر</span>
+        </button>`;
 
     return `
       <article class="product-card" data-product-id="${escapeAttr(p.id)}">
-        <div class="product-stage" data-id="${escapeAttr(p.id)}" onclick="openQuickView(this.dataset.id)">
+        <div class="product-stage" data-id="${escapeAttr(p.id)}" onclick="openQuickView(this.dataset.id)" onmousemove="handleStageZoomMove(event, this)" onmouseleave="resetStageZoom(this)">
           <div class="product-badges">
-            ${discountPct > 0 ? `<span class="status-pill discount num-en">-${discountPct}%</span>` : ''}
-            ${isAvail
-              ? '<span class="status-pill in-stock">متوفر</span>'
-              : '<span class="status-pill special">بالطلب</span>'}
+            ${getAvailabilityBadgeHtml(p)}
+            ${discountPct > 0 ? `<span class="status-pill discount">توفير <span class="num-en">${discountPct}%</span></span>` : ''}
           </div>
 
           <div class="product-tools" onclick="event.stopPropagation()">
@@ -937,6 +1195,7 @@
           </div>
 
           ${mediaHtml}
+          ${miniGalleryHtml}
         </div>
 
         <div class="product-body">
@@ -946,7 +1205,11 @@
               ${p.code ? `<span class="product-code">${escapeHtml(p.code)}</span>` : ''}
             </div>
             <h3 class="product-title" data-id="${escapeAttr(p.id)}" onclick="openQuickView(this.dataset.id)" title="${escapeAttr(p.name)}">${escapeHtml(p.name)}</h3>
-            ${p.warranty ? `<span class="product-warranty-tag">${svgIcon('i-shield', 'icon icon-sm')}<span>${escapeHtml(p.warranty)}</span></span>` : ''}
+            <div class="product-warranty-slot">
+              ${displayWarranty
+                ? `<span class="product-warranty-tag ${isOfficialWarranty ? 'official' : ''}">${svgIcon('i-shield', 'icon icon-sm')}<span>${escapeHtml(displayWarranty)}</span></span>`
+                : `<span class="product-warranty-tag placeholder" aria-hidden="true"></span>`}
+            </div>
           </div>
 
           <div class="product-footer">
@@ -956,10 +1219,7 @@
             </div>
 
             <div class="product-actions">
-              <button type="button" class="btn-card-add" data-id="${escapeAttr(p.id)}" onclick="addToCart(this.dataset.id)">
-                ${svgIcon('i-cart', 'icon icon-sm')}
-                <span>أضف للسلة</span>
-              </button>
+              ${primaryActionHtml}
               <a href="${escapeAttr(waUrl)}" target="_blank" rel="noopener" class="btn-card-wa" aria-label="طلب سريع عبر واتساب" title="طلب سريع عبر واتساب">
                 ${svgIcon('i-wa', 'icon icon-md')}
               </a>
@@ -1974,9 +2234,14 @@
     const content = document.getElementById('qvGridContent');
     if (!modal || !content) return;
 
-    const gallery = Array.isArray(prod.images) && prod.images.length > 0
-      ? prod.images.filter(Boolean)
-      : (prod.image ? [prod.image] : []);
+    // Save to recently viewed & update smart floating WA context
+    activeProductContext = prod;
+    recordRecentlyViewed(prod.id);
+    updateSmartFloatingWa();
+
+    const gallery = getProductGallery(prod);
+    qvGalleryList = gallery;
+    qvGalleryIndex = 0;
     const primaryImg = gallery[0] || '';
     const iconId = getCategoryIconId(prod.category);
 
@@ -1986,7 +2251,7 @@
     const wishActive = isWishlisted(prod.id);
     const cmpActive = isInCompare(prod.id);
     const previewUrl = `${window.location.origin}/p/${encodeURIComponent(prod.id)}`;
-    const waMsg = `مرحباً ${companySettings.name}،\nأود الاستفسار وطلب الجهاز التالي:\nالصنف: ${prod.name}\nالماركة: ${prod.brand || 'عام'}\nالكود: ${prod.code || '--'}\nالسعر: ${formatMoneyPlain(prod.sellPrice)}\nالرابط: ${previewUrl}`;
+    const waMsg = `مرحباً ${companySettings.name}،\nأود ${isAvail ? 'الاستفسار وطلب' : 'الاستفسار عن توفر'} الجهاز التالي:\nالصنف: ${prod.name}\nالماركة: ${prod.brand || 'عام'}\nالكود: ${prod.code || '--'}\nالسعر: ${formatMoneyPlain(prod.sellPrice)}\nالرابط: ${previewUrl}`;
     const waUrl = buildWaUrl(waMsg);
 
     // Specs rows — strictly real data only!
@@ -1994,7 +2259,7 @@
     if (prod.brand && prod.brand !== 'عام') specRows.push(['الماركة', escapeHtml(prod.brand)]);
     if (prod.category) specRows.push(['القسم', escapeHtml(prod.category)]);
     if (prod.code) specRows.push(['رقم الموديل / الكود', `<span class="num-en">${escapeHtml(prod.code)}</span>`]);
-    specRows.push(['حالة التوفر', isAvail ? 'متوفر بالمستودع الفعلي' : 'متوفر بالطلب']);
+    specRows.push(['حالة التوفر', isAvail ? 'متوفر بالمستودع الفعلي' : 'على الطلب / غير متوفر حالياً']);
     if (prod.warranty) specRows.push(['الكفالة', escapeHtml(prod.warranty)]);
 
     // Similar products from same category (fallback same brand)
@@ -2005,22 +2270,39 @@
     const thumbsHtml = gallery.length > 1
       ? `<div class="pd-thumbs">
           ${gallery.map((src, i) => `
-            <button type="button" class="pd-thumb ${i === 0 ? 'active' : ''}" data-src="${escapeAttr(src)}" onclick="selectProductThumb(this)" aria-label="صورة ${i + 1}">
-              <img src="${escapeAttr(src)}" alt="" loading="lazy">
+            <button type="button" class="pd-thumb ${i === 0 ? 'active' : ''}" data-src="${escapeAttr(src)}" data-idx="${i}" onclick="selectProductThumb(this)" aria-label="${escapeAttr(getGalleryViewLabel(i))}" title="${escapeAttr(getGalleryViewLabel(i))}">
+              <img src="${escapeAttr(src)}" alt="${escapeAttr(getGalleryViewLabel(i))}" loading="lazy">
+              <span class="pd-thumb-label">${escapeHtml(getGalleryViewLabel(i))}</span>
             </button>
           `).join('')}
         </div>`
       : '';
 
+    const galleryArrowsHtml = gallery.length > 1
+      ? `<button type="button" class="pd-nav-arrow prev" onclick="event.stopPropagation(); stepQuickViewImage(-1)" aria-label="الصورة السابقة">${svgIcon('i-chevron-right', 'icon icon-md')}</button>
+         <button type="button" class="pd-nav-arrow next" onclick="event.stopPropagation(); stepQuickViewImage(1)" aria-label="الصورة التالية">${svgIcon('i-chevron-left', 'icon icon-md')}</button>`
+      : '';
+
     const stageInner = primaryImg
-      ? `<img id="pdMainImg" src="${escapeAttr(primaryImg)}" alt="${escapeAttr(prod.name)}" onclick="this.parentElement.classList.toggle('zoomed')">
+      ? `<img id="pdMainImg" class="card-main-img" src="${escapeAttr(primaryImg)}" alt="${escapeAttr(prod.name)}" onclick="this.parentElement.classList.toggle('zoomed')">
+         ${galleryArrowsHtml}
          <span class="pd-zoom-hint" aria-hidden="true">${svgIcon('i-zoom', 'icon icon-sm')}</span>`
       : `<div class="product-img-fallback">${svgIcon(iconId, '')}</div>`;
+
+    const primaryCtaHtml = isAvail
+      ? `<button type="button" class="btn-primary-full" data-id="${escapeAttr(prod.id)}" onclick="addToCart(this.dataset.id); closeQuickView(); openCartDrawer();">
+          ${svgIcon('i-cart', 'icon icon-md')}
+          <span>إضافة إلى السلة والطلب</span>
+        </button>`
+      : `<button type="button" class="btn-restock-full" data-id="${escapeAttr(prod.id)}" onclick="openRestockModal(this.dataset.id)">
+          ${svgIcon('i-bell', 'icon icon-md')}
+          <span>نبّهني عند التوفر</span>
+        </button>`;
 
     content.innerHTML = `
       <div class="pd-layout">
         <div class="pd-gallery">
-          <div class="pd-stage" id="pdStage">${stageInner}</div>
+          <div class="pd-stage" id="pdStage" onmousemove="handleStageZoomMove(event, this)" onmouseleave="resetStageZoom(this)">${stageInner}</div>
           ${thumbsHtml}
         </div>
 
@@ -2034,11 +2316,9 @@
           <h2 class="pd-title">${escapeHtml(prod.name)}</h2>
 
           <div class="pd-status-row">
-            ${isAvail
-              ? '<span class="status-pill in-stock">متوفر بالمستودع</span>'
-              : '<span class="status-pill special">متوفر بالطلب المعتمد</span>'}
-            ${discountPct > 0 ? `<span class="status-pill discount num-en">خصم ${discountPct}%</span>` : ''}
-            ${prod.warranty ? `<span class="product-warranty-tag">${svgIcon('i-shield', 'icon icon-sm')}<span>${escapeHtml(prod.warranty)}</span></span>` : ''}
+            ${getAvailabilityBadgeHtml(prod)}
+            ${discountPct > 0 ? `<span class="status-pill discount">توفير <span class="num-en">${discountPct}%</span></span>` : ''}
+            ${prod.warranty ? `<span class="product-warranty-tag ${/وكيل|رسمية|معتمد/.test(prod.warranty) ? 'official' : ''}">${svgIcon('i-shield', 'icon icon-sm')}<span>${escapeHtml(prod.warranty)}</span></span>` : ''}
           </div>
 
           <div class="pd-price-panel">
@@ -2047,10 +2327,7 @@
           </div>
 
           <div class="pd-actions">
-            <button type="button" class="btn-primary-full" data-id="${escapeAttr(prod.id)}" onclick="addToCart(this.dataset.id); closeQuickView(); openCartDrawer();">
-              ${svgIcon('i-cart', 'icon icon-md')}
-              <span>إضافة إلى السلة والطلب</span>
-            </button>
+            ${primaryCtaHtml}
             <button type="button" class="icon-action-btn wish-btn ${wishActive ? 'wish-active' : ''}" style="width:48px;height:48px" data-id="${escapeAttr(prod.id)}" onclick="toggleWishlist(this.dataset.id)" aria-label="المفضلة">
               ${svgIcon('i-heart', 'icon icon-md')}
             </button>
@@ -2115,16 +2392,28 @@
     scroller.scrollTop = 0;
   }
 
+  function stepQuickViewImage(delta) {
+    if (!qvGalleryList.length) return;
+    qvGalleryIndex = (qvGalleryIndex + delta + qvGalleryList.length) % qvGalleryList.length;
+    const thumbs = document.querySelectorAll('#qvGridContent .pd-thumb');
+    const targetBtn = thumbs[qvGalleryIndex];
+    if (targetBtn) selectProductThumb(targetBtn);
+  }
+
   function selectProductThumb(btn) {
     const main = document.getElementById('pdMainImg');
     const stage = document.getElementById('pdStage');
     if (!main || !btn?.dataset?.src) return;
-    stage?.classList.remove('zoomed');
+    if (btn.dataset.idx !== undefined) {
+      const parsed = parseInt(btn.dataset.idx, 10);
+      if (!isNaN(parsed)) qvGalleryIndex = parsed;
+    }
+    stage?.classList.remove('zoomed', 'is-hover-zoom');
     main.style.opacity = '0.35';
     setTimeout(() => {
       main.src = btn.dataset.src;
       main.style.opacity = '1';
-    }, 120);
+    }, 100);
     btn.parentElement?.querySelectorAll('.pd-thumb').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
   }
@@ -2132,6 +2421,129 @@
   function closeQuickView() {
     document.getElementById('quickViewModal')?.classList.remove('active');
     syncBackdrop();
+  }
+
+  // ========================================================================
+  // 12b. Restock Alert Modal ("نبّهني عند التوفر")
+  // ========================================================================
+  function openRestockModal(productId) {
+    const prod = allProducts.find(p => String(p.id) === String(productId));
+    if (!prod) return;
+
+    const modal = document.getElementById('restockModal');
+    const preview = document.getElementById('restockProductPreview');
+    const form = document.getElementById('restockForm');
+    const successBox = document.getElementById('restockSuccessBox');
+    const idInput = document.getElementById('restockProductId');
+    const phoneInput = document.getElementById('restockPhoneInput');
+    const submitBtn = document.getElementById('restockSubmitBtn');
+    if (!modal || !form) return;
+
+    if (idInput) idInput.value = String(prod.id);
+    if (preview) {
+      const img = prod.thumb || prod.image || '';
+      preview.innerHTML = `
+        <div class="restock-prod-thumb">
+          ${img ? `<img src="${escapeAttr(img)}" alt="${escapeAttr(prod.name)}">` : svgIcon(getCategoryIconId(prod.category), 'icon icon-md')}
+        </div>
+        <div class="restock-prod-meta">
+          <div class="restock-prod-name">${escapeHtml(prod.name)}</div>
+          <div class="restock-prod-sub">${escapeHtml(prod.brand || 'معرض أبو رامز')}${prod.code ? ' • ' + escapeHtml(prod.code) : ''}</div>
+        </div>
+      `;
+    }
+
+    form.style.display = 'block';
+    if (successBox) { successBox.style.display = 'none'; successBox.innerHTML = ''; }
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = `${svgIcon('i-bell', 'icon icon-md')}<span>تفعيل تنبيه التوفر</span>`;
+    }
+
+    modal.classList.add('active');
+    setOverlayLock(true);
+    setTimeout(() => phoneInput?.focus(), 180);
+  }
+
+  function closeRestockModal() {
+    document.getElementById('restockModal')?.classList.remove('active');
+    syncBackdrop();
+  }
+
+  async function submitRestockAlert(event) {
+    if (event) event.preventDefault();
+    const productId = (document.getElementById('restockProductId')?.value || '').trim();
+    const prod = allProducts.find(p => String(p.id) === productId);
+    const phoneInput = document.getElementById('restockPhoneInput');
+    const nameInput = document.getElementById('restockNameInput');
+    const notesInput = document.getElementById('restockNotesInput');
+    const submitBtn = document.getElementById('restockSubmitBtn');
+    const form = document.getElementById('restockForm');
+    const successBox = document.getElementById('restockSuccessBox');
+
+    const phone = (phoneInput?.value || '').trim();
+    const digitsOnly = phone.replace(/[^\d]/g, '');
+    phoneInput?.classList.remove('field-error');
+    if (!phone || digitsOnly.length < 7) {
+      phoneInput?.classList.add('field-error');
+      phoneInput?.focus();
+      showToast('يرجى إدخال رقم هاتف أو واتساب صحيح', 'error');
+      return;
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<span>جاري تسجيل طلب التنبيه...</span>`;
+    }
+
+    try {
+      const res = await fetch('/api/public/restock-alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId,
+          productName: prod?.name || '',
+          productCode: prod?.code || '',
+          productBrand: prod?.brand || '',
+          phone,
+          name: (nameInput?.value || '').trim(),
+          notes: (notesInput?.value || '').trim()
+        })
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        if (form) form.style.display = 'none';
+        if (successBox) {
+          const waMsg = `مرحباً ${companySettings.name}،\nسجلت رقمي (${phone}) لتنبيهي فور توفر الجهاز: ${prod?.name || ''}${prod?.code ? ' [' + prod.code + ']' : ''}`;
+          successBox.innerHTML = `
+            <div class="restock-success-icon">${svgIcon('i-check-circle', 'icon icon-lg')}</div>
+            <h4>${data.duplicate ? 'رقمك مسجل مسبقاً!' : 'تم تفعيل التنبيه بنجاح!'}</h4>
+            <p>${escapeHtml(data.message || 'سنبلغك فور توفر الجهاز في المعرض.')}</p>
+            <div class="restock-success-actions">
+              <a href="${escapeAttr(buildWaUrl(waMsg))}" target="_blank" rel="noopener" class="btn-wa-full">
+                ${svgIcon('i-wa', 'icon icon-md')}
+                <span>تأكيد سريع عبر واتساب</span>
+              </a>
+              <button type="button" class="btn-outline-pill" style="justify-content:center" onclick="closeRestockModal()">متابعة التصفح</button>
+            </div>
+          `;
+          successBox.style.display = 'block';
+        }
+        showToast(data.message || 'تم تسجيل التنبيه بنجاح');
+      } else {
+        showToast((data && data.error) || 'تعذر تسجيل التنبيه، حاول مجدداً', 'error');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = `${svgIcon('i-bell', 'icon icon-md')}<span>تفعيل تنبيه التوفر</span>`;
+        }
+      }
+    } catch (err) {
+      showToast('تعذر الاتصال بالخادم، تحقق من الإنترنت', 'error');
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `${svgIcon('i-bell', 'icon icon-md')}<span>تفعيل تنبيه التوفر</span>`;
+      }
+    }
   }
 
   // ========================================================================
@@ -2270,6 +2682,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closePromoPopup();
+      closeRestockModal();
       closeQuickView();
       closeCompareModal();
       closeAllDrawers();
@@ -2304,6 +2717,11 @@
     toggleAllCategoriesView,
     handleCategoryImgError,
     handleProductImgError,
+    switchCardImage,
+    handleStageZoomMove,
+    resetStageZoom,
+    scrollCarouselStrip,
+    clearRecentlyViewed,
     handleOfferClick,
     filterByCategory,
     filterByBrand,
@@ -2335,7 +2753,11 @@
     submitStoreOrder,
     openQuickView,
     closeQuickView,
+    stepQuickViewImage,
     selectProductThumb,
+    openRestockModal,
+    closeRestockModal,
+    submitRestockAlert,
     closePromoPopup,
     closePromoPopupPermanently,
     handlePopupClick
