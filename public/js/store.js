@@ -213,6 +213,7 @@
         applyFiltersAndSort();
         renderCompareBar();
         updateSmartFloatingWa();
+        checkSharedCartFromUrl();
         checkPromoPopup(data.popupOffer);
       } else {
         showCatalogErrorState();
@@ -2133,10 +2134,108 @@
   }
 
   function getFreeDeliveryThreshold() {
-    const raw = storeConfig && storeConfig.storeSettings ? storeConfig.storeSettings.freeDeliveryThreshold : undefined;
+    const raw = storeConfig
+      ? (storeConfig.freeDeliveryThreshold !== undefined
+          ? storeConfig.freeDeliveryThreshold
+          : (storeConfig.storeSettings ? storeConfig.storeSettings.freeDeliveryThreshold : undefined))
+      : undefined;
     if (raw === '' || raw === null || raw === undefined) return 2000;
     const num = parseFloat(raw);
     return Number.isFinite(num) && num >= 0 ? Math.round(num) : 2000;
+  }
+
+  function buildSharedCartUrl() {
+    if (!cart.length) return window.location.origin + '/';
+    const packed = cart
+      .filter(it => it && it.id !== undefined)
+      .map(it => `${encodeURIComponent(String(it.id))}:${Math.max(1, parseInt(it.qty) || 1)}`)
+      .join(',');
+    const url = new URL(window.location.origin + '/');
+    url.searchParams.set('shared_cart', packed);
+    return url.toString();
+  }
+
+  function shareCartViaWhatsApp() {
+    if (!cart.length) {
+      showToast('سلة المشتريات فارغة حالياً', 'info');
+      return;
+    }
+    const shareUrl = buildSharedCartUrl();
+    const currencyLabel = companySettings.currency || 'شيكل';
+    const subtotal = Math.round(getCartSubtotal());
+    const lines = [
+      `🛒 سلة مشتريات من ${companySettings.name || 'معرض أبو رامز'}`,
+      'تفضّل بمراجعة الأجهزة المختارة وتأكيد الطلب:',
+      ''
+    ];
+    cart.forEach((it, idx) => {
+      const qty = Math.max(1, parseInt(it.qty) || 1);
+      const price = Math.round(parseFloat(it.price) || 0);
+      lines.push(`${idx + 1}. ${it.name} × ${qty} — ${(price * qty).toLocaleString('en-US')} ${currencyLabel}`);
+    });
+    lines.push('');
+    lines.push(`💰 المجموع: ${subtotal.toLocaleString('en-US')} ${currencyLabel}`);
+    lines.push(`🔗 افتح السلة مباشرة:\n${shareUrl}`);
+    const waHref = `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+    window.open(waHref, '_blank', 'noopener');
+  }
+
+  function copySharedCartLink() {
+    if (!cart.length) {
+      showToast('سلة المشتريات فارغة حالياً', 'info');
+      return;
+    }
+    const shareUrl = buildSharedCartUrl();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl)
+        .then(() => showToast('تم نسخ رابط السلة! أرسله للعائلة للمراجعة والتأكيد ✅', 'success'))
+        .catch(() => showToast('تعذر النسخ تلقائياً، انسخ الرابط يدوياً', 'info'));
+    } else {
+      window.prompt('انسخ رابط السلة لمشاركته:', shareUrl);
+    }
+  }
+
+  function checkSharedCartFromUrl() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('shared_cart');
+      if (!raw || !allProducts.length) return;
+      const pairs = raw.split(',').map(s => s.trim()).filter(Boolean);
+      const loaded = [];
+      for (const pair of pairs) {
+        const sep = pair.lastIndexOf(':');
+        const pid = decodeURIComponent(sep > 0 ? pair.slice(0, sep) : pair);
+        const qty = sep > 0 ? Math.max(1, Math.min(20, parseInt(pair.slice(sep + 1)) || 1)) : 1;
+        const prod = allProducts.find(p => String(p.id) === String(pid) || String(p.code || '') === String(pid));
+        if (!prod) continue;
+        const existing = loaded.find(x => String(x.id) === String(prod.id));
+        if (existing) {
+          existing.qty += qty;
+        } else {
+          loaded.push({
+            id: String(prod.id),
+            name: prod.name,
+            price: Math.round(parseFloat(prod.sellPrice) || 0),
+            image: prod.thumb || prod.image || '',
+            code: prod.code || '',
+            qty
+          });
+        }
+      }
+      if (loaded.length > 0) {
+        cart = loaded;
+        saveStorage(CART_KEY, cart);
+        updateCartBadge(true);
+        openCartDrawer();
+        showToast(`تم تحميل سلة مشتركة تضم ${loaded.length} أصناف — راجعها وأكّد الطلب!`, 'success');
+      }
+      params.delete('shared_cart');
+      const nextSearch = params.toString();
+      const nextUrl = window.location.pathname + (nextSearch ? '?' + nextSearch : '') + window.location.hash;
+      window.history.replaceState({}, '', nextUrl);
+    } catch (err) {
+      console.warn('Failed to hydrate shared cart:', err);
+    }
   }
 
   function buildFreeDeliveryBarHtml(subtotal) {
@@ -3138,6 +3237,8 @@
     addToCart,
     changeCartItemQty,
     removeCartItem,
+    shareCartViaWhatsApp,
+    copySharedCartLink,
     handleDeliveryZoneChange,
     handleDeliveryCityChange,
     handleCustomDeliveryCityInput: (val) => { customDeliveryCity = String(val || ''); },
