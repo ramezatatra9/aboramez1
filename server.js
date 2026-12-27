@@ -1064,7 +1064,19 @@ app.post('/api/public/orders', async (req, res) => {
     const matchedZone = reqZoneId
       ? configuredZones.find(z => z && z.enabled !== false && String(z.id) === reqZoneId)
       : null;
-    const deliveryFee = matchedZone ? Math.max(0, Math.round(parseFloat(matchedZone.price) || 0)) : 0;
+    const rawFreeThreshold = storeConfig?.storeSettings?.freeDeliveryThreshold;
+    const freeDeliveryThreshold = (rawFreeThreshold === '' || rawFreeThreshold === null || rawFreeThreshold === undefined)
+      ? 2000
+      : Math.max(0, Math.round(parseFloat(rawFreeThreshold) || 0));
+    const itemsSubtotal = items.reduce((sum, it) => {
+      const p = Math.max(0, parseFloat(it && (it.price ?? it.sellPrice)) || 0);
+      const q = Math.max(1, parseInt(it && it.qty) || 1);
+      return sum + (p * q);
+    }, 0);
+    const qualifiedForFreeDelivery = freeDeliveryThreshold > 0 && itemsSubtotal >= freeDeliveryThreshold;
+    const deliveryFee = (matchedZone && !qualifiedForFreeDelivery)
+      ? Math.max(0, Math.round(parseFloat(matchedZone.price) || 0))
+      : 0;
     const deliveryZoneName = matchedZone ? String(matchedZone.name || '').trim() : '';
     const deliveryCity = String(customer.deliveryCity || '').trim();
 

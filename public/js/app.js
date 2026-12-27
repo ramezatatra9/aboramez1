@@ -13348,6 +13348,11 @@ function parseCitiesInput(raw) {
 }
 
 function renderAdminDeliveryZones(zones) {
+  const freeInput = document.getElementById('adminFreeDeliveryThreshold');
+  if (freeInput) {
+    const rawFree = _storeManagerConfig && _storeManagerConfig.storeSettings ? _storeManagerConfig.storeSettings.freeDeliveryThreshold : undefined;
+    freeInput.value = (rawFree === '' || rawFree === null || rawFree === undefined) ? 2000 : Math.max(0, Math.round(parseFloat(rawFree) || 0));
+  }
   const wrap = document.getElementById('adminDeliveryZonesWrap');
   if (!wrap) return;
   const list = Array.isArray(zones)
@@ -13497,9 +13502,15 @@ async function saveAdminDeliveryZones() {
     }))
     .filter(z => z.name.length > 0);
   _storeManagerConfig.deliveryZones = list;
+  const freeInput = document.getElementById('adminFreeDeliveryThreshold');
+  if (freeInput) {
+    if (!_storeManagerConfig.storeSettings) _storeManagerConfig.storeSettings = {};
+    const val = freeInput.value.trim();
+    _storeManagerConfig.storeSettings.freeDeliveryThreshold = val === '' ? 2000 : Math.max(0, Math.round(parseFloat(val) || 0));
+  }
   await saveStoreConfigToServer(_storeManagerConfig);
   renderAdminDeliveryZones(_storeManagerConfig.deliveryZones);
-  showToast('تم حفظ ونشر مناطق وأسعار التوصيل بنجاح!', 'success');
+  showToast('تم حفظ ونشر مناطق وأسعار التوصيل وحد التوصيل المجاني بنجاح!', 'success');
 }
 
 // Expose all Store Manager functions globally to window

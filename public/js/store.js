@@ -2132,6 +2132,93 @@
     renderCart();
   }
 
+  function getFreeDeliveryThreshold() {
+    const raw = storeConfig && storeConfig.storeSettings ? storeConfig.storeSettings.freeDeliveryThreshold : undefined;
+    if (raw === '' || raw === null || raw === undefined) return 2000;
+    const num = parseFloat(raw);
+    return Number.isFinite(num) && num >= 0 ? Math.round(num) : 2000;
+  }
+
+  function buildFreeDeliveryBarHtml(subtotal) {
+    const threshold = getFreeDeliveryThreshold();
+    if (threshold <= 0) return '';
+    const currencyLabel = companySettings.currency || 'شيكل';
+    const remaining = Math.max(0, Math.round(threshold - subtotal));
+    const pct = Math.min(100, Math.max(0, Math.round((subtotal / threshold) * 100)));
+
+    if (remaining <= 0) {
+      return `
+        <div class="free-delivery-card achieved" role="status">
+          <div class="free-delivery-top">
+            <span class="free-delivery-icon">${svgIcon('i-truck', 'icon icon-sm')}</span>
+            <div class="free-delivery-text">
+              <strong>مبروك! حصلت على توصيل مجاني لطلبك</strong>
+              <span>تجاوزت سلتك حد التوصيل المجاني (${threshold.toLocaleString('en-US')} ${escapeHtml(currencyLabel)})</span>
+            </div>
+          </div>
+          <div class="free-delivery-track"><div class="free-delivery-fill" style="width:100%"></div></div>
+        </div>
+      `;
+    }
+
+    // Suggest up to 3 small in-stock appliances not already in cart (prioritize irons/blenders/kettles/small items near remaining)
+    const cartIds = new Set(cart.map(it => String(it.id)));
+    const smallKw = ['مكوا', 'خلاط', 'غلاي', 'كيتل', 'مطحن', 'كبه', 'قلاي', 'مايكرو', 'مكنس', 'توستر', 'شواي', 'مروحه', 'هاند', 'عجان', 'صانع'];
+    const candidates = allProducts.filter(p => {
+      if (!p || cartIds.has(String(p.id))) return false;
+      const price = parseFloat(p.sellPrice) || 0;
+      const inStock = p.stockQty === undefined || parseFloat(p.stockQty) > 0;
+      return price > 0 && inStock;
+    }).sort((a, b) => {
+      const pa = parseFloat(a.sellPrice) || 0;
+      const pb = parseFloat(b.sellPrice) || 0;
+      const aSmall = smallKw.some(k => String(a.name || '').includes(k) || String(a.category || '').includes(k));
+      const bSmall = smallKw.some(k => String(b.name || '').includes(k) || String(b.category || '').includes(k));
+      const aFits = pa <= remaining + 150 && pa >= Math.min(40, remaining * 0.15);
+      const bFits = pb <= remaining + 150 && pb >= Math.min(40, remaining * 0.15);
+      const scoreA = (aFits ? 3 : 0) + (aSmall ? 2 : 0) + (pa <= remaining * 1.4 ? 1 : 0);
+      const scoreB = (bFits ? 3 : 0) + (bSmall ? 2 : 0) + (pb <= remaining * 1.4 ? 1 : 0);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return pa - pb;
+    }).slice(0, 3);
+
+    const upsellHtml = candidates.length ? `
+      <div class="free-delivery-upsell">
+        <div class="upsell-title">أضف جهازاً صغيراً وأكمل التوصيل المجاني:</div>
+        <div class="upsell-list">
+          ${candidates.map(p => {
+            const img = p.thumb || p.image || '';
+            const price = Math.round(parseFloat(p.sellPrice) || 0);
+            return `
+              <div class="upsell-item">
+                ${img ? `<img src="${escapeAttr(img)}" alt="" loading="lazy">` : `<div class="upsell-img-ph">${svgIcon('i-appliance', 'icon icon-sm')}</div>`}
+                <div class="upsell-info">
+                  <div class="upsell-name">${escapeHtml(p.name)}</div>
+                  <div class="upsell-price">${price.toLocaleString('en-US')} ${escapeHtml(currencyLabel)}</div>
+                </div>
+                <button type="button" class="btn-upsell-add" data-id="${escapeAttr(p.id)}" onclick="addToCart(this.dataset.id)">+ أضف</button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="free-delivery-card" role="status">
+        <div class="free-delivery-top">
+          <span class="free-delivery-icon">${svgIcon('i-truck', 'icon icon-sm')}</span>
+          <div class="free-delivery-text">
+            <strong>أنت على بُعد <span class="num-en">${remaining.toLocaleString('en-US')}</span> ${escapeHtml(currencyLabel)} من التوصيل المجاني</strong>
+            <span>أكمل سلتك إلى ${threshold.toLocaleString('en-US')} ${escapeHtml(currencyLabel)} لتوفير رسوم التوصيل (${pct}%)</span>
+          </div>
+        </div>
+        <div class="free-delivery-track"><div class="free-delivery-fill" style="width:${pct}%"></div></div>
+        ${upsellHtml}
+      </div>
+    `;
+  }
+
   function renderCart() {
     const body = document.getElementById('drawerBody');
     const footer = document.getElementById('drawerFooter');
@@ -2178,10 +2265,12 @@
       `;
     }).join('');
 
+    const freeThreshold = getFreeDeliveryThreshold();
+    const freeQualified = freeThreshold > 0 && totalAmount >= freeThreshold;
     const activeZones = Array.isArray(deliveryZonesList) ? deliveryZonesList : [];
     const hasZones = activeZones.length > 0;
     const selectedZone = hasZones ? (activeZones.find(z => String(z.id) === String(selectedDeliveryZoneId)) || null) : null;
-    const deliveryFee = selectedZone ? Math.max(0, Math.round(parseFloat(selectedZone.price) || 0)) : 0;
+    const deliveryFee = (selectedZone && !freeQualified) ? Math.max(0, Math.round(parseFloat(selectedZone.price) || 0)) : 0;
     const currencyLabel = companySettings.currency || 'شيكل';
 
     const addressFieldsHtml = hasZones ? `
@@ -2191,7 +2280,7 @@
             <option value="">— اختر منطقة التوصيل —</option>
             ${activeZones.map(z => {
               const p = Math.max(0, Math.round(parseFloat(z.price) || 0));
-              const feeTxt = p > 0 ? `(+${p.toLocaleString('en-US')} ${currencyLabel})` : '(توصيل مجاني)';
+              const feeTxt = freeQualified ? '(مجاني ✨)' : (p > 0 ? `(+${p.toLocaleString('en-US')} ${currencyLabel})` : '(توصيل مجاني)');
               return `<option value="${escapeAttr(z.id)}" ${String(selectedDeliveryZoneId) === String(z.id) ? 'selected' : ''}>${escapeHtml(z.name)} ${escapeHtml(feeTxt)}</option>`;
             }).join('')}
           </select>
@@ -2221,6 +2310,7 @@
     `;
 
     body.innerHTML = `
+      ${buildFreeDeliveryBarHtml(totalAmount)}
       <div>${itemsHtml}</div>
 
       <div class="checkout-card">
@@ -2274,13 +2364,15 @@
 
   function updateCartTotalsUI(subtotalOverride, zoneOverride, feeOverride) {
     const subtotal = subtotalOverride !== undefined ? subtotalOverride : getCartSubtotal();
+    const freeThreshold = getFreeDeliveryThreshold();
+    const freeQualified = freeThreshold > 0 && subtotal >= freeThreshold;
     const hasZones = Array.isArray(deliveryZonesList) && deliveryZonesList.length > 0;
     const zone = zoneOverride !== undefined
       ? zoneOverride
       : (hasZones ? deliveryZonesList.find(z => String(z.id) === String(selectedDeliveryZoneId)) || null : null);
     const fee = feeOverride !== undefined
-      ? feeOverride
-      : (zone ? Math.max(0, Math.round(parseFloat(zone.price) || 0)) : 0);
+      ? (freeQualified ? 0 : feeOverride)
+      : ((zone && !freeQualified) ? Math.max(0, Math.round(parseFloat(zone.price) || 0)) : 0);
     const grandTotal = subtotal + fee;
 
     const breakdown = document.getElementById('drawerSummaryBreakdown');
@@ -2295,7 +2387,11 @@
         if (subtotalEl) subtotalEl.innerHTML = formatMoney(subtotal);
         if (delivLabelEl) delivLabelEl.textContent = zone ? `التوصيل (${zone.name})` : 'رسوم التوصيل';
         if (delivAmountEl) {
-          if (!zone) {
+          if (freeQualified) {
+            delivAmountEl.textContent = 'مجاني 🎉';
+            delivAmountEl.classList.remove('muted');
+            delivAmountEl.classList.add('free');
+          } else if (!zone) {
             delivAmountEl.textContent = 'اختر المنطقة';
             delivAmountEl.classList.add('muted');
             delivAmountEl.classList.remove('free');
