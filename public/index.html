@@ -3038,6 +3038,9 @@
         <button type="button" class="btn store-subtab-btn" id="subBtnProducts" onclick="switchStoreSubtab('products')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
           🏷️ إدارة أقسام وتصنيفات الأصناف بالمتجر
         </button>
+        <button type="button" class="btn store-subtab-btn" id="subBtnRestock" onclick="switchStoreSubtab('restock')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
+          🔔 تنبيهات التوفر <span id="storeSubRestockCount" style="background:#d97706; color:#fff; font-size:0.75rem; padding:2px 7px; border-radius:10px; margin-right:4px;">0</span>
+        </button>
         <button type="button" class="btn store-subtab-btn" id="subBtnSettings" onclick="switchStoreSubtab('settings')" style="padding:0.65rem 1.25rem; border-radius:10px; font-weight:800; font-size:0.92rem; border:1.5px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
           ⚙️ نصوص وبيانات المتجر
         </button>
@@ -3385,6 +3388,31 @@
       </div>
 
       <!-- 6. SUB-TAB: نصوص وبيانات المتجر العامة (CMS فوري بدون GitHub) -->
+      <!-- 5b. SUB-TAB: تنبيهات التوفر (Restock Alerts) -->
+      <div id="storePane-restock" class="store-pane" style="display:none;">
+        <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.15rem;">
+            <div>
+              <h3 style="margin:0; font-weight:800; color:#0f172a;">🔔 تنبيهات التوفر («نبّهني عند التوفر»)</h3>
+              <p style="color:#64748b; font-size:0.86rem; margin:4px 0 0;">جميع طلبات الزبائن مجمّعة حسب المنتج. المنتجات التي زاد مخزونها تظهر في الأعلى مع زر لإبلاغ الجميع عبر واتساب.</p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+              <select id="restockFilterSelect" class="form-control" style="width:auto; font-weight:700;" onchange="renderAdminRestockAlerts()">
+                <option value="all">عرض الكل</option>
+                <option value="ready">المتوفر الآن وبانتظار التبليغ</option>
+                <option value="pending">بانتظار التوفر فقط</option>
+              </select>
+              <button type="button" class="btn btn-secondary" onclick="loadAdminRestockAlerts()" style="font-weight:800;">🔄 تحديث</button>
+            </div>
+          </div>
+
+          <div id="adminRestockSummary" style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-bottom:1rem;"></div>
+          <div id="adminRestockAlertsWrap" style="display:flex; flex-direction:column; gap:1rem;">
+            <div style="text-align:center; padding:2rem; color:#64748b;">جاري تحميل طلبات تنبيه التوفر...</div>
+          </div>
+        </div>
+      </div>
+
       <div id="storePane-settings" class="store-pane" style="display:none;">
         <div class="card" style="margin-bottom:1.5rem; padding:1.5rem;">
           <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:0.9rem 1.1rem; margin-bottom:1.25rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">

@@ -1209,7 +1209,69 @@ app.post('/api/public/restock-alerts', async (req, res) => {
 app.get('/api/admin/restock-alerts', requireAuth, async (req, res) => {
   try {
     const alerts = await dataStore.getRestockAlertsAsync();
-    res.json({ success: true, alerts });
+    const products = typeof dataStore.getProductsAsync === 'function'
+      ? await dataStore.getProductsAsync()
+      : (dataStore.getProducts() || []);
+
+    const prodById = new Map();
+    const prodByCode = new Map();
+    products.forEach(p => {
+      if (!p) return;
+      prodById.set(String(p.id), p);
+      if (p.code) prodByCode.set(String(p.code).trim().toLowerCase(), p);
+    });
+
+    const groupsMap = new Map();
+    const enriched = alerts.map(a => {
+      const matched = prodById.get(String(a.productId || ''))
+        || (a.productCode ? prodByCode.get(String(a.productCode).trim().toLowerCase()) : null);
+      const currentStock = matched ? (parseInt(matched.stock) || 0) : 0;
+      const item = {
+        ...a,
+        currentStock,
+        sellPrice: matched ? (parseFloat(matched.sellPrice) || 0) : 0,
+        productImage: matched ? (matched.thumb || matched.image || '') : '',
+        isBackInStock: currentStock > 0
+      };
+      const key = String(matched ? matched.id : (a.productId || a.productName || 'unknown'));
+      if (!groupsMap.has(key)) {
+        groupsMap.set(key, {
+          key,
+          productId: matched ? String(matched.id) : String(a.productId || ''),
+          productName: (matched && matched.name) || a.productName || 'منتج غير محدد',
+          productCode: (matched && matched.code) || a.productCode || '',
+          productBrand: (matched && matched.brand) || a.productBrand || '',
+          productImage: item.productImage,
+          sellPrice: item.sellPrice,
+          currentStock,
+          isBackInStock: currentStock > 0,
+          pendingCount: 0,
+          notifiedCount: 0,
+          totalCount: 0,
+          alerts: []
+        });
+      }
+      const g = groupsMap.get(key);
+      g.alerts.push(item);
+      g.totalCount += 1;
+      if (item.status === 'notified') g.notifiedCount += 1;
+      else if (item.status !== 'cancelled') g.pendingCount += 1;
+      return item;
+    });
+
+    const grouped = Array.from(groupsMap.values()).sort((a, b) => {
+      // Back-in-stock with pending requests first!
+      const aHot = (a.isBackInStock && a.pendingCount > 0) ? 1 : 0;
+      const bHot = (b.isBackInStock && b.pendingCount > 0) ? 1 : 0;
+      if (bHot !== aHot) return bHot - aHot;
+      if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
+      return b.totalCount - a.totalCount;
+    });
+
+    const pendingTotal = enriched.filter(a => a.status !== 'notified' && a.status !== 'cancelled').length;
+    const readyToNotifyCount = grouped.filter(g => g.isBackInStock && g.pendingCount > 0).length;
+
+    res.json({ success: true, alerts: enriched, grouped, pendingTotal, readyToNotifyCount });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1220,6 +1282,27 @@ app.post('/api/admin/restock-alerts/:id/status', requireAuth, async (req, res) =
     const updated = await dataStore.updateRestockAlertStatus(req.params.id, req.body?.status || 'notified');
     if (!updated) return res.status(404).json({ success: false, error: 'الطلب غير موجود' });
     res.json({ success: true, alert: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/restock-alerts/mark-product-notified', requireAuth, async (req, res) => {
+  try {
+    const productId = String(req.body?.productId || '').trim();
+    const alertIds = Array.isArray(req.body?.alertIds) ? req.body.alertIds.map(String) : [];
+    const alerts = await dataStore.getRestockAlertsAsync();
+    const targets = alerts.filter(a => {
+      if (a.status === 'notified' || a.status === 'cancelled') return false;
+      if (alertIds.length > 0) return alertIds.includes(String(a.id));
+      return productId && String(a.productId || '') === productId;
+    });
+    const updated = [];
+    for (const t of targets) {
+      const u = await dataStore.updateRestockAlertStatus(t.id, 'notified');
+      if (u) updated.push(u);
+    }
+    res.json({ success: true, updatedCount: updated.length, updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1569,7 +1652,34 @@ app.post('/api/products', requireAuth, async (req, res) => {
         : { code: saved.code, sellPrice: nextSell, stock: saved.stock, created: true }
     });
 
-    res.json({ success: true, product: saved });
+    const prevStockNum = prevProd ? (parseInt(prevProd.stock) || 0) : 0;
+    const nextStockNum = parseInt(saved.stock) || 0;
+    let restockPendingCount = 0;
+    if (nextStockNum > 0 && nextStockNum > prevStockNum) {
+      try {
+        const allAlerts = await dataStore.getRestockAlertsAsync();
+        const matchingPending = allAlerts.filter(a =>
+          a && a.status !== 'notified' && a.status !== 'cancelled' && (
+            String(a.productId || '') === String(saved.id) ||
+            (saved.code && a.productCode && String(a.productCode).trim().toLowerCase() === String(saved.code).trim().toLowerCase())
+          )
+        );
+        restockPendingCount = matchingPending.length;
+        if (restockPendingCount > 0 && prevStockNum <= 0) {
+          const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
+          const telegramBotToken = settings.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN;
+          const telegramChatId = settings.telegramChatId || process.env.TELEGRAM_CHAT_ID;
+          if (telegramBotToken && telegramChatId && typeof telegramService.sendMessage === 'function') {
+            const msg = `🔔 <b>تنبيه عودة منتج للتوفر!</b>\n📦 <b>${saved.name}</b>\n📊 الكمية الجديدة: <b>${nextStockNum}</b>\n👥 يوجد <b>${restockPendingCount}</b> زبائن بانتظار التبليغ عبر واتساب.\n\nافتح لوحة الأدمن ← إدارة المتجر ← تنبيهات التوفر لإبلاغ الجميع بضغطة زر.`;
+            telegramService.sendMessage(telegramBotToken, telegramChatId, msg).catch(() => {});
+          }
+        }
+      } catch (rstErr) {
+        console.warn('Restock check failed:', rstErr.message);
+      }
+    }
+
+    res.json({ success: true, product: saved, restockPendingCount });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

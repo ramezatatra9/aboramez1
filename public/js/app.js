@@ -11721,11 +11721,12 @@ const STORE_SUBTAB_TITLES = {
   'featured': 'مختارات المعرض | إدارة المتجر',
   'delivery': 'مناطق وأسعار التوصيل | إدارة المتجر',
   'products': 'تخصيص أسماء الأصناف والظهور | إدارة المتجر',
+  'restock': 'تنبيهات التوفر | إدارة المتجر',
   'settings': 'نصوص وبيانات المتجر العامة | إدارة المتجر'
 };
 
 function switchStoreSubtab(subId, updateUrl = true) {
-  const validSub = ['orders', 'categories', 'brands', 'offers', 'featured', 'delivery', 'products', 'settings'].includes(subId) ? subId : 'orders';
+  const validSub = ['orders', 'categories', 'brands', 'offers', 'featured', 'delivery', 'products', 'restock', 'settings'].includes(subId) ? subId : 'orders';
 
   document.querySelectorAll('.store-pane').forEach(el => el.style.display = 'none');
   document.querySelectorAll('.store-subtab-btn').forEach(b => {
@@ -11831,6 +11832,8 @@ async function loadAdminStoreManager() {
       renderAdminOrdersTable(_storeManagerOrders);
       updatePendingOrdersBadges();
     }
+
+    loadAdminRestockAlerts();
   } catch (err) {
     console.error('Error loading store manager data:', err);
     showToast('حدث خطأ أثناء تحميل بيانات المتجر', 'error');
@@ -13623,7 +13626,232 @@ async function saveAdminBundles() {
   showToast('تم حفظ ونشر الباقات بنجاح!', 'success');
 }
 
+// ================================================================
+// تبويب تنبيهات التوفر («نبّهني عند التوفر») مجمّعة حسب المنتج
+// ================================================================
+let _adminRestockGroups = [];
+let _adminRestockStats = { pendingTotal: 0, readyToNotifyCount: 0 };
+
+function normalizeWaPhoneNumber(raw) {
+  let digits = String(raw || '').replace(/[^\d]/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 10) {
+    digits = '970' + digits.slice(1);
+  }
+  return digits;
+}
+
+function buildRestockWaUrl(alert, group) {
+  const phone = normalizeWaPhoneNumber(alert.phone);
+  const custName = alert.name ? `أهلاً ${alert.name}` : 'أهلاً وسهلاً بك';
+  const productUrl = group.productId ? `${window.location.origin}/p/${encodeURIComponent(group.productId)}` : window.location.origin;
+  const priceLine = group.sellPrice > 0 ? `\n💰 السعر: ${Math.round(group.sellPrice).toLocaleString('en-US')} شيكل` : '';
+  const msg = `${custName} 👋\nيسرّنا إبلاغك أن الجهاز الذي طلبت التنبيه عنه أصبح متوفراً الآن في معرض أبو رامز! 🎉\n\n📦 ${group.productName}${group.productCode ? ` [${group.productCode}]` : ''}${priceLine}\n🔗 رابط الجهاز:\n${productUrl}\n\nللحجز أو التوصيل رد على هذه الرسالة وسنخدمك فوراً.`;
+  return phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+async function loadAdminRestockAlerts() {
+  try {
+    const res = await fetch('/api/admin/restock-alerts');
+    const data = await res.json();
+    if (!data || !data.success) return;
+    _adminRestockGroups = Array.isArray(data.grouped) ? data.grouped : [];
+    _adminRestockStats = {
+      pendingTotal: data.pendingTotal || 0,
+      readyToNotifyCount: data.readyToNotifyCount || 0
+    };
+    const badge = document.getElementById('storeSubRestockCount');
+    if (badge) {
+      badge.textContent = _adminRestockStats.pendingTotal;
+      badge.style.background = _adminRestockStats.readyToNotifyCount > 0 ? '#059669' : '#d97706';
+    }
+    renderAdminRestockAlerts();
+  } catch (err) {
+    console.warn('Error loading restock alerts:', err);
+  }
+}
+
+function renderAdminRestockAlerts() {
+  const wrap = document.getElementById('adminRestockAlertsWrap');
+  const sumEl = document.getElementById('adminRestockSummary');
+  const filter = document.getElementById('restockFilterSelect')?.value || 'all';
+  if (!wrap) return;
+
+  if (sumEl) {
+    sumEl.innerHTML = `
+      <div style="background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:0.55rem 0.9rem;font-weight:800;font-size:0.85rem;">
+        ⏳ إجمالي الطلبات المعلّقة: ${_adminRestockStats.pendingTotal}
+      </div>
+      <div style="background:#d1fae5;border:1px solid #6ee7b7;color:#065f46;border-radius:10px;padding:0.55rem 0.9rem;font-weight:800;font-size:0.85rem;">
+        ✅ منتجات عادت للتوفر وجاهزة للتبليغ: ${_adminRestockStats.readyToNotifyCount}
+      </div>
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:0.55rem 0.9rem;font-weight:800;font-size:0.85rem;">
+        📦 عدد المنتجات المطلوبة: ${_adminRestockGroups.length}
+      </div>
+    `;
+  }
+
+  let list = [..._adminRestockGroups];
+  if (filter === 'ready') list = list.filter(g => g.isBackInStock && g.pendingCount > 0);
+  else if (filter === 'pending') list = list.filter(g => g.pendingCount > 0);
+
+  if (!list.length) {
+    wrap.innerHTML = `
+      <div style="text-align:center; padding:2.5rem 1.25rem; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:14px; color:#64748b;">
+        <div style="font-size:2rem; margin-bottom:0.4rem;">🔔</div>
+        <div style="font-weight:800; color:#334155;">لا توجد تنبيهات توفر مطابقة حالياً</div>
+        <p style="font-size:0.85rem; margin:4px 0 0;">عندما يضغط زبون على «نبّهني عند التوفر» لأي منتج نافد، سيظهر هنا مجمّعاً حسب المنتج.</p>
+      </div>
+    `;
+    return;
+  }
+
+  wrap.innerHTML = list.map((g, gIdx) => {
+    const isHot = g.isBackInStock && g.pendingCount > 0;
+    const stockBadge = g.isBackInStock
+      ? `<span style="background:#10b981;color:#fff;padding:3px 10px;border-radius:999px;font-size:0.75rem;font-weight:800;">✅ متوفر الآن (${g.currentStock})</span>`
+      : `<span style="background:#fee2e2;color:#b91c1c;padding:3px 10px;border-radius:999px;font-size:0.75rem;font-weight:800;">نفد المخزون (0)</span>`;
+
+    const rowsHtml = g.alerts.map(a => {
+      const waUrl = buildRestockWaUrl(a, g);
+      const isNotified = a.status === 'notified';
+      return `
+        <tr style="${isNotified ? 'opacity:0.65;' : ''}">
+          <td style="padding:0.55rem 0.65rem;font-weight:700;">${escapeHtml(a.name || 'زبون')}</td>
+          <td style="padding:0.55rem 0.65rem;" dir="ltr">${escapeHtml(a.phone)}</td>
+          <td style="padding:0.55rem 0.65rem;font-size:0.82rem;color:#475569;">${escapeHtml(a.notes || '—')}</td>
+          <td style="padding:0.55rem 0.65rem;font-size:0.78rem;color:#64748b;">${a.createdAt ? new Date(a.createdAt).toLocaleDateString('ar-EG') : '—'}</td>
+          <td style="padding:0.55rem 0.65rem;">
+            ${isNotified
+              ? '<span style="background:#d1fae5;color:#065f46;padding:2px 8px;border-radius:8px;font-size:0.74rem;font-weight:800;">تم الإبلاغ</span>'
+              : '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:8px;font-size:0.74rem;font-weight:800;">بانتظار التبليغ</span>'}
+          </td>
+          <td style="padding:0.55rem 0.65rem;white-space:nowrap;">
+            <a href="${waUrl}" target="_blank" rel="noopener" class="btn btn-success btn-sm" style="font-size:0.75rem;padding:4px 9px;text-decoration:none;">💬 واتساب</a>
+            ${!isNotified
+              ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:0.75rem;padding:4px 8px;" onclick="markRestockAlertStatus('${escapeAttr(a.id)}', 'notified')">✔ تم</button>`
+              : ''}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <div style="border:${isHot ? '2px solid #10b981' : '1.5px solid #e2e8f0'}; border-radius:16px; overflow:hidden; background:#fff; box-shadow:0 4px 14px rgba(15,23,42,0.04);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; padding:1rem 1.25rem; background:${isHot ? '#ecfdf5' : '#f8fafc'}; border-bottom:1px solid #e2e8f0;">
+          <div style="display:flex; align-items:center; gap:0.75rem;">
+            ${g.productImage ? `<img src="${escapeAttr(g.productImage)}" alt="" style="width:48px;height:48px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid #e2e8f0;padding:3px;">` : ''}
+            <div>
+              <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                <strong style="font-size:1rem;color:#0f172a;">${escapeHtml(g.productName)}</strong>
+                ${stockBadge}
+              </div>
+              <div style="font-size:0.8rem;color:#64748b;margin-top:2px;">
+                ${g.productBrand ? escapeHtml(g.productBrand) + ' • ' : ''}${g.productCode ? 'كود: ' + escapeHtml(g.productCode) + ' • ' : ''}
+                بانتظار التبليغ: <strong>${g.pendingCount}</strong> من أصل ${g.totalCount}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            ${g.pendingCount > 0 ? `
+              <button type="button" class="btn btn-success" style="font-weight:900;font-size:0.86rem;" onclick="notifyAllRestockForProduct(${gIdx})">
+                💬 أصبحت متوفرة — أبلغ الجميع عبر واتساب (${g.pendingCount})
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-weight:800;" onclick="copyRestockPhones(${gIdx})">
+                📋 نسخ الأرقام
+              </button>
+            ` : '<span style="color:#059669;font-weight:800;font-size:0.85rem;">✔ تم إبلاغ جميع المنتظرين</span>'}
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:0.86rem;">
+            <thead>
+              <tr style="background:#f1f5f9; color:#475569; text-align:right; font-size:0.78rem;">
+                <th style="padding:0.5rem 0.65rem;">العميل</th>
+                <th style="padding:0.5rem 0.65rem;">الهاتف / واتساب</th>
+                <th style="padding:0.5rem 0.65rem;">ملاحظات</th>
+                <th style="padding:0.5rem 0.65rem;">التاريخ</th>
+                <th style="padding:0.5rem 0.65rem;">الحالة</th>
+                <th style="padding:0.5rem 0.65rem;">إجراء</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function markRestockAlertStatus(id, status) {
+  try {
+    const res = await fetch(`/api/admin/restock-alerts/${encodeURIComponent(id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      showToast('تم تحديث حالة التنبيه', 'success');
+      await loadAdminRestockAlerts();
+    }
+  } catch (err) {
+    showToast('تعذر تحديث حالة التنبيه', 'error');
+  }
+}
+
+async function notifyAllRestockForProduct(groupIdx) {
+  const group = _adminRestockGroups[groupIdx];
+  if (!group) return;
+  const pending = group.alerts.filter(a => a.status !== 'notified' && a.status !== 'cancelled');
+  if (!pending.length) {
+    showToast('لا توجد طلبات معلقة لهذا المنتج', 'info');
+    return;
+  }
+  const ok = confirm(`سيتم فتح رسالة واتساب جاهزة لإبلاغ ${pending.length} زبائن بتوفر "${group.productName}" ثم تعليمهم كـ «تم الإبلاغ». هل تريد المتابعة؟`);
+  if (!ok) return;
+
+  // Open the first immediately and stagger remaining briefly (browsers may limit popups beyond the first)
+  pending.forEach((a, i) => {
+    const url = buildRestockWaUrl(a, group);
+    if (i === 0) window.open(url, '_blank', 'noopener');
+    else setTimeout(() => window.open(url, '_blank', 'noopener'), i * 350);
+  });
+
+  try {
+    await fetch('/api/admin/restock-alerts/mark-product-notified', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: group.productId, alertIds: pending.map(a => a.id) })
+    });
+    showToast(`تم تجهيز رسائل واتساب وتحديث حالة ${pending.length} تنبيهات ✅`, 'success');
+    await loadAdminRestockAlerts();
+  } catch (err) {
+    showToast('تم فتح واتساب لكن تعذر تحديث الحالة تلقائياً', 'warning');
+  }
+}
+
+function copyRestockPhones(groupIdx) {
+  const group = _adminRestockGroups[groupIdx];
+  if (!group) return;
+  const phones = Array.from(new Set(
+    group.alerts.filter(a => a.status !== 'notified' && a.status !== 'cancelled').map(a => a.phone).filter(Boolean)
+  )).join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(phones)
+      .then(() => showToast('تم نسخ أرقام المنتظرين بنجاح', 'success'))
+      .catch(() => window.prompt('انسخ الأرقام:', phones));
+  } else {
+    window.prompt('انسخ الأرقام:', phones);
+  }
+}
+
 // Expose all Store Manager functions globally to window
+window.loadAdminRestockAlerts = loadAdminRestockAlerts;
+window.renderAdminRestockAlerts = renderAdminRestockAlerts;
+window.markRestockAlertStatus = markRestockAlertStatus;
+window.notifyAllRestockForProduct = notifyAllRestockForProduct;
+window.copyRestockPhones = copyRestockPhones;
 window.renderAdminBundles = renderAdminBundles;
 window.addAdminBundleDraft = addAdminBundleDraft;
 window.updateAdminBundleField = updateAdminBundleField;
