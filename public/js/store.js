@@ -907,26 +907,314 @@
     }, 150);
   }
 
+  // Smart Arabic/English normalization, synonyms & typo-tolerant fuzzy search
+  const SEARCH_SYNONYM_GROUPS = [
+    ['تلفزيون', 'تلفاز', 'شاشه', 'شاشات', 'tv', 'television', 'سمارت'],
+    ['ثلاجه', 'ثلاجات', 'براد', 'برادات', 'تلاجه', 'تلاجات', 'fridge', 'refrigerator'],
+    ['فريزر', 'فريزرات', 'مجمد', 'مجمدات', 'ديب فريزر', 'freezer'],
+    ['مكيف', 'مكيفات', 'كنديشن', 'كونديشن', 'كوندشن', 'كندشن', 'تكييف', 'سبليت', 'سبلت', 'ac', 'air conditioner', 'ايركونديشن'],
+    ['جلايه', 'جلايات', 'غساله صحون', 'غساله اطباق', 'غسالات صحون', 'غساله جلي', 'dishwasher'],
+    ['غساله', 'غسالات', 'غساله ملابس', 'اوتوماتيك', 'washer', 'washing machine'],
+    ['نشافه', 'نشافات', 'مجفف', 'مجففات', 'مجففه', 'dryer'],
+    ['طباخ', 'طباخات', 'غاز', 'غازات', 'بوتاجاز', 'بتوجاز', 'بوتجاز', 'موقد', 'stove', 'cooker'],
+    ['فرن', 'افران', 'بلت ان', 'builtin', 'oven'],
+    ['مايكروويف', 'مايكرويف', 'ميكروويف', 'ميكرويف', 'مايكرو', 'microwave'],
+    ['مكنسه', 'مكانس', 'vacuum', 'هوفر', 'hoover'],
+    ['مكواه', 'مكوايه', 'مكوي', 'كاويه', 'كوي', 'iron'],
+    ['خلاط', 'خلاطات', 'خفاقه', 'مطحنه', 'كبه', 'محضره طعام', 'blender', 'mixer'],
+    ['عجانه', 'عجان', 'stand mixer'],
+    ['قلايه هوائيه', 'ايرفراير', 'air fryer', 'airfryer', 'مقلاه هوائيه'],
+    ['غلايه', 'كيتل', 'كتل', 'ابريق كهربائي', 'kettle'],
+    ['دفايه', 'دفايات', 'مدفاه', 'صوبه', 'هيتر', 'heater'],
+    ['سخان', 'بويلر', 'سخان مياه', 'water heater'],
+    ['مروحه', 'مراوح', 'fan'],
+    ['كولر', 'مبرد مياه', 'مبرد ماء', 'براد ماء', 'dispenser', 'water cooler'],
+    ['شفاط', 'مدخنه', 'hood'],
+    ['lg', 'ال جي', 'الجي', 'لج'],
+    ['samsung', 'سامسونج', 'سامسونغ', 'سمسونج', 'سامسونق'],
+    ['bosch', 'بوش'],
+    ['beko', 'بيكو'],
+    ['midea', 'ميديا'],
+    ['gree', 'جري', 'غري'],
+    ['tcl', 'تي سي ال'],
+    ['hisense', 'هايسنس'],
+    ['haier', 'هاير'],
+    ['sharp', 'شارب'],
+    ['panasonic', 'باناسونيك', 'بناسونيك'],
+    ['philips', 'فيليبس', 'فليبس'],
+    ['kenwood', 'كينوود', 'كينود'],
+    ['braun', 'براون'],
+    ['tefal', 'تيفال'],
+    ['delonghi', 'ديلونجي', 'ديلونغي'],
+    ['electrolux', 'الكترولوكس'],
+    ['whirlpool', 'ويرلبول'],
+    ['indesit', 'اندست', 'اندسيت'],
+    ['ariston', 'اريستون'],
+    ['toshiba', 'توشيبا'],
+    ['hitachi', 'هيتاشي'],
+    ['sony', 'سوني'],
+    ['vestel', 'فستل', 'فيستل'],
+    ['fagor', 'فاغور', 'فاجور'],
+    ['aux', 'اوكس'],
+    ['hoover', 'هوفر'],
+    ['candy', 'كاندي'],
+    ['zanker', 'زانكر'],
+    ['zanussi', 'زانوسي']
+  ];
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/ؤ/g, 'و')
+      .replace(/ئ/g, 'ي')
+      .replace(/[^\u0600-\u06FFa-z0-9\s/+.-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  const NORMALIZED_SYNONYM_GROUPS = SEARCH_SYNONYM_GROUPS.map(group =>
+    Array.from(new Set(group.map(term => normalizeSearchText(term)).filter(Boolean)))
+  );
+
+  function stripArabicDefinite(token) {
+    if (token && token.length > 3 && token.startsWith('ال')) {
+      return token.slice(2);
+    }
+    return token;
+  }
+
+  function levenshteinBounded(a, b, maxDist) {
+    if (a === b) return 0;
+    const lenA = a.length;
+    const lenB = b.length;
+    if (Math.abs(lenA - lenB) > maxDist) return maxDist + 1;
+    let prev = new Array(lenB + 1);
+    let curr = new Array(lenB + 1);
+    for (let j = 0; j <= lenB; j++) prev[j] = j;
+    for (let i = 1; i <= lenA; i++) {
+      curr[0] = i;
+      let rowMin = curr[0];
+      const ca = a.charCodeAt(i - 1);
+      for (let j = 1; j <= lenB; j++) {
+        const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+        const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        curr[j] = val;
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > maxDist) return maxDist + 1;
+      const tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[lenB];
+  }
+
+  function getSynonymExpansions(normPhrase) {
+    const expansions = new Set();
+    if (!normPhrase) return expansions;
+    const stripped = stripArabicDefinite(normPhrase);
+    const matchesPhrase = (term) => {
+      if (term === normPhrase || term === stripped) return true;
+      if (normPhrase.length >= 4 && term.length >= 4 && levenshteinBounded(normPhrase, term, 1) <= 1) return true;
+      return false;
+    };
+    NORMALIZED_SYNONYM_GROUPS.forEach(group => {
+      if (group.some(matchesPhrase)) {
+        group.forEach(t => expansions.add(t));
+      }
+    });
+    return expansions;
+  }
+
+  function scoreProductSearch(product, rawQuery) {
+    const qNorm = normalizeSearchText(rawQuery);
+    if (!qNorm) return { matched: true, score: 0, smartMatched: false };
+
+    const rawHay = `${product.name || ''} ${product.brand || ''} ${product.code || ''} ${product.category || ''} ${product.description || ''}`;
+    const hayNorm = normalizeSearchText(rawHay);
+    const nameNorm = normalizeSearchText(product.name || '');
+    const brandNorm = normalizeSearchText(product.brand || '');
+    const catNorm = normalizeSearchText(product.category || '');
+    const codeNorm = normalizeSearchText(product.code || '');
+
+    // Fast exact substring hit on full normalized query
+    if (hayNorm.includes(qNorm)) {
+      let score = 120;
+      if (codeNorm && codeNorm === qNorm) score = 200;
+      else if (nameNorm.startsWith(qNorm)) score = 170;
+      else if (nameNorm.includes(qNorm)) score = 150;
+      else if (brandNorm.includes(qNorm)) score = 140;
+      else if (catNorm.includes(qNorm)) score = 135;
+      return { matched: true, score, smartMatched: false };
+    }
+
+    // Check full-phrase synonym match (e.g. "غسالة صحون" -> "جلاية", "تلفزيون" -> "شاشة")
+    const phraseSynonyms = getSynonymExpansions(qNorm);
+    // Avoid matching plain "غساله" synonyms against dishwasher queries
+    const isDishwasherQuery = qNorm.includes('جلاي') || (qNorm.includes('غسال') && (qNorm.includes('صحون') || qNorm.includes('اطباق') || qNorm.includes('جلي'))) || qNorm.includes('dishwasher');
+    if (phraseSynonyms.size > 0) {
+      let synHit = false;
+      for (const syn of phraseSynonyms) {
+        if (hayNorm.includes(syn)) {
+          if (isDishwasherQuery && (syn === 'غساله' || syn === 'غسالات' || syn === 'washer')) continue;
+          synHit = true;
+          break;
+        }
+      }
+      if (synHit) {
+        const nameHit = Array.from(phraseSynonyms).some(s => nameNorm.includes(s) || catNorm.includes(s));
+        return { matched: true, score: nameHit ? 105 : 90, smartMatched: true };
+      }
+    }
+
+    // Tokenize haystack for word/prefix/fuzzy checks
+    const hayTokens = Array.from(new Set(
+      hayNorm.split(/\s+/).filter(Boolean).flatMap(t => {
+        const st = stripArabicDefinite(t);
+        return st !== t ? [t, st] : [t];
+      })
+    ));
+
+    // Tokenize query; detect multi-word synonym phrases inside query
+    const qTokens = qNorm.split(/\s+/).filter(Boolean);
+    if (!qTokens.length) return { matched: false, score: 0, smartMatched: false };
+
+    let totalScore = 0;
+    let smartUsed = false;
+
+    for (let i = 0; i < qTokens.length; i++) {
+      const rawTok = qTokens[i];
+      const tok = stripArabicDefinite(rawTok);
+      // Combine with next token if they form a known compound synonym phrase (e.g. "غساله صحون", "ال جي")
+      if (i + 1 < qTokens.length) {
+        const pair = `${rawTok} ${qTokens[i + 1]}`;
+        const pairSyns = getSynonymExpansions(pair);
+        if (pairSyns.size > 0) {
+          let pairMatched = false;
+          for (const syn of pairSyns) {
+            if (hayNorm.includes(syn)) {
+              pairMatched = true;
+              break;
+            }
+          }
+          if (pairMatched) {
+            totalScore += 95;
+            smartUsed = true;
+            i++; // consume next token
+            continue;
+          }
+        }
+      }
+
+      // Skip standalone generic "غساله" requirement if paired with "صحون" which matches "جلايه"
+      if (isDishwasherQuery && (tok === 'غساله' || tok === 'غسالات' || tok === 'صحون' || tok === 'اطباق' || tok === 'جلي')) {
+        const dishSyns = getSynonymExpansions('جلايه');
+        const hitDish = Array.from(dishSyns).some(s => hayNorm.includes(s));
+        if (hitDish) {
+          totalScore += 60;
+          smartUsed = true;
+          continue;
+        }
+      }
+
+      // Direct token match
+      if (hayNorm.includes(tok) || hayNorm.includes(rawTok)) {
+        totalScore += (nameNorm.includes(tok) || brandNorm.includes(tok) || catNorm.includes(tok)) ? 75 : 55;
+        continue;
+      }
+
+      // Synonym expansion match for this token
+      const tokSyns = getSynonymExpansions(tok);
+      let matchedSyn = false;
+      for (const syn of tokSyns) {
+        if (syn && (hayNorm.includes(syn) || (syn.length >= 3 && hayTokens.some(ht => ht.includes(syn))))) {
+          totalScore += 62;
+          smartUsed = true;
+          matchedSyn = true;
+          break;
+        }
+      }
+      if (matchedSyn) continue;
+
+      // Fuzzy match (typo tolerance) for tokens of length >= 3
+      const maxDist = tok.length >= 6 ? 2 : (tok.length >= 3 ? 1 : 0);
+      let bestDist = maxDist + 1;
+      if (maxDist > 0) {
+        for (const ht of hayTokens) {
+          if (ht.length < 2) continue;
+          const d = levenshteinBounded(tok, ht, maxDist);
+          if (d < bestDist) {
+            bestDist = d;
+            if (d === 1) break;
+          }
+        }
+      }
+      if (bestDist <= maxDist) {
+        totalScore += bestDist === 1 ? 48 : 36;
+        smartUsed = true;
+        continue;
+      }
+
+      // Also check fuzzy match against any synonym token
+      if (maxDist > 0 && tokSyns.size > 0) {
+        let synFuzzy = false;
+        for (const syn of tokSyns) {
+          if (syn.length < 4 || syn.includes(' ')) continue;
+          if (hayTokens.some(ht => levenshteinBounded(syn, ht, 1) <= 1)) {
+            synFuzzy = true;
+            break;
+          }
+        }
+        if (synFuzzy) {
+          totalScore += 42;
+          smartUsed = true;
+          continue;
+        }
+      }
+
+      // Token did not match at all
+      return { matched: false, score: 0, smartMatched: false };
+    }
+
+    return { matched: true, score: totalScore, smartMatched: smartUsed };
+  }
+
+  let lastSearchUsedSmartMatch = false;
+
   function renderSearchSuggestions(qRaw) {
     const box = document.getElementById('searchSuggestions');
     if (!box) return;
-    const q = (qRaw || '').trim().toLowerCase();
+    const q = (qRaw || '').trim();
     if (q.length < 1) {
       box.classList.remove('open');
       box.innerHTML = '';
       return;
     }
 
-    const matches = allProducts.filter(p => {
-      const hay = `${p.name || ''} ${p.brand || ''} ${p.code || ''} ${p.category || ''}`.toLowerCase();
-      return hay.includes(q);
-    });
+    const scored = [];
+    let anySmart = false;
+    for (const p of allProducts) {
+      const res = scoreProductSearch(p, q);
+      if (res.matched) {
+        scored.push({ product: p, score: res.score, smartMatched: res.smartMatched });
+        if (res.smartMatched) anySmart = true;
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const matches = scored.map(x => x.product);
 
     if (!matches.length) {
-      box.innerHTML = `<div style="padding:14px;text-align:center;font-size:0.83rem;color:var(--muted)">لا توجد نتائج مطابقة لـ "${escapeHtml(qRaw)}"</div>`;
+      box.innerHTML = `<div style="padding:14px;text-align:center;font-size:0.83rem;color:var(--muted)">لا توجد نتائج مطابقة لـ "${escapeHtml(qRaw)}"<br><span style="font-size:0.75rem;opacity:0.8">جرّب مثلاً: ثلاجة، براد، تلفزيون، شاشة، مكيف، كنديشن، جلاية</span></div>`;
       box.classList.add('open');
       return;
     }
+
+    const smartHintHtml = anySmart
+      ? `<div class="suggest-smart-hint">${svgIcon('i-sparkles', 'icon icon-sm')}<span>بحث ذكي: يشمل المرادفات وتصحيح الأخطاء الإملائية</span></div>`
+      : '';
 
     const top = matches.slice(0, 6);
     const itemsHtml = top.map(p => {
@@ -946,7 +1234,7 @@
       `;
     }).join('');
 
-    box.innerHTML = itemsHtml + `
+    box.innerHTML = smartHintHtml + itemsHtml + `
       <button type="button" class="suggest-footer" onclick="hideSearchSuggestions(); document.getElementById('productsSection')?.scrollIntoView({behavior:'smooth'});">
         <span>عرض جميع النتائج (${matches.length})</span>
         ${svgIcon('i-arrow-left', 'icon icon-sm')}
@@ -975,6 +1263,7 @@
 
   function clearSearch() {
     searchQuery = '';
+    lastSearchUsedSmartMatch = false;
     const dInput = document.getElementById('storeSearchInput');
     const mInput = document.getElementById('mobileSearchInput');
     if (dInput) dInput.value = '';
@@ -996,15 +1285,19 @@
 
   function applyFiltersAndSort() {
     storeCurrentPage = 1;
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     const sortVal = document.getElementById('sortSelect')?.value || 'default';
+    const scoreMap = new Map();
+    lastSearchUsedSmartMatch = false;
 
     filteredProducts = allProducts.filter(p => {
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
       if (activeBrand !== 'all' && p.brand !== activeBrand) return false;
       if (q) {
-        const hay = `${p.name || ''} ${p.brand || ''} ${p.code || ''} ${p.category || ''} ${p.description || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const res = scoreProductSearch(p, q);
+        if (!res.matched) return false;
+        scoreMap.set(String(p.id), res.score);
+        if (res.smartMatched) lastSearchUsedSmartMatch = true;
       }
       return true;
     });
@@ -1015,6 +1308,8 @@
       filteredProducts.sort((a, b) => (parseFloat(b.sellPrice) || 0) - (parseFloat(a.sellPrice) || 0));
     } else if (sortVal === 'name-asc') {
       filteredProducts.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar'));
+    } else if (q) {
+      filteredProducts.sort((a, b) => (scoreMap.get(String(b.id)) || 0) - (scoreMap.get(String(a.id)) || 0));
     }
 
     renderActiveFilterTags();
@@ -1046,7 +1341,7 @@
     if (searchQuery.trim()) {
       chips.push(`
         <span class="active-chip">
-          <span>بحث: "${escapeHtml(searchQuery.trim())}"</span>
+          <span>بحث: "${escapeHtml(searchQuery.trim())}"${lastSearchUsedSmartMatch ? ' ✨' : ''}</span>
           <button type="button" onclick="clearSearch()" aria-label="مسح البحث">${svgIcon('i-x', 'icon icon-sm')}</button>
         </span>
       `);

@@ -5113,4 +5113,21 @@ body.overlay-open .floating-wa {
   }
 }
 
-
+/* ==========================================================================
+   Smart Fuzzy & Synonym Search Hint
+   ========================================================================== */
+.suggest-smart-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--royal, #1d4ed8);
+  background: rgba(37, 99, 235, 0.06);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+.suggest-smart-hint svg {
+  color: var(--gold, #c9972b);
+  flex-shrink: 0;
+}
