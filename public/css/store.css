@@ -5386,5 +5386,210 @@ body.overlay-open .floating-wa {
   100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
 }
 
+/* ==========================================================================
+   Home & Bride Bundle Deals Section
+   ========================================================================== */
+.bundles-band {
+  padding: 56px 0;
+  background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 50%, #f8fafc 100%);
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+.bundles-eyebrow {
+  color: var(--gold, #b8860b) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.bundles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 20px;
+}
+.bundle-card {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 10px 30px rgba(10, 25, 49, 0.06);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  position: relative;
+  overflow: hidden;
+}
+.bundle-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: linear-gradient(90deg, #0a1931 0%, #1d4ed8 50%, #c9972b 100%);
+}
+.bundle-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 40px rgba(10, 25, 49, 0.11);
+  border-color: #93c5fd;
+}
+.bundle-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bundle-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.bundle-save-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #065f46;
+  background: #d1fae5;
+  border: 1px solid #6ee7b7;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.bundle-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 900;
+  color: #0a1931;
+}
+.bundle-sub {
+  margin: 3px 0 0;
+  font-size: 0.83rem;
+  color: #64748b;
+  line-height: 1.5;
+}
+.bundle-thumbs-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow-x: auto;
+}
+.bundle-thumb-box {
+  width: 60px;
+  height: 60px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  flex-shrink: 0;
+}
+.bundle-thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.bundle-plus {
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #1d4ed8;
+  flex-shrink: 0;
+}
+.bundle-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bundle-items-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #1e293b;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+.bundle-items-list li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.bundle-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.bundle-item-price {
+  font-weight: 800;
+  color: #475569;
+  white-space: nowrap;
+}
+.bundle-price-bar {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: linear-gradient(135deg, #0a1931 0%, #172554 100%);
+  color: #fff;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+.bundle-price-meta {
+  display: flex;
+  flex-direction: column;
+}
+.bundle-old-total {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+.bundle-new-total {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #fbbf24;
+}
+.bundle-savings-caption {
+  font-size: 0.72rem;
+  color: #6ee7b7;
+  font-weight: 700;
+}
+.btn-bundle-add {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #1d4ed8 0%, #0a1931 100%);
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.btn-bundle-add:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(29, 78, 216, 0.28);
+}
+
+
 
 

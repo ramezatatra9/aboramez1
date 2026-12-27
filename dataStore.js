@@ -5626,6 +5626,7 @@ const dataStore = {
       categories: [],
       brands: [],
       offers: [],
+      bundles: [],
       deliveryZones: [],
       featuredConfig: {
         enabled: true,
@@ -5661,7 +5662,10 @@ const dataStore = {
       },
       deliveryZones: Array.isArray(newConfig.deliveryZones)
         ? newConfig.deliveryZones
-        : (Array.isArray(current.deliveryZones) ? current.deliveryZones : [])
+        : (Array.isArray(current.deliveryZones) ? current.deliveryZones : []),
+      bundles: Array.isArray(newConfig.bundles)
+        ? newConfig.bundles
+        : (Array.isArray(current.bundles) ? current.bundles : [])
     };
     if (getSb()) {
       const res = await syncStoreConfigToSupabase(updated);

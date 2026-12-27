@@ -983,6 +983,9 @@ app.get('/api/public/store-data', async (req, res) => {
       .slice(0, 12)
       .map(([id]) => id);
 
+    const activeBundles = (Array.isArray(storeConfig.bundles) ? storeConfig.bundles : [])
+      .filter(b => b && b.enabled !== false && Array.isArray(b.productIds) && b.productIds.length > 0);
+
     res.json({
       success: true,
       products: publicProducts,
@@ -990,6 +993,7 @@ app.get('/api/public/store-data', async (req, res) => {
       categories: activeCategories,
       brands: activeBrands,
       offers: activeOffers,
+      bundles: activeBundles,
       deliveryZones: activeDeliveryZones,
       featuredConfig,
       popupOffer: storeConfig.popupOffer || { enabled: false },

@@ -11772,6 +11772,7 @@ function refreshStoreSubtabContent(subId) {
     renderAdminBrands(_storeManagerConfig.brands || []);
   } else if (subId === 'offers') {
     renderAdminOffers(_storeManagerConfig.offers || []);
+    renderAdminBundles(_storeManagerConfig.bundles || []);
   } else if (subId === 'featured') {
     loadFeaturedTabData();
   } else if (subId === 'delivery') {
@@ -13513,7 +13514,121 @@ async function saveAdminDeliveryZones() {
   showToast('تم حفظ ونشر مناطق وأسعار التوصيل وحد التوصيل المجاني بنجاح!', 'success');
 }
 
+// ================================================================
+// إدارة باقات تجهيز البيت والعرسان (Bundle Deals)
+// ================================================================
+function renderAdminBundles(bundles) {
+  const wrap = document.getElementById('adminBundlesWrap');
+  if (!wrap) return;
+  const list = Array.isArray(bundles) ? bundles : [];
+  if (!list.length) {
+    wrap.innerHTML = `
+      <div style="text-align:center; padding:1.75rem 1rem; background:#f8fafc; border:1.5px dashed #cbd5e1; border-radius:12px; color:#475569;">
+        <div style="font-weight:800; margin-bottom:4px;">لا توجد باقات مخصصة حالياً</div>
+        <div style="font-size:0.84rem; color:#64748b;">سيعرض المتجر تلقائياً باقات ذكية من أجهزتك المتوفرة. اضغط «إضافة باقة جديدة» لتخصيص باقة عرسان أو مطبخ مع نسبة خصم محددة.</div>
+      </div>
+    `;
+    return;
+  }
+  wrap.innerHTML = list.map((b, idx) => {
+    const idsText = Array.isArray(b.productIds) ? b.productIds.join(', ') : '';
+    return `
+      <div style="border:1.5px solid #e2e8f0; border-radius:14px; padding:1rem; background:#f8fafc;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.75rem; flex-wrap:wrap;">
+          <strong style="color:#0f172a;">باقة #${idx + 1}: ${escapeHtml(b.title || 'بدون عنوان')}</strong>
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <label style="font-size:0.82rem; font-weight:700; display:flex; align-items:center; gap:4px; cursor:pointer;">
+              <input type="checkbox" ${b.enabled !== false ? 'checked' : ''} onchange="updateAdminBundleField(${idx}, 'enabled', this.checked)">
+              مفعّلة بالمتجر
+            </label>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBundle(${idx})">حذف</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.65rem;">
+          <div>
+            <label style="font-size:0.78rem; font-weight:700;">عنوان الباقة</label>
+            <input type="text" class="form-control" value="${escapeAttr(b.title || '')}" placeholder="مثال: باقة المطبخ الكاملة" oninput="updateAdminBundleField(${idx}, 'title', this.value)">
+          </div>
+          <div>
+            <label style="font-size:0.78rem; font-weight:700;">الشارة (Badge)</label>
+            <input type="text" class="form-control" value="${escapeAttr(b.badge || '')}" placeholder="مثال: باقة العرسان" oninput="updateAdminBundleField(${idx}, 'badge', this.value)">
+          </div>
+          <div>
+            <label style="font-size:0.78rem; font-weight:700;">نسبة الخصم % (اختياري)</label>
+            <input type="number" class="form-control" min="0" max="50" step="1" value="${escapeAttr(b.discountPct ?? '')}" placeholder="مثال: 7" oninput="updateAdminBundleField(${idx}, 'discountPct', parseFloat(this.value) || 0)">
+          </div>
+          <div>
+            <label style="font-size:0.78rem; font-weight:700;">سعر الباقة الثابت (شيكل، اختياري)</label>
+            <input type="number" class="form-control" min="0" step="10" value="${escapeAttr(b.bundlePrice ?? '')}" placeholder="يتجاوز نسبة الخصم إن وُجد" oninput="updateAdminBundleField(${idx}, 'bundlePrice', parseFloat(this.value) || 0)">
+          </div>
+        </div>
+        <div style="margin-top:0.65rem;">
+          <label style="font-size:0.78rem; font-weight:700;">وصف مختصر</label>
+          <input type="text" class="form-control" value="${escapeAttr(b.subtitle || '')}" placeholder="مثال: ثلاجة + غسالة + طباخ + شاشة" oninput="updateAdminBundleField(${idx}, 'subtitle', this.value)">
+        </div>
+        <div style="margin-top:0.65rem;">
+          <label style="font-size:0.78rem; font-weight:700;">معرّفات المنتجات (Product IDs مفصولة بفاصلة)</label>
+          <input type="text" class="form-control" dir="ltr" value="${escapeAttr(idsText)}" placeholder="مثال: 101, 205, 312, 418" oninput="updateAdminBundleField(${idx}, 'productIds', this.value.split(',').map(s => s.trim()).filter(Boolean))">
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function addAdminBundleDraft() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  if (!Array.isArray(_storeManagerConfig.bundles)) _storeManagerConfig.bundles = [];
+  _storeManagerConfig.bundles.push({
+    id: 'bundle_' + Date.now(),
+    title: 'باقة المطبخ الكاملة',
+    subtitle: 'ثلاجة + غسالة + طباخ + شاشة',
+    badge: 'باقة تجهيز البيت والعرسان',
+    discountPct: 5,
+    bundlePrice: 0,
+    productIds: [],
+    enabled: true
+  });
+  renderAdminBundles(_storeManagerConfig.bundles);
+}
+
+function updateAdminBundleField(idx, field, value) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.bundles) || !_storeManagerConfig.bundles[idx]) return;
+  _storeManagerConfig.bundles[idx][field] = value;
+}
+
+function deleteAdminBundle(idx) {
+  if (!_storeManagerConfig || !Array.isArray(_storeManagerConfig.bundles)) return;
+  if (!confirm('هل تريد حذف هذه الباقة؟')) return;
+  _storeManagerConfig.bundles.splice(idx, 1);
+  renderAdminBundles(_storeManagerConfig.bundles);
+}
+
+async function saveAdminBundles() {
+  if (!_storeManagerConfig) _storeManagerConfig = {};
+  const list = (Array.isArray(_storeManagerConfig.bundles) ? _storeManagerConfig.bundles : [])
+    .map((b, i) => ({
+      id: String(b.id || ('bundle_' + Date.now() + '_' + i)),
+      title: String(b.title || '').trim(),
+      subtitle: String(b.subtitle || '').trim(),
+      badge: String(b.badge || 'باقة العرسان').trim(),
+      discountPct: Math.max(0, Math.min(50, parseFloat(b.discountPct) || 0)),
+      bundlePrice: Math.max(0, Math.round(parseFloat(b.bundlePrice) || 0)),
+      productIds: Array.isArray(b.productIds) ? b.productIds.map(String).filter(Boolean) : [],
+      enabled: b.enabled !== false
+    }))
+    .filter(b => b.title.length > 0);
+  _storeManagerConfig.bundles = list;
+  await saveStoreConfigToServer(_storeManagerConfig);
+  renderAdminBundles(_storeManagerConfig.bundles);
+  showToast('تم حفظ ونشر الباقات بنجاح!', 'success');
+}
+
 // Expose all Store Manager functions globally to window
+window.renderAdminBundles = renderAdminBundles;
+window.addAdminBundleDraft = addAdminBundleDraft;
+window.updateAdminBundleField = updateAdminBundleField;
+window.deleteAdminBundle = deleteAdminBundle;
+window.saveAdminBundles = saveAdminBundles;
 window.renderAdminDeliveryZones = renderAdminDeliveryZones;
 window.addAdminDeliveryZone = addAdminDeliveryZone;
 window.loadDefaultDeliveryZones = loadDefaultDeliveryZones;

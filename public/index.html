@@ -3230,6 +3230,21 @@
             </div>
           </div>
         </div>
+
+        <!-- إدارة باقات تجهيز البيت والعرسان (Bundle Deals) -->
+        <div class="card" style="margin-top:1.5rem; padding:1.5rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+            <div>
+              <h3 style="margin:0; font-weight:800; color:#0f172a;">🎁 باقات تجهيز البيت والعرسان (Bundle Deals)</h3>
+              <p style="color:#64748b; font-size:0.86rem; margin:4px 0 0;">أنشئ باقات مثل «باقة المطبخ الكاملة» مع نسبة خصم أو سعر باقة مخصص لحساب التوفير الإجمالي تلقائياً. إذا تُركت فارغة يعرض المتجر باقات ذكية تلقائية من المخزون المتاح.</p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" onclick="addAdminBundleDraft()" style="font-weight:800;">➕ إضافة باقة جديدة</button>
+              <button type="button" class="btn btn-success" onclick="saveAdminBundles()" style="font-weight:900;">💾 حفظ ونشر الباقات</button>
+            </div>
+          </div>
+          <div id="adminBundlesWrap" style="display:flex; flex-direction:column; gap:1rem;"></div>
+        </div>
       </div>
 
       <!-- 4b. SUB-TAB: مختارات المعرض (Featured Picks) -->

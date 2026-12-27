@@ -23,6 +23,8 @@
   let categoriesList = [];
   let brandsList = [];
   let offersList = [];
+  let bundlesList = [];
+  let resolvedBundles = [];
   let deliveryZonesList = [];
   let selectedDeliveryZoneId = '';
   let selectedDeliveryCity = '';
@@ -191,6 +193,7 @@
         categoriesList = Array.isArray(data.categories) ? data.categories : [];
         brandsList = Array.isArray(data.brands) ? data.brands : [];
         offersList = Array.isArray(data.offers) ? data.offers : [];
+        bundlesList = Array.isArray(data.bundles) ? data.bundles : [];
         deliveryZonesList = Array.isArray(data.deliveryZones) ? data.deliveryZones : [];
         if (data.featuredConfig && typeof data.featuredConfig === 'object') {
           featuredConfig = { ...featuredConfig, ...data.featuredConfig };
@@ -205,6 +208,7 @@
         renderCategoriesSection();
         renderMegaAndMobileCategories();
         renderOffersSection();
+        renderBundlesSection();
         renderFeaturedSection();
         renderPopularSection();
         renderRecentSection();
@@ -801,6 +805,225 @@
     if (cat) filterByCategory(cat);
     const el = document.getElementById('productsSection');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  // ========================================================================
+  // 5b. Home & Bride Bundle Deals (Admin-configured or Smart Real-Catalog)
+  // ========================================================================
+  function pickProductByKeywords(pool, keywords, usedIds) {
+    for (const p of pool) {
+      if (!p || usedIds.has(String(p.id))) continue;
+      const inStock = p.stockQty === undefined || parseFloat(p.stockQty) > 0;
+      const price = parseFloat(p.sellPrice) || 0;
+      if (!inStock || price <= 0) continue;
+      const hay = `${p.name || ''} ${p.category || ''}`.toLowerCase();
+      if (keywords.some(k => hay.includes(k))) {
+        usedIds.add(String(p.id));
+        return p;
+      }
+    }
+    return null;
+  }
+
+  function buildResolvedBundles() {
+    const prodById = new Map(allProducts.map(p => [String(p.id), p]));
+    const configured = (Array.isArray(bundlesList) ? bundlesList : [])
+      .filter(b => b && b.enabled !== false && Array.isArray(b.productIds) && b.productIds.length > 0)
+      .map((b, idx) => {
+        const items = b.productIds.map(id => prodById.get(String(id))).filter(Boolean);
+        if (items.length < 2) return null;
+        const regularSum = items.reduce((s, p) => s + Math.round(parseFloat(p.sellPrice) || 0), 0);
+        const oldSum = items.reduce((s, p) => s + Math.round(getProductOldPrice(p) || parseFloat(p.sellPrice) || 0), 0);
+        const baseSum = Math.max(regularSum, oldSum);
+        const configuredPrice = Math.round(parseFloat(b.bundlePrice) || 0);
+        const configuredPct = Math.max(0, Math.min(50, parseFloat(b.discountPct) || 0));
+        let finalTotal = regularSum;
+        if (configuredPrice > 0 && configuredPrice < baseSum) {
+          finalTotal = configuredPrice;
+        } else if (configuredPct > 0) {
+          finalTotal = Math.round(regularSum * (1 - configuredPct / 100));
+        }
+        const savings = Math.max(0, baseSum - finalTotal);
+        const savingsPct = baseSum > 0 ? Math.round((savings / baseSum) * 100) : 0;
+        return {
+          id: String(b.id || ('bundle_' + idx)),
+          title: b.title || 'باقة توفير متكاملة',
+          subtitle: b.subtitle || 'اختر هذه الباقة المتكاملة وأضف جميع أجهزتها إلى السلة بضغطة واحدة',
+          badge: b.badge || 'باقة العرسان والبيت',
+          items,
+          originalTotal: baseSum,
+          regularTotal: regularSum,
+          bundleTotal: finalTotal,
+          savings,
+          savingsPct,
+          isCustom: true
+        };
+      })
+      .filter(Boolean);
+
+    if (configured.length > 0) return configured;
+
+    // Fallback: auto-compose real catalog bundles so storefront showcases real in-stock sets immediately
+    const pool = allProducts.filter(p => (p.stockQty === undefined || parseFloat(p.stockQty) > 0) && (parseFloat(p.sellPrice) || 0) > 0);
+    const autoList = [];
+
+    const used1 = new Set();
+    const kitchenItems = [
+      pickProductByKeywords(pool, ['ثلاج', 'براد', 'fridge'], used1),
+      pickProductByKeywords(pool, ['غسال', 'washer'], used1),
+      pickProductByKeywords(pool, ['طباخ', 'غاز', 'فرن', 'stove', 'oven'], used1),
+      pickProductByKeywords(pool, ['شاش', 'تلفز', 'tv'], used1)
+    ].filter(Boolean);
+    if (kitchenItems.length >= 2) {
+      const reg = kitchenItems.reduce((s, p) => s + Math.round(parseFloat(p.sellPrice) || 0), 0);
+      const oldS = kitchenItems.reduce((s, p) => s + Math.round(getProductOldPrice(p) || parseFloat(p.sellPrice) || 0), 0);
+      const hasRealDiscount = oldS > reg;
+      const savings = hasRealDiscount ? (oldS - reg) : 0;
+      autoList.push({
+        id: 'auto_kitchen_bundle',
+        title: 'باقة المطبخ الكاملة',
+        subtitle: kitchenItems.map(p => p.category || p.name.split(' ')[0]).slice(0, 4).join(' + '),
+        badge: 'باقة تجهيز البيت والعرسان',
+        items: kitchenItems,
+        originalTotal: Math.max(reg, oldS),
+        regularTotal: reg,
+        bundleTotal: reg,
+        savings,
+        savingsPct: oldS > 0 && savings > 0 ? Math.round((savings / oldS) * 100) : 0,
+        isCustom: false
+      });
+    }
+
+    const used2 = new Set([...used1]);
+    const livingItems = [
+      pickProductByKeywords(pool, ['مكيف', 'كنديشن', 'ac', 'split'], used2),
+      pickProductByKeywords(pool, ['نشاف', 'مجفف', 'dryer', 'جلاي', 'صحون'], used2),
+      pickProductByKeywords(pool, ['مكنس', 'vacuum', 'مايكرو', 'خلاط', 'مكوا'], used2)
+    ].filter(Boolean);
+    if (livingItems.length >= 2) {
+      const reg = livingItems.reduce((s, p) => s + Math.round(parseFloat(p.sellPrice) || 0), 0);
+      const oldS = livingItems.reduce((s, p) => s + Math.round(getProductOldPrice(p) || parseFloat(p.sellPrice) || 0), 0);
+      const savings = oldS > reg ? (oldS - reg) : 0;
+      autoList.push({
+        id: 'auto_comfort_bundle',
+        title: 'باقة الراحة والمنزل العصري',
+        subtitle: livingItems.map(p => p.category || p.name.split(' ')[0]).slice(0, 4).join(' + '),
+        badge: 'توفير إضافي للباقة',
+        items: livingItems,
+        originalTotal: Math.max(reg, oldS),
+        regularTotal: reg,
+        bundleTotal: reg,
+        savings,
+        savingsPct: oldS > 0 && savings > 0 ? Math.round((savings / oldS) * 100) : 0,
+        isCustom: false
+      });
+    }
+
+    return autoList;
+  }
+
+  function renderBundlesSection() {
+    const sec = document.getElementById('bundlesSection');
+    const grid = document.getElementById('bundlesGrid');
+    const navLink = document.getElementById('navBundlesLink');
+    if (!sec || !grid) return;
+
+    resolvedBundles = buildResolvedBundles();
+    if (!resolvedBundles.length) {
+      sec.style.display = 'none';
+      if (navLink) navLink.style.display = 'none';
+      return;
+    }
+
+    sec.style.display = 'block';
+    if (navLink) navLink.style.display = '';
+    const currencyLabel = companySettings.currency || 'شيكل';
+
+    grid.innerHTML = resolvedBundles.map(b => {
+      const thumbsHtml = b.items.map((p, i) => {
+        const img = p.thumb || p.image || '';
+        const box = `<div class="bundle-thumb-box" title="${escapeAttr(p.name)}">${img ? `<img src="${escapeAttr(img)}" alt="${escapeAttr(p.name)}" loading="lazy">` : svgIcon('i-appliance', 'icon icon-sm')}</div>`;
+        return (i > 0 ? '<span class="bundle-plus">+</span>' : '') + box;
+      }).join('');
+
+      const listHtml = b.items.map(p => {
+        const price = Math.round(parseFloat(p.sellPrice) || 0);
+        return `
+          <li>
+            <span class="bundle-item-name">${escapeHtml(p.name)}</span>
+            <span class="bundle-item-price num-en">${price.toLocaleString('en-US')} ${escapeHtml(currencyLabel)}</span>
+          </li>
+        `;
+      }).join('');
+
+      const savePillHtml = b.savings > 0
+        ? `<span class="bundle-save-pill">وفّر ${b.savings.toLocaleString('en-US')} ${escapeHtml(currencyLabel)}${b.savingsPct > 0 ? ` (${b.savingsPct}%)` : ''}</span>`
+        : `<span class="bundle-save-pill">${b.items.length} أجهزة معاً</span>`;
+
+      return `
+        <article class="bundle-card">
+          <div class="bundle-head">
+            <span class="bundle-badge">${svgIcon('i-sparkles', 'icon icon-sm')}<span>${escapeHtml(b.badge)}</span></span>
+            ${savePillHtml}
+          </div>
+          <div>
+            <h3 class="bundle-title">${escapeHtml(b.title)}</h3>
+            <p class="bundle-sub">${escapeHtml(b.subtitle)}</p>
+          </div>
+          <div class="bundle-thumbs-row">${thumbsHtml}</div>
+          <ul class="bundle-items-list">${listHtml}</ul>
+          <div class="bundle-price-bar">
+            <div class="bundle-price-meta">
+              ${b.savings > 0 ? `<span class="bundle-old-total num-en">${b.originalTotal.toLocaleString('en-US')} ${escapeHtml(currencyLabel)}</span>` : ''}
+              <span class="bundle-new-total num-en">${b.bundleTotal.toLocaleString('en-US')} ${escapeHtml(currencyLabel)}</span>
+            </div>
+            <div class="bundle-savings-caption">
+              ${b.savings > 0
+                ? `إجمالي التوفير: ${b.savings.toLocaleString('en-US')} ${escapeHtml(currencyLabel)}`
+                : 'توصيل مجاني + فحص وكفالة'}
+            </div>
+          </div>
+          <button type="button" class="btn-bundle-add" data-bundle-id="${escapeAttr(b.id)}" onclick="addBundleToCart(this.dataset.bundleId)">
+            ${svgIcon('i-cart', 'icon icon-md')}
+            <span>أضف الباقة كلها للسلة بضغطة واحدة</span>
+          </button>
+        </article>
+      `;
+    }).join('');
+  }
+
+  function addBundleToCart(bundleId) {
+    const bundle = resolvedBundles.find(b => String(b.id) === String(bundleId));
+    if (!bundle || !Array.isArray(bundle.items) || !bundle.items.length) return;
+
+    // Distribute exact bundle discount proportionally when admin configured a custom bundleTotal < regularTotal
+    const ratio = (bundle.regularTotal > 0 && bundle.bundleTotal > 0 && bundle.bundleTotal < bundle.regularTotal)
+      ? (bundle.bundleTotal / bundle.regularTotal)
+      : 1;
+
+    bundle.items.forEach(p => {
+      const basePrice = Math.round(parseFloat(p.sellPrice) || 0);
+      const itemPrice = Math.round(basePrice * ratio);
+      const existing = cart.find(it => String(it.id) === String(p.id));
+      if (existing) {
+        existing.qty += 1;
+        if (ratio < 1 && itemPrice < existing.price) existing.price = itemPrice;
+      } else {
+        cart.push({
+          id: String(p.id),
+          name: p.name,
+          price: itemPrice,
+          image: p.thumb || p.image || '',
+          code: p.code || '',
+          qty: 1
+        });
+      }
+    });
+
+    saveStorage(CART_KEY, cart);
+    updateCartBadge(true);
+    openCartDrawer();
+    showToast(`تمت إضافة "${bundle.title}" (${bundle.items.length} أجهزة) إلى السلة! 🎉`, 'success');
   }
 
   // ========================================================================
@@ -3319,6 +3542,7 @@
     scrollCarouselStrip,
     clearRecentlyViewed,
     handleOfferClick,
+    addBundleToCart,
     filterByCategory,
     filterByBrand,
     clearCategoryFilter,
