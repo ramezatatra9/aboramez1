@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v12.10.0';
+const CACHE_VERSION = 'aboramez-pos-v13.0.0';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -18,10 +18,16 @@ const CORE_ASSETS = [
   '/css/admin-modern.css',
   '/css/display-settings.css',
   '/css/admin-themes.css',
+  '/css/checks-manager.css',
   '/js/app.js',
   '/js/home-dashboard.js',
   '/js/admin-ui.js',
   '/js/display-settings.js',
+  '/js/checks-manager.js',
+  '/js/warranties.js',
+  '/js/brandsAudit.js',
+  '/js/aiImageStudio.js',
+  '/js/pwa.js',
   '/js/html2pdf.bundle.min.js',
   '/js/pin-barcode.js',
   '/js/html5-qrcode.min.js',
@@ -141,7 +147,7 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         })
         .catch(() => {
-          return caches.match(request);
+          return caches.match(request, { ignoreSearch: true });
         })
     );
     return;
@@ -149,7 +155,7 @@ self.addEventListener('fetch', (event) => {
 
   // 6. بقية الملفات الثابتة (Fonts, Images): Stale-While-Revalidate
   event.respondWith(
-    caches.match(request).then((cachedResponse) => {
+    caches.match(request, { ignoreSearch: true }).then((cachedResponse) => {
       const fetchPromise = fetch(request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {

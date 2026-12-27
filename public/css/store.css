@@ -70,7 +70,7 @@
   --sh-lg: 0 24px 56px -12px rgba(10, 25, 49, 0.16), 0 8px 20px -6px rgba(10, 25, 49, 0.06);
 
   /* Typography */
-  --font-sans: 'Thmanyah Sans', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Variable', 'Thmanyah Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-latin: 'Inter Variable', 'Thmanyah Sans', system-ui, -apple-system, sans-serif;
 
   /* Layout Tokens */

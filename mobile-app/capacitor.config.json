@@ -3,7 +3,7 @@
   "appName": "أبو رامز",
   "webDir": "www",
   "bundledWebRuntime": false,
-  "backgroundColor": "#0f172a",
+  "backgroundColor": "#f7f5f2",
   "server": {
     "url": "https://admin-aboramez.ramez.pro",
     "cleartext": false,
@@ -16,12 +16,12 @@
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false,
-    "backgroundColor": "#0f172a"
+    "backgroundColor": "#f7f5f2"
   },
   "ios": {
     "contentInset": "automatic",
     "allowsLinkPreview": false,
-    "backgroundColor": "#0f172a",
+    "backgroundColor": "#f7f5f2",
     "preferredContentMode": "mobile"
   }
 }
