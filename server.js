@@ -95,11 +95,89 @@ const pdfUpload = multer({
   limits: { fileSize: 25 * 1024 * 1024 } // 25MB
 });
 
-// Middlewares
+// Middlewares & Security Hardening
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || '').toLowerCase();
+  if (proto === 'https' && process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+const EXTRA_CORS_ORIGINS = new Set(
+  String(process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+function isAllowedCorsOrigin(origin) {
+  if (!origin) return true;
+  const o = String(origin).trim().toLowerCase();
+  if (EXTRA_CORS_ORIGINS.has(o)) return true;
+  if (o.startsWith('capacitor://') || o.startsWith('ionic://')) return true;
+  try {
+    const u = new URL(o);
+    const h = u.hostname.toLowerCase();
+    return (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h === 'ramez.pro' ||
+      h.endsWith('.ramez.pro') ||
+      h === 'aboramez.store' ||
+      h.endsWith('.aboramez.store') ||
+      h.endsWith('.onrender.com') ||
+      h.endsWith('.vercel.app')
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 app.use(compression({ threshold: 1024 }));
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(cors({
+  origin: (origin, cb) => cb(null, isAllowedCorsOrigin(origin)),
+  credentials: true
+}));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+// Lightweight in-memory rate limiter (auto-pruned, zero dependencies)
+function createSimpleRateLimiter({ windowMs = 60 * 1000, max = 30, message = 'طلبات كثيرة جداً، يرجى المحاولة بعد قليل.' }) {
+  const hits = new Map();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of hits.entries()) {
+      if (now >= v.resetAt) hits.delete(k);
+    }
+  }, Math.max(windowMs, 60 * 1000));
+  if (typeof timer.unref === 'function') timer.unref();
+
+  return (req, res, next) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+    const now = Date.now();
+    let entry = hits.get(ip);
+    if (!entry || now >= entry.resetAt) {
+      entry = { count: 0, resetAt: now + windowMs };
+      hits.set(ip, entry);
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      const retrySec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({ success: false, error: message, retryAfterSec: retrySec });
+    }
+    next();
+  };
+}
+
+app.use('/api/auth/login', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 25, message: 'محاولات تسجيل دخول كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
+app.use('/api/public/orders', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 15, message: 'تم إرسال عدة طلبات متتالية، يرجى الانتظار دقيقة.' }));
+app.use('/api/public/restock-alerts', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'طلبات كثيرة، يرجى الانتظار دقيقة.' }));
 
 // الملفات الثابتة
 app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '2h', etag: true }));
