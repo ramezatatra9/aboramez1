@@ -143,7 +143,7 @@ function renderProductPreviewHtml(product, settings, req) {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
   <title>${escapeHtml(product.name)} | ${escapeHtml(companyName)}</title>
   <link rel="canonical" href="${escapeHtml(currentUrl)}">
   
@@ -485,7 +485,7 @@ function renderInvoicePreviewHtml(invoice, settings, req) {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
   <title>فاتورة مبيعات #${escapeHtml(invNumber)} | ${escapeHtml(companyName)}</title>
   
   <meta property="og:title" content="🧾 فاتورة مبيعات #${escapeHtml(invNumber)} - ${escapeHtml(companyName)}">
@@ -702,7 +702,7 @@ function renderStatementPreviewHtml(statement, settings, req) {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
   <title>كشف حساب | ${escapeHtml(c.name)} | ${escapeHtml(companyName)}</title>
   
   <meta property="og:title" content="📄 كشف حساب معتمد - ${escapeHtml(c.name)}">
@@ -827,7 +827,7 @@ function renderReceiptPreviewHtml(receipt, settings, req) {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
   <title>${escapeHtml(voucherTitle)} #${escapeHtml(String(vNum))} | ${escapeHtml(companyName)}</title>
   
   <meta property="og:title" content="📄 ${escapeHtml(voucherTitle)} #${escapeHtml(String(vNum))} - ${escapeHtml(companyName)}">
@@ -1075,7 +1075,7 @@ function renderPreviewBlockedHtml(settings) {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
   <title>بوابة المعاينة الرسمية | ${escapeHtml(companyName)}</title>
   <link rel="stylesheet" href="/css/fonts.css?v=12.4.0">
   <style>
@@ -1116,7 +1116,7 @@ function renderPublicCatalogHtml(products, settings, req) {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
   <title>معرض الأصناف والمنتجات | ${escapeHtml(companyName)}</title>
   
   <meta property="og:title" content="🛍️ معرض الأصناف والمنتجات - ${escapeHtml(companyName)}">

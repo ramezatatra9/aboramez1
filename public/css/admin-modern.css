@@ -1024,3 +1024,27 @@ table.data-table tbody tr:hover {
   background: #eff6ff !important;
   color: #1e40af !important;
 }
+
+/* ─── Anti-Zoom & Fixed Viewport On Keyboard Focus ─── */
+html, body {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse), (max-width: 1024px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+  select,
+  textarea,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+    touch-action: manipulation;
+  }
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  scroll-margin: 0 !important;
+}
+

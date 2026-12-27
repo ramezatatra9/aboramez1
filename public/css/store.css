@@ -6308,4 +6308,21 @@ img.is-broken {
   font-variant-numeric: tabular-nums;
 }
 
+/* ─── Anti-Zoom & Fixed Viewport On Keyboard Focus ─── */
+html, body {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse), (max-width: 1024px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+    touch-action: manipulation;
+  }
+}
+
+
 
