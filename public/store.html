@@ -24,7 +24,7 @@
   <link rel="preload" as="image" href="/images/store/hero-kitchen-sm.webp" type="image/webp" media="(max-width: 768px)">
 
   <link rel="stylesheet" href="/css/fonts.css?v=13.0.0">
-  <link rel="stylesheet" href="/css/store.css?v=2.6.0">
+  <link rel="stylesheet" href="/css/store.css?v=2.7.0">
 </head>
 <body>
   <!-- SVG Icon Sprite (Unified 1.75px Stroke Geometric Icons) -->
@@ -188,7 +188,7 @@
 
       <!-- Brand Logo -->
       <a href="#top" class="brand-link" aria-label="الرئيسية - شركة أبو رامز">
-        <div class="brand-mark" id="brandMarkBox" style="background:#000">
+        <div class="brand-mark" id="brandMarkBox">
           <img src="/images/company-logo.png?v=2" alt="معرض أبو رامز للأجهزة الكهربائية">
         </div>
         <div class="brand-copy">
@@ -641,6 +641,33 @@
               <option value="price-desc">السعر: من الأعلى للأقل</option>
               <option value="name-asc">الاسم: أ - ي</option>
             </select>
+
+            <div class="view-mode-toggle" role="group" aria-label="طريقة عرض المنتجات">
+              <button type="button" class="view-mode-btn active" id="viewGridBtn" onclick="setCatalogViewMode('grid')" title="عرض شبكة" aria-label="عرض شبكة">
+                <svg class="icon icon-sm"><use href="#i-grid"/></svg>
+              </button>
+              <button type="button" class="view-mode-btn" id="viewListBtn" onclick="setCatalogViewMode('list')" title="عرض قائمة" aria-label="عرض قائمة">
+                <svg class="icon icon-sm"><use href="#i-menu"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Filter Chips & Price Range -->
+        <div class="quick-filters-bar" id="quickFiltersBar" role="region" aria-label="تصفية سريعة">
+          <div class="quick-filters-chips">
+            <button type="button" class="qf-chip active" data-qf="all" onclick="setQuickFilter('all')">الكل</button>
+            <button type="button" class="qf-chip" data-qf="instock" onclick="setQuickFilter('instock')">متوفر الآن</button>
+            <button type="button" class="qf-chip" data-qf="offer" onclick="setQuickFilter('offer')">عليه خصم</button>
+            <button type="button" class="qf-chip" data-qf="under500" onclick="setQuickFilter('under500')">أقل من 500</button>
+            <button type="button" class="qf-chip" data-qf="mid" onclick="setQuickFilter('mid')">500 – 1500</button>
+            <button type="button" class="qf-chip" data-qf="over1500" onclick="setQuickFilter('over1500')">أكثر من 1500</button>
+          </div>
+          <div class="qf-price-wrap">
+            <span>السعر:</span>
+            <input type="number" class="qf-price-input" id="priceMinInput" placeholder="من" min="0" inputmode="numeric" oninput="handlePriceRangeInput()" aria-label="الحد الأدنى للسعر">
+            <span>–</span>
+            <input type="number" class="qf-price-input" id="priceMaxInput" placeholder="إلى" min="0" inputmode="numeric" oninput="handlePriceRangeInput()" aria-label="الحد الأعلى للسعر">
           </div>
         </div>
 
@@ -1084,6 +1111,6 @@
   <!-- Toast Container -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="/js/store.js?v=2.6.0" defer></script>
+  <script src="/js/store.js?v=2.7.0" defer></script>
 </body>
 </html>

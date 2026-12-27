@@ -51,6 +51,12 @@
 
   let activeCategory = 'all';
   let activeBrand = 'all';
+  let activeQuickFilter = 'all'; // 'all' | 'instock' | 'offer' | 'under500' | 'mid' | 'over1500'
+  let priceFilterMin = '';
+  let priceFilterMax = '';
+  let catalogViewMode = (() => {
+    try { return localStorage.getItem('aboramez_store_view_v1') === 'list' ? 'list' : 'grid'; } catch (_) { return 'grid'; }
+  })();
   let searchQuery = '';
   let showAllCategories = false;
   let storeCurrentPage = 1;
@@ -1843,9 +1849,47 @@
     applyFiltersAndSort();
   }
 
+  let priceRangeDebounceTimer = null;
+
+  function setQuickFilter(key) {
+    activeQuickFilter = key || 'all';
+    document.querySelectorAll('.qf-chip[data-qf]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.qf === activeQuickFilter);
+    });
+    applyFiltersAndSort();
+  }
+
+  function handlePriceRangeInput() {
+    clearTimeout(priceRangeDebounceTimer);
+    priceRangeDebounceTimer = setTimeout(() => {
+      priceFilterMin = (document.getElementById('priceMinInput')?.value || '').trim();
+      priceFilterMax = (document.getElementById('priceMaxInput')?.value || '').trim();
+      applyFiltersAndSort();
+    }, 180);
+  }
+
+  function setCatalogViewMode(mode) {
+    catalogViewMode = mode === 'list' ? 'list' : 'grid';
+    try { localStorage.setItem('aboramez_store_view_v1', catalogViewMode); } catch (_) {}
+    const grid = document.getElementById('productsGrid');
+    if (grid) grid.classList.toggle('list-view', catalogViewMode === 'list');
+    document.getElementById('viewGridBtn')?.classList.toggle('active', catalogViewMode === 'grid');
+    document.getElementById('viewListBtn')?.classList.toggle('active', catalogViewMode === 'list');
+  }
+
   function clearAllFilters() {
     activeCategory = 'all';
     activeBrand = 'all';
+    activeQuickFilter = 'all';
+    priceFilterMin = '';
+    priceFilterMax = '';
+    const minEl = document.getElementById('priceMinInput');
+    const maxEl = document.getElementById('priceMaxInput');
+    if (minEl) minEl.value = '';
+    if (maxEl) maxEl.value = '';
+    document.querySelectorAll('.qf-chip[data-qf]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.qf === 'all');
+    });
     clearSearch();
     renderCategoriesSection();
     renderBrandsSection();
@@ -1861,9 +1905,26 @@
     const scoreMap = new Map();
     lastSearchUsedSmartMatch = false;
 
+    const minP = priceFilterMin !== '' && Number.isFinite(Number(priceFilterMin)) ? Number(priceFilterMin) : null;
+    const maxP = priceFilterMax !== '' && Number.isFinite(Number(priceFilterMax)) ? Number(priceFilterMax) : null;
+
     filteredProducts = allProducts.filter(p => {
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
       if (activeBrand !== 'all' && p.brand !== activeBrand) return false;
+
+      const price = parseFloat(p.sellPrice) || 0;
+      const qty = typeof p.stockQty === 'number' ? p.stockQty : (p.inStock === false ? 0 : 1);
+      const hasOffer = Boolean(p.isOffer || p.hasOffer || (p.originalPrice && parseFloat(p.originalPrice) > price) || (p.comparePrice && parseFloat(p.comparePrice) > price));
+
+      if (activeQuickFilter === 'instock' && (p.inStock === false || qty <= 0)) return false;
+      if (activeQuickFilter === 'offer' && !hasOffer) return false;
+      if (activeQuickFilter === 'under500' && price >= 500) return false;
+      if (activeQuickFilter === 'mid' && (price < 500 || price > 1500)) return false;
+      if (activeQuickFilter === 'over1500' && price <= 1500) return false;
+
+      if (minP !== null && price < minP) return false;
+      if (maxP !== null && price > maxP) return false;
+
       if (q) {
         const res = scoreProductSearch(p, q);
         if (!res.matched) return false;
@@ -3836,12 +3897,26 @@
     submitRestockAlert,
     closePromoPopup,
     closePromoPopupPermanently,
-    handlePopupClick
+    handlePopupClick,
+    setQuickFilter,
+    handlePriceRangeInput,
+    setCatalogViewMode
   });
 
   // Boot
   window.addEventListener('DOMContentLoaded', () => {
     setText('yearSpan', String(new Date().getFullYear()));
+    setCatalogViewMode(catalogViewMode);
+    document.addEventListener('error', (ev) => {
+      const img = ev.target;
+      if (img && img.tagName === 'IMG' && !img.dataset.fallbackApplied) {
+        img.dataset.fallbackApplied = '1';
+        img.classList.add('is-broken');
+        if (!img.src.includes('company-logo')) {
+          img.src = DEFAULT_LOGO_URL;
+        }
+      }
+    }, true);
     initHeaderScroll();
     initHeroSlider();
     observeReveals();
