@@ -1,80 +1,46 @@
 /* =========================================================
    Abu Ramez Admin — Modern Executive SaaS Design System
-   Sidebar + Slim Topbar + Light/Dark Theme + Clean Hierarchy
+   Sidebar + Slim Topbar + Warm Ivory & Emerald Theme + Clean Hierarchy
    ========================================================= */
 
 :root {
-  /* Light Theme Palette */
-  --adm-bg-app: #f4f7fb;
-  --adm-bg-surface: #ffffff;
-  --adm-bg-elevated: #ffffff;
-  --adm-bg-subtle: #f8fafc;
-  --adm-bg-muted: #f1f5f9;
-  --adm-border: #e2e8f0;
-  --adm-border-strong: #cbd5e1;
+  /* Default Warm Ivory & Emerald Green Palette */
+  --adm-bg-app: #f7f5f2;
+  --adm-bg-surface: #fffdfa;
+  --adm-bg-elevated: #fffbf5;
+  --adm-bg-subtle: #f3efe9;
+  --adm-bg-muted: #ebe4db;
+  --adm-border: #dfd6ca;
+  --adm-border-strong: #c8bba9;
 
-  --adm-text: #0f172a;
-  --adm-text-secondary: #334155;
-  --adm-text-muted: #64748b;
+  --adm-text: #27211a;
+  --adm-text-secondary: #4c4237;
+  --adm-text-muted: #766959;
 
-  --adm-primary: #2563eb;
-  --adm-primary-hover: #1d4ed8;
-  --adm-primary-soft: rgba(37, 99, 235, 0.1);
-  --adm-primary-border: rgba(37, 99, 235, 0.28);
+  --adm-primary: #059669;
+  --adm-primary-hover: #047857;
+  --adm-primary-soft: rgba(5, 150, 105, 0.11);
+  --adm-primary-border: rgba(5, 150, 105, 0.3);
 
   --adm-sidebar-width: 268px;
   --adm-sidebar-collapsed-width: 78px;
   --adm-topbar-height: 64px;
 
-  --adm-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --adm-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
-  --adm-shadow-md: 0 10px 26px -6px rgba(15, 23, 42, 0.08);
-  --adm-shadow-lg: 0 22px 50px -12px rgba(15, 23, 42, 0.16);
+  --adm-shadow-xs: 0 1px 2px rgba(39, 33, 26, 0.04);
+  --adm-shadow-sm: 0 2px 8px rgba(39, 33, 26, 0.05);
+  --adm-shadow-md: 0 10px 26px -6px rgba(39, 33, 26, 0.08);
+  --adm-shadow-lg: 0 22px 50px -12px rgba(39, 33, 26, 0.15);
 
   /* Override base CSS variables from style.css for consistency */
-  --bg-main: #f4f7fb;
-  --bg-card: #ffffff;
-  --bg-input: #f8fafc;
-  --bg-hover: #f1f5f9;
-  --border-color: #e2e8f0;
-  --text-main: #0f172a;
-  --text-muted: #64748b;
-}
-
-html[data-theme="dark"] {
-  color-scheme: dark;
-
-  --adm-bg-app: #0b1120;
-  --adm-bg-surface: #111827;
-  --adm-bg-elevated: #172033;
-  --adm-bg-subtle: #1e293b;
-  --adm-bg-muted: #1e293b;
-  --adm-border: rgba(148, 163, 184, 0.16);
-  --adm-border-strong: rgba(148, 163, 184, 0.28);
-
-  --adm-text: #f1f5f9;
-  --adm-text-secondary: #cbd5e1;
-  --adm-text-muted: #94a3b8;
-
-  --adm-primary: #3b82f6;
-  --adm-primary-hover: #60a5fa;
-  --adm-primary-soft: rgba(59, 130, 246, 0.16);
-  --adm-primary-border: rgba(96, 165, 250, 0.35);
-
-  --adm-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --adm-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
-  --adm-shadow-md: 0 12px 28px -6px rgba(0, 0, 0, 0.42);
-  --adm-shadow-lg: 0 24px 54px -12px rgba(0, 0, 0, 0.6);
-
-  --bg-main: #0b1120;
-  --bg-card: #111827;
-  --bg-input: #1e293b;
-  --bg-hover: #1e293b;
-  --border-color: rgba(148, 163, 184, 0.18);
-  --border-focus: #60a5fa;
-  --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
-  --primary-light: rgba(59, 130, 246, 0.18);
+  --bg-main: #f7f5f2;
+  --bg-card: #fffdfa;
+  --bg-input: #f6f2ec;
+  --bg-hover: #ebe4db;
+  --border-color: #dfd6ca;
+  --text-main: #27211a;
+  --text-muted: #766959;
+  --primary: #059669;
+  --primary-dark: #047857;
 }
 
 /* Base Body & Typography */
@@ -612,10 +578,6 @@ body.sidebar-collapsed .sidebar-footer {
   z-index: 100;
 }
 
-html[data-theme="dark"] .app-header {
-  background: rgba(17, 24, 39, 0.86) !important;
-}
-
 .app-header .app-container {
   max-width: none !important;
   padding: 0.65rem 1.35rem !important;
@@ -956,212 +918,6 @@ table.data-table tbody tr:hover {
 
 .modal-footer {
   border-top-color: var(--adm-border) !important;
-}
-
-/* ─── Dark Mode Deep Fixes for Inline Light Elements ─── */
-html[data-theme="dark"] .card h1,
-html[data-theme="dark"] .card h2,
-html[data-theme="dark"] .card h3,
-html[data-theme="dark"] .card h4,
-html[data-theme="dark"] .modal-card h3,
-html[data-theme="dark"] .modal-card h4,
-html[data-theme="dark"] .modal-header h3 {
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] #globalSearchModal .modal-card {
-  background: var(--adm-bg-surface) !important;
-  border-color: var(--adm-border-strong) !important;
-}
-
-html[data-theme="dark"] #globalSearchModal .modal-card > div:first-child,
-html[data-theme="dark"] #globalSearchModal .modal-card > div:nth-child(2),
-html[data-theme="dark"] #globalSearchModal .modal-card > div:last-child {
-  background: var(--adm-bg-elevated) !important;
-  border-color: var(--adm-border) !important;
-  color: var(--adm-text-muted) !important;
-}
-
-html[data-theme="dark"] #globalSearchInput {
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] .pds-showcase-box {
-  background: var(--adm-bg-surface) !important;
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] .pds-details-card {
-  background: var(--adm-bg-elevated) !important;
-  border-color: var(--adm-border) !important;
-}
-
-html[data-theme="dark"] .mobile-bottom-nav {
-  background: rgba(17, 24, 39, 0.94) !important;
-  border-top-color: var(--adm-border) !important;
-}
-
-html[data-theme="dark"] .mob-nav-btn {
-  color: var(--adm-text-muted) !important;
-}
-
-html[data-theme="dark"] .mob-nav-btn.active {
-  color: #60a5fa !important;
-}
-
-html[data-theme="dark"] .mobile-more-sheet {
-  background: var(--adm-bg-surface) !important;
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] .sheet-item-btn {
-  background: var(--adm-bg-elevated) !important;
-  border-color: var(--adm-border) !important;
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] .sheet-item-title {
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] .sheet-item-desc {
-  color: var(--adm-text-muted) !important;
-}
-
-html[data-theme="dark"] #modalPdfProgress .modal-card {
-  background: var(--adm-bg-surface) !important;
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] #pdfProgressTitle {
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] #modalPdfProgress > .modal-card > p {
-  color: var(--adm-text-muted) !important;
-}
-
-/* ─── Customers & Debts Dark Mode Enhancements ─── */
-html[data-theme="dark"] .cust-kpi-card.danger {
-  background: rgba(127, 29, 29, 0.25) !important;
-  border-color: rgba(248, 113, 113, 0.35) !important;
-}
-
-html[data-theme="dark"] .cust-kpi-card.info {
-  background: rgba(12, 74, 110, 0.28) !important;
-  border-color: rgba(56, 189, 248, 0.35) !important;
-}
-
-html[data-theme="dark"] .cust-kpi-card.net-positive {
-  background: rgba(20, 83, 45, 0.28) !important;
-  border-color: rgba(74, 222, 128, 0.35) !important;
-}
-
-html[data-theme="dark"] .cust-kpi-card.net-negative {
-  background: rgba(124, 45, 18, 0.28) !important;
-  border-color: rgba(251, 146, 60, 0.35) !important;
-}
-
-html[data-theme="dark"] #customersMainTableBody td strong {
-  color: #f8fafc !important;
-}
-
-html[data-theme="dark"] #customersMainTableBody tr:not(.urgent-debt-row) td {
-  color: var(--adm-text-secondary) !important;
-}
-
-/* ─── Extra Dark Mode Cleanup for Inline Light Components ─── */
-html[data-theme="dark"] .employee-pricing-box {
-  background: var(--adm-bg-elevated) !important;
-  border-color: var(--adm-border) !important;
-}
-
-html[data-theme="dark"] .prod-cost-field {
-  background: rgba(124, 58, 237, 0.14) !important;
-  border-color: rgba(167, 139, 250, 0.35) !important;
-}
-
-html[data-theme="dark"] .prod-cost-field .price-label,
-html[data-theme="dark"] .prod-cost-field .cost-hidden-hint {
-  color: #c4b5fd !important;
-}
-
-html[data-theme="dark"] .prod-cost-field .cost-hidden-hint {
-  background: rgba(139, 92, 246, 0.22) !important;
-}
-
-html[data-theme="dark"] #btnToggleAllCapital {
-  background: rgba(124, 58, 237, 0.14) !important;
-  border-color: rgba(167, 139, 250, 0.45) !important;
-  color: #ddd6fe !important;
-}
-
-html[data-theme="dark"] .catalog-pagination-box,
-html[data-theme="dark"] .zero-stock-divider {
-  background: var(--adm-bg-surface) !important;
-  border-color: var(--adm-border-strong) !important;
-  color: var(--adm-text-secondary) !important;
-}
-
-html[data-theme="dark"] .catalog-pagination-box strong {
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] #tab-create-invoice .invoice-summary-card .card-header {
-  background: var(--adm-bg-elevated) !important;
-}
-
-html[data-theme="dark"] #tab-create-invoice .invoice-summary-card .card-title,
-html[data-theme="dark"] #warrantyDurationBlock label,
-html[data-theme="dark"] #warrantyDurationBlock > div {
-  color: #93c5fd !important;
-}
-
-html[data-theme="dark"] #warrantyDurationBlock {
-  background: rgba(30, 58, 138, 0.28) !important;
-  border-color: rgba(59, 130, 246, 0.4) !important;
-}
-
-html[data-theme="dark"] #summaryInstallmentBreakdown,
-html[data-theme="dark"] #customPriceBlock {
-  background: rgba(180, 83, 9, 0.18) !important;
-  border-color: rgba(245, 158, 11, 0.4) !important;
-  color: #fcd34d !important;
-}
-
-html[data-theme="dark"] #invoicesStatsBar span {
-  color: var(--adm-text-secondary) !important;
-}
-
-html[data-theme="dark"] #invoicesStatsBar strong {
-  color: var(--adm-text) !important;
-}
-
-html[data-theme="dark"] #invoicesTableBody tr,
-html[data-theme="dark"] #receiptsTableBody tr {
-  background: transparent !important;
-}
-
-html[data-theme="dark"] #tab-catalog .brand-compact-hub,
-html[data-theme="dark"] #tab-inventory .brand-compact-hub,
-html[data-theme="dark"] .dashboard-filter-toolbar {
-  background: var(--adm-bg-surface) !important;
-  border-color: var(--adm-border) !important;
-}
-
-html[data-theme="dark"] .items-table th {
-  background: var(--adm-bg-elevated) !important;
-  color: var(--adm-text-secondary) !important;
-}
-
-html[data-theme="dark"] .items-table tr:hover td {
-  background-color: var(--adm-primary-soft) !important;
-}
-
-html[data-theme="dark"] .stat-card,
-html[data-theme="dark"] .chart-card {
-  background: var(--adm-bg-surface) !important;
-  border-color: var(--adm-border) !important;
 }
 
 /* ─── PIN Lock Screen Modern Glassmorphic Upgrade ─── */

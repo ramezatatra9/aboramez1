@@ -1,28 +1,26 @@
 /* =====================================================================
    Abu Ramez Admin — Modern UI Controller
-   Themes (6) • Accent Colors • Corner Radius • Pinned Favorites
+   Themes (4 Light Presets) • Accent Colors • Corner Radius • Pinned Favorites
    Unified SVG Icons • Today Summary • Quick Action FAB • Shortcuts (?)
    ===================================================================== */
 (function () {
-  const THEME_KEY = 'aboramez_admin_theme';       // legacy light|dark
-  const THEME_ID_KEY = 'aboramez_admin_theme_id'; // 6 presets
-  const LAST_LIGHT_KEY = 'aboramez_admin_last_light_theme';
-  const LAST_DARK_KEY = 'aboramez_admin_last_dark_theme';
+  const THEME_ID_KEY = 'aboramez_admin_theme_id';
   const ACCENT_KEY = 'aboramez_admin_accent';
   const RADIUS_KEY = 'aboramez_admin_radius';
   const SIDEBAR_KEY = 'aboramez_admin_sidebar_collapsed';
   const PINNED_KEY = 'aboramez_pinned_sections';
 
+  const DEFAULT_THEME_ID = 'warm-paper';
+  const DEFAULT_ACCENT = 'emerald';
+
   const THEMES = {
-    'executive-blue': { label: 'أزرق تنفيذي', mode: 'light', bg: '#f4f7fb', primary: '#2563eb' },
-    'emerald-pos':    { label: 'أخضر زمردي',  mode: 'light', bg: '#f3f8f6', primary: '#059669' },
-    'warm-paper':     { label: 'عاجي دافئ',   mode: 'light', bg: '#f7f5f2', primary: '#b45309' },
-    'royal-indigo':   { label: 'بنفسجي عصري', mode: 'light', bg: '#f5f6fb', primary: '#4f46e5' },
-    'midnight-slate': { label: 'ليلي عميق',   mode: 'dark',  bg: '#0b1120', primary: '#3b82f6' },
-    'obsidian-gold':  { label: 'فحمي ذهبي',   mode: 'dark',  bg: '#111113', primary: '#d97706' }
+    'warm-paper':     { label: 'عاجي دافئ',   bg: '#f7f5f2', primary: '#059669' },
+    'emerald-pos':    { label: 'أخضر زمردي',  bg: '#f3f8f6', primary: '#059669' },
+    'executive-blue': { label: 'أزرق تنفيذي', bg: '#f4f7fb', primary: '#2563eb' },
+    'royal-indigo':   { label: 'بنفسجي عصري', bg: '#f5f6fb', primary: '#4f46e5' }
   };
 
-  const ACCENTS = ['default', 'blue', 'emerald', 'amber', 'crimson', 'violet'];
+  const ACCENTS = ['default', 'emerald', 'blue', 'amber', 'crimson', 'violet'];
   const RADII = ['sharp', 'soft', 'rounded'];
 
   const NAV_LABELS = {
@@ -64,18 +62,18 @@
     try {
       const id = localStorage.getItem(THEME_ID_KEY);
       if (id && THEMES[id]) return id;
-      return localStorage.getItem(THEME_KEY) === 'dark' ? 'midnight-slate' : 'executive-blue';
+      return DEFAULT_THEME_ID;
     } catch (e) {
-      return 'executive-blue';
+      return DEFAULT_THEME_ID;
     }
   }
 
   function getSavedAccent() {
     try {
       const a = localStorage.getItem(ACCENT_KEY);
-      return ACCENTS.includes(a) ? a : 'default';
+      return ACCENTS.includes(a) ? a : DEFAULT_ACCENT;
     } catch (e) {
-      return 'default';
+      return DEFAULT_ACCENT;
     }
   }
 
@@ -89,36 +87,34 @@
   }
 
   function applyThemeId(themeId) {
-    const id = THEMES[themeId] ? themeId : 'executive-blue';
+    const id = THEMES[themeId] ? themeId : DEFAULT_THEME_ID;
     const meta = THEMES[id];
-    const isDark = meta.mode === 'dark';
 
     document.documentElement.setAttribute('data-theme-id', id);
-    if (isDark) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-    }
+    document.documentElement.removeAttribute('data-theme');
 
     try {
       localStorage.setItem(THEME_ID_KEY, id);
-      localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-      localStorage.setItem(isDark ? LAST_DARK_KEY : LAST_LIGHT_KEY, id);
+      localStorage.removeItem('aboramez_admin_theme');
+      localStorage.removeItem('aboramez_admin_last_dark_theme');
     } catch (e) {}
-
-    const iconEl = document.getElementById('themeToggleIcon');
-    const textEl = document.getElementById('themeToggleText');
-    if (iconEl) iconEl.textContent = isDark ? '☀️' : '🌙';
-    if (textEl) textEl.textContent = isDark ? 'فاتح' : 'داكن';
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? meta.bg : meta.primary);
+      const activeAccent = getSavedAccent();
+      const accentColors = {
+        emerald: '#059669',
+        blue: '#2563eb',
+        amber: '#d97706',
+        crimson: '#be123c',
+        violet: '#7c3aed'
+      };
+      metaTheme.setAttribute('content', accentColors[activeAccent] || meta.primary);
     }
   }
 
   function applyAccent(accent) {
-    const val = ACCENTS.includes(accent) ? accent : 'default';
+    const val = ACCENTS.includes(accent) ? accent : DEFAULT_ACCENT;
     if (val === 'default') {
       document.documentElement.removeAttribute('data-accent');
     } else {
@@ -127,6 +123,18 @@
     try {
       localStorage.setItem(ACCENT_KEY, val);
     } catch (e) {}
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      const accentColors = {
+        emerald: '#059669',
+        blue: '#2563eb',
+        amber: '#d97706',
+        crimson: '#be123c',
+        violet: '#7c3aed'
+      };
+      const curTheme = THEMES[getSavedThemeId()] || THEMES[DEFAULT_THEME_ID];
+      metaTheme.setAttribute('content', accentColors[val] || curTheme.primary);
+    }
   }
 
   function applyRadius(radius) {
@@ -138,20 +146,9 @@
   }
 
   function toggleAdminTheme() {
-    const currentId = getSavedThemeId();
-    const isDark = THEMES[currentId] && THEMES[currentId].mode === 'dark';
-    let target;
-    try {
-      target = isDark
-        ? (localStorage.getItem(LAST_LIGHT_KEY) || 'executive-blue')
-        : (localStorage.getItem(LAST_DARK_KEY) || 'midnight-slate');
-    } catch (e) {
-      target = isDark ? 'executive-blue' : 'midnight-slate';
-    }
-    if (!THEMES[target] || (THEMES[target].mode === 'dark') === isDark) {
-      target = isDark ? 'executive-blue' : 'midnight-slate';
-    }
-    applyThemeId(target);
+    // Dark mode removed — ensure light warm-paper theme remains active
+    document.documentElement.removeAttribute('data-theme');
+    applyThemeId(getSavedThemeId());
     if (typeof window.syncDisplaySettingsUI === 'function') window.syncDisplaySettingsUI();
   }
 
@@ -464,7 +461,6 @@
           <div class="adm-shortcut-row"><span>فاتورة جديدة</span><kbd>Alt + N</kbd></div>
           <div class="adm-shortcut-row"><span>كتالوج المنتجات</span><kbd>Alt + C</kbd></div>
           <div class="adm-shortcut-row"><span>تخصيص العرض والثيمات</span><kbd>Alt + D</kbd></div>
-          <div class="adm-shortcut-row"><span>تبديل فاتح / داكن</span><kbd>Alt + T</kbd></div>
         </div>
       </div>
     `;
@@ -551,9 +547,6 @@
       } else if (ev.altKey && (ev.key === 'd' || ev.key === 'D')) {
         ev.preventDefault();
         if (typeof window.toggleDisplaySettings === 'function') window.toggleDisplaySettings();
-      } else if (ev.altKey && (ev.key === 't' || ev.key === 'T')) {
-        ev.preventDefault();
-        toggleAdminTheme();
       }
     });
   }

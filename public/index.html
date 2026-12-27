@@ -19,16 +19,19 @@
     (function() {
       try {
         var savedThemeId = localStorage.getItem('aboramez_admin_theme_id');
-        var savedTheme = localStorage.getItem('aboramez_admin_theme');
-        var darkIds = { 'midnight-slate': true, 'obsidian-gold': true };
-        var themeId = savedThemeId || (savedTheme === 'dark' ? 'midnight-slate' : 'executive-blue');
+        var removedDarkIds = { 'midnight-slate': true, 'obsidian-gold': true };
+        var themeId = (!savedThemeId || removedDarkIds[savedThemeId]) ? 'warm-paper' : savedThemeId;
         document.documentElement.setAttribute('data-theme-id', themeId);
-        if (darkIds[themeId] || (!savedThemeId && savedTheme === 'dark')) {
-          document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.removeAttribute('data-theme');
+        if (savedThemeId && removedDarkIds[savedThemeId]) {
+          localStorage.setItem('aboramez_admin_theme_id', 'warm-paper');
         }
+        localStorage.removeItem('aboramez_admin_theme');
+        localStorage.removeItem('aboramez_admin_last_dark_theme');
         var savedAccent = localStorage.getItem('aboramez_admin_accent');
-        if (savedAccent && savedAccent !== 'default') {
-          document.documentElement.setAttribute('data-accent', savedAccent);
+        var accent = savedAccent || 'emerald';
+        if (accent !== 'default') {
+          document.documentElement.setAttribute('data-accent', accent);
         }
         var savedRadius = localStorage.getItem('aboramez_admin_radius');
         if (savedRadius) {
@@ -99,7 +102,7 @@
   
   <!-- PWA & Mobile Web App Meta Tags -->
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#059669">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -469,7 +472,7 @@
 
             <div class="header-actions">
               <!-- زر إدارة المتجر والطلبات المباشر الفوري في رأس الصفحة -->
-              <button type="button" class="header-store-btn" onclick="switchTab('store-manager')" title="إدارة المتجر الإلكتروني والطلبات الواردة" style="display: inline-flex; align-items: center; gap: 0.45rem; background: linear-gradient(135deg, #2563eb, #1d4ed8); border: none; border-radius: 10px; padding: 6px 13px; font-size: 0.82rem; font-weight: 800; color: #ffffff; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,0.3); transition: all 0.2s;">
+              <button type="button" class="header-store-btn" onclick="switchTab('store-manager')" title="إدارة المتجر الإلكتروني والطلبات الواردة" style="display: inline-flex; align-items: center; gap: 0.45rem; background: linear-gradient(135deg, var(--adm-primary, #059669), var(--adm-primary-hover, #047857)); border: none; border-radius: 10px; padding: 6px 13px; font-size: 0.82rem; font-weight: 800; color: #ffffff; cursor: pointer; box-shadow: 0 2px 8px rgba(var(--adm-primary-rgb, 5, 150, 105), 0.28); transition: all 0.2s;">
                 <span>🛍️</span>
                 <span>إدارة المتجر</span>
                 <span class="badge" id="adminHeaderOrdersBadge" style="display:none; background:#ef4444; color:#ffffff; font-size:0.7rem; font-weight:900; padding:2px 6px; border-radius:10px; margin-right:2px;">0</span>
@@ -480,12 +483,6 @@
                 <span>🔍</span>
                 <span>بحث شامل...</span>
                 <kbd style="border-radius: 4px; padding: 1px 6px; font-size: 0.72rem; font-family: monospace;">Ctrl K</kbd>
-              </button>
-
-              <!-- زر التبديل بين الوضع الفاتح والداكن -->
-              <button type="button" class="btn-theme-toggle" id="themeToggleBtn" onclick="toggleAdminTheme()" title="تبديل المظهر (فاتح / داكن)" aria-label="تبديل المظهر الفاتح والداكن">
-                <span id="themeToggleIcon">🌙</span>
-                <span class="theme-label-text" id="themeToggleText">داكن</span>
               </button>
 
               <!-- زر تخصيص العرض والخط وحجم الشاشة والأقسام -->

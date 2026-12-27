@@ -446,10 +446,6 @@ body.adm-density-spacious table td {
   transition: background 0.18s ease;
 }
 
-html[data-theme="dark"] .ds-switch-track {
-  background: #334155;
-}
-
 .ds-switch-track::after {
   content: "";
   position: absolute;

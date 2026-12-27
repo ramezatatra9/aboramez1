@@ -25,18 +25,16 @@
   };
 
   const THEME_CARDS = [
-    { id: 'executive-blue', label: 'الأزرق التنفيذي', bg: '#f4f7fb', primary: '#2563eb' },
+    { id: 'warm-paper',     label: 'العاجي الدافئ',   bg: '#f7f5f2', primary: '#059669' },
     { id: 'emerald-pos',    label: 'الأخضر الزمردي',  bg: '#f3f8f6', primary: '#059669' },
-    { id: 'warm-paper',     label: 'العاجي الدافئ',   bg: '#f7f5f2', primary: '#b45309' },
-    { id: 'royal-indigo',   label: 'البنفسجي العصري', bg: '#f5f6fb', primary: '#4f46e5' },
-    { id: 'midnight-slate', label: 'الليلي العميق',   bg: '#0b1120', primary: '#3b82f6' },
-    { id: 'obsidian-gold',  label: 'الفحمي الذهبي',   bg: '#111113', primary: '#d97706' }
+    { id: 'executive-blue', label: 'الأزرق التنفيذي', bg: '#f4f7fb', primary: '#2563eb' },
+    { id: 'royal-indigo',   label: 'البنفسجي العصري', bg: '#f5f6fb', primary: '#4f46e5' }
   ];
 
   const ACCENT_OPTIONS = [
-    { id: 'default', label: 'لون الثيم الافتراضي', color: '' },
+    { id: 'emerald', label: 'أخضر (افتراضي)', color: '#059669' },
+    { id: 'default', label: 'لون الثيم الأصلي', color: '' },
     { id: 'blue',    label: 'أزرق',    color: '#2563eb' },
-    { id: 'emerald', label: 'أخضر',    color: '#059669' },
     { id: 'amber',   label: 'كهرماني / ذهبي', color: '#d97706' },
     { id: 'crimson', label: 'عنّابي',  color: '#be123c' },
     { id: 'violet',  label: 'بنفسجي',  color: '#7c3aed' }
@@ -190,8 +188,8 @@
   function resetPrefs() {
     prefs = { ...DEFAULT_PREFS, hiddenSections: [] };
     savePrefs();
-    if (typeof window.applyAdminThemeId === 'function') window.applyAdminThemeId('executive-blue');
-    if (typeof window.applyAdminAccent === 'function') window.applyAdminAccent('default');
+    if (typeof window.applyAdminThemeId === 'function') window.applyAdminThemeId('warm-paper');
+    if (typeof window.applyAdminAccent === 'function') window.applyAdminAccent('emerald');
     if (typeof window.applyAdminRadius === 'function') window.applyAdminRadius('soft');
     applyPrefs();
     showMiniToast('تمت إعادة إعدادات العرض والثيمات للوضع الافتراضي');
@@ -260,10 +258,10 @@
       btn.classList.toggle('active', btn.getAttribute('data-ds-density') === prefs.density);
     });
 
-    // 6 Preset Themes
+    // Preset Light Themes (4)
     const curTheme = typeof window.getAdminThemeId === 'function'
       ? window.getAdminThemeId()
-      : (document.documentElement.getAttribute('data-theme-id') || 'executive-blue');
+      : (document.documentElement.getAttribute('data-theme-id') || 'warm-paper');
     drawer.querySelectorAll('[data-ds-theme-id]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-ds-theme-id') === curTheme);
     });
@@ -271,7 +269,7 @@
     // Accent color
     const curAccent = typeof window.getAdminAccent === 'function'
       ? window.getAdminAccent()
-      : (document.documentElement.getAttribute('data-accent') || 'default');
+      : (document.documentElement.getAttribute('data-accent') || 'emerald');
     drawer.querySelectorAll('[data-ds-accent]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-ds-accent') === curAccent);
     });
