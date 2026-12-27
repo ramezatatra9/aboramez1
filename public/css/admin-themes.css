@@ -2535,3 +2535,142 @@ button.hm-kpi-tile:hover {
   opacity: 0.86;
 }
 
+/* ─── Warm Ivory & Emerald PIN Lock Screen Restyle (No Dark Mode) ─── */
+#pinLockScreen .pin-lock-container {
+  background: rgba(255, 253, 250, 0.92) !important;
+  border: 1px solid #dfd6ca !important;
+  box-shadow: 0 24px 60px -18px rgba(39, 33, 26, 0.16), 0 4px 14px -4px rgba(5, 150, 105, 0.08) !important;
+  border-radius: 26px !important;
+  padding: 2rem 1.75rem 1.6rem !important;
+  color: #27211a !important;
+}
+
+#pinLockScreen .pin-brand-title {
+  color: #27211a !important;
+}
+
+#pinLockScreen .pin-brand-sub {
+  color: #6b5e4f !important;
+}
+
+#pinLockScreen .pin-brand-icon {
+  background: #059669 !important;
+  box-shadow: 0 10px 24px -6px rgba(5, 150, 105, 0.42) !important;
+}
+
+#pinLockScreen .pin-user-pill {
+  background: #f3efe9 !important;
+  border: 1px solid #dfd6ca !important;
+  color: #4c4237 !important;
+}
+
+#pinLockScreen .pin-user-pill.active {
+  background: #059669 !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px -4px rgba(5, 150, 105, 0.4) !important;
+}
+
+#pinLockScreen .pin-dot {
+  border-color: #c8bba9 !important;
+  background: #f7f5f2 !important;
+}
+
+#pinLockScreen .pin-dot.pin-dot-filled {
+  background: #059669 !important;
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.18) !important;
+}
+
+#pinLockScreen .pin-dot.pin-dot-error {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+
+#pinLockScreen .pin-key {
+  background: #fffdfa !important;
+  border: 1px solid #dfd6ca !important;
+  color: #27211a !important;
+  box-shadow: 0 2px 6px rgba(39, 33, 26, 0.05) !important;
+  transition: background 0.14s ease, transform 0.09s ease, border-color 0.14s ease !important;
+}
+
+#pinLockScreen .pin-key:hover {
+  background: #ecfdf5 !important;
+  border-color: rgba(5, 150, 105, 0.4) !important;
+}
+
+#pinLockScreen .pin-key:active {
+  transform: scale(0.95) !important;
+  background: #d1fae5 !important;
+}
+
+#pinLockScreen .pin-key .k-num {
+  color: #27211a !important;
+  font-variant-numeric: tabular-nums;
+}
+
+#pinLockScreen .pin-key .k-sub {
+  color: #766959 !important;
+}
+
+#pinLockScreen .pin-key-del {
+  background: #f3efe9 !important;
+  color: #4c4237 !important;
+}
+
+@keyframes admPinShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+}
+
+#pinLockScreen .pin-dots-row:has(.pin-dot-error) {
+  animation: admPinShake 0.36s ease;
+}
+
+/* ─── Global Tabular Numerals for Financial Tables & KPIs ─── */
+.items-table td,
+.stat-value,
+.kpi-value,
+.badge,
+.inv-number-badge,
+.price-val,
+.total-val,
+.today-summary-val {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Unified Clean Empty State ─── */
+.adm-empty-state,
+.empty-state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2.5rem 1.25rem;
+  border: 1.5px dashed var(--adm-border-strong);
+  border-radius: var(--adm-radius-lg);
+  background: var(--adm-bg-subtle);
+  color: var(--adm-text-muted);
+  gap: 0.5rem;
+}
+
+.adm-empty-state strong,
+.empty-state-box strong {
+  color: var(--adm-text);
+  font-size: 0.98rem;
+}
+
+/* ─── Accessibility: Reduced Motion Support in Admin ─── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+

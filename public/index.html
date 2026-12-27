@@ -53,13 +53,14 @@
   <!-- Critical Anti-Leak Shield: Completely blocks any page rendering before PIN authentication -->
   <style id="criticalAuthShield">
     body.auth-locked {
-      background: radial-gradient(circle at 50% 20%, #1e3a5f 0%, #0f172a 75%, #020617 100%) !important;
+      background: radial-gradient(circle at 50% 18%, rgba(5, 150, 105, 0.14) 0%, #f7f5f2 52%, #ece5da 100%) !important;
       overflow-y: auto !important;
       -webkit-overflow-scrolling: touch !important;
       user-select: none !important;
       min-height: 100vh !important;
       min-height: 100dvh !important;
       margin: 0 !important;
+      color: #27211a !important;
     }
     body.auth-locked > *:not(#pinLockScreen) {
       display: none !important;
@@ -69,7 +70,7 @@
       position: fixed;
       inset: 0;
       z-index: 100000;
-      background: radial-gradient(circle at 50% 20%, #1e3a5f 0%, #0f172a 75%, #020617 100%);
+      background: radial-gradient(circle at 50% 18%, rgba(5, 150, 105, 0.14) 0%, #f7f5f2 52%, #ece5da 100%);
       display: flex;
       flex-direction: column;
       align-items: center;
