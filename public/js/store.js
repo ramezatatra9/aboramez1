@@ -215,6 +215,7 @@
         renderBrandsSection();
         renderFooterCategories();
         applyFiltersAndSort();
+        applySeoLandingContext();
         renderCompareBar();
         updateSmartFloatingWa();
         checkSharedCartFromUrl();
@@ -228,6 +229,53 @@
     } finally {
       observeReveals();
     }
+  }
+
+  function applySeoLandingContext() {
+    const ctx = window.__SEO_LANDING__;
+    if (!ctx || typeof ctx !== 'object') return;
+    if (ctx.category) {
+      const catLower = String(ctx.category).toLowerCase();
+      const matchedCat = categoriesList.find(c => String(c.name || '').toLowerCase() === catLower)
+        || categoriesList.find(c => String(c.name || '').toLowerCase().includes(catLower));
+      activeCategory = matchedCat ? matchedCat.name : ctx.category;
+    }
+    if (ctx.brand) {
+      const brandLower = String(ctx.brand).toLowerCase();
+      const matchedBrand = brandsList.find(b => String(b.name || '').toLowerCase() === brandLower)
+        || brandsList.find(b => String(b.name || '').toLowerCase().includes(brandLower));
+      activeBrand = matchedBrand ? matchedBrand.name : ctx.brand;
+    }
+    const productsSec = document.getElementById('productsSection');
+    if (productsSec) {
+      let bcNav = document.getElementById('seoBreadcrumbNav');
+      if (!bcNav && Array.isArray(ctx.breadcrumbs) && ctx.breadcrumbs.length) {
+        bcNav = document.createElement('nav');
+        bcNav.id = 'seoBreadcrumbNav';
+        bcNav.className = 'seo-breadcrumb-bar container';
+        bcNav.setAttribute('aria-label', 'مسار التنقل');
+        bcNav.innerHTML = ctx.breadcrumbs.map((b, i) => {
+          const isLast = i === ctx.breadcrumbs.length - 1;
+          return (i > 0 ? '<span class="bc-sep">/</span>' : '')
+            + (isLast
+                ? `<span class="bc-current">${escapeHtml(b.name)}</span>`
+                : `<a href="${escapeAttr(b.url)}">${escapeHtml(b.name)}</a>`);
+        }).join('');
+        productsSec.prepend(bcNav);
+      }
+      if (ctx.title) {
+        setText('productsHeadingTitle', ctx.title);
+      }
+      if (ctx.description) {
+        setText('productsSubtitle', ctx.description);
+      }
+    }
+    renderCategoriesSection();
+    renderBrandsSection();
+    applyFiltersAndSort();
+    setTimeout(() => {
+      productsSec?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 180);
   }
 
   function showCatalogErrorState() {

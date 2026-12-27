@@ -5145,14 +5145,120 @@ function buildStoreSeoHeadHtml(req) {
   ].filter(Boolean).join('\n  ');
 }
 
-function renderStoreHtmlWithSeo(req, res, statusCode = 200) {
+const CATEGORY_SEO_SLUGS = [
+  { slug: 'refrigerators', match: ['ثلاجات', 'برادات', 'ثلاجة', 'براد', 'refrigerator', 'fridge'], label: 'ثلاجات وبرادات' },
+  { slug: 'freezers', match: ['فريزر', 'مجمد', 'freezer'], label: 'فريزرات ومجمدات' },
+  { slug: 'washing-machines', match: ['غسالات', 'غسالة', 'washer'], label: 'غسالات ملابس' },
+  { slug: 'dryers', match: ['نشافات', 'نشافة', 'مجفف', 'dryer'], label: 'نشافات ومجففات' },
+  { slug: 'dishwashers', match: ['جلايات', 'جلاية', 'صحون', 'dishwasher'], label: 'جلايات صحون' },
+  { slug: 'tvs', match: ['شاشات', 'تلفزيون', 'شاشة', 'tv'], label: 'شاشات وتلفزيونات' },
+  { slug: 'air-conditioners', match: ['مكيفات', 'مكيف', 'كنديشن', 'تكييف', 'ac'], label: 'مكيفات وتبريد' },
+  { slug: 'ovens-stoves', match: ['طباخات', 'غازات', 'غاز', 'فرن', 'أفران', 'stove', 'oven'], label: 'طباخات وغازات وأفران' },
+  { slug: 'microwaves', match: ['مايكروويف', 'مايكرويف', 'ميكروويف', 'microwave'], label: 'مايكروويف' },
+  { slug: 'vacuums', match: ['مكانس', 'مكنسة', 'vacuum'], label: 'مكانس كهربائية' },
+  { slug: 'small-appliances', match: ['صغيرة', 'خلاط', 'مكواة', 'غلاية', 'قلاية'], label: 'أجهزة منزلية صغيرة' }
+];
+
+function slugifySeoSegment(val) {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^\u0600-\u06FFa-z0-9-]/g, '');
+}
+
+function getCategorySlug(catName) {
+  const lower = String(catName || '').toLowerCase();
+  const hit = CATEGORY_SEO_SLUGS.find(c => c.match.some(k => lower.includes(k)));
+  return hit ? hit.slug : slugifySeoSegment(catName);
+}
+
+function resolveCategoryFromSlug(rawSlug, availableCategories) {
+  const decoded = decodeURIComponent(String(rawSlug || '')).trim();
+  const lower = decoded.toLowerCase();
+  const slugDef = CATEGORY_SEO_SLUGS.find(c => c.slug === lower);
+  if (slugDef) {
+    const matchedReal = (availableCategories || []).find(cat =>
+      slugDef.match.some(k => String(cat || '').toLowerCase().includes(k))
+    );
+    return { name: matchedReal || slugDef.label, slug: slugDef.slug, filterValue: matchedReal || slugDef.match[0] };
+  }
+  const exact = (availableCategories || []).find(cat =>
+    String(cat || '').toLowerCase() === lower || slugifySeoSegment(cat) === lower
+  );
+  return { name: exact || decoded.replace(/-/g, ' '), slug: getCategorySlug(exact || decoded), filterValue: exact || decoded.replace(/-/g, ' ') };
+}
+
+function resolveBrandFromSlug(rawSlug, availableBrands) {
+  const decoded = decodeURIComponent(String(rawSlug || '')).trim();
+  const lower = decoded.toLowerCase();
+  const exact = (availableBrands || []).find(b =>
+    String(b || '').toLowerCase() === lower || slugifySeoSegment(b) === lower
+  );
+  const label = exact || (decoded.length <= 3 ? decoded.toUpperCase() : decoded.replace(/-/g, ' '));
+  return { name: label, slug: slugifySeoSegment(label), filterValue: label };
+}
+
+function renderStoreHtmlWithSeo(req, res, statusCode = 200, landingContext = null) {
   try {
     const filePath = path.join(__dirname, 'public', 'store.html');
-    const rawHtml = fs.readFileSync(filePath, 'utf8');
-    const seoBlock = buildStoreSeoHeadHtml(req);
-    const html = rawHtml.includes('<!-- SEO_HEAD_INJECT -->')
-      ? rawHtml.replace('<!-- SEO_HEAD_INJECT -->', seoBlock)
-      : rawHtml.replace('</head>', `  ${seoBlock}\n</head>`);
+    let html = fs.readFileSync(filePath, 'utf8');
+    let seoBlock = buildStoreSeoHeadHtml(req);
+
+    if (landingContext) {
+      const origin = getPublicStoreOrigin(req);
+      const settings = (typeof dataStore.getSettings === 'function' ? dataStore.getSettings() : {}) || {};
+      const storeConfig = (typeof dataStore.getStoreConfig === 'function' ? dataStore.getStoreConfig() : {}) || {};
+      const companyName = settings.companyName || 'شركة أبو رامز للأجهزة الكهربائية';
+      const address = (storeConfig.storeSettings && storeConfig.storeSettings.address) || settings.companyAddress || 'يعبد - جنين';
+      const canonicalUrl = `${origin}${landingContext.path}`;
+
+      const pageTitle = landingContext.title || `${companyName}`;
+      const pageDesc = landingContext.description || `تصفّح أحدث الأجهزة الأصلية في ${companyName} (${address}) مع كفالة رسمية وتوصيل سريع والدفع عند الاستلام.`;
+
+      html = html
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeXml(pageTitle)}</title>`)
+        .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeXml(pageDesc)}">`)
+        .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${escapeXml(pageTitle)}">`)
+        .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${escapeXml(pageDesc)}">`);
+
+      const breadcrumbLd = {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: (landingContext.breadcrumbs || []).map((b, i) => ({
+          '@type': 'ListItem',
+          position: i + 1,
+          name: b.name,
+          item: b.url.startsWith('http') ? b.url : `${origin}${b.url}`
+        }))
+      };
+
+      const landingPayloadJson = JSON.stringify({
+        type: landingContext.type,
+        category: landingContext.category || '',
+        brand: landingContext.brand || '',
+        title: landingContext.heading || pageTitle,
+        description: pageDesc,
+        breadcrumbs: landingContext.breadcrumbs || []
+      }).replace(/</g, '\\u003c');
+
+      const ogImgUrl = `${origin}/og-image.png?title=${encodeURIComponent(landingContext.heading || pageTitle)}&subtitle=${encodeURIComponent(address + ' • كفالة رسمية وتوصيل سريع')}`;
+      seoBlock = [
+        `<link rel="canonical" href="${escapeXml(canonicalUrl)}">`,
+        `<meta property="og:url" content="${escapeXml(canonicalUrl)}">`,
+        `<meta property="og:image" content="${escapeXml(ogImgUrl)}">`,
+        `<meta property="og:image:width" content="1200">`,
+        `<meta property="og:image:height" content="630">`,
+        `<meta name="twitter:card" content="summary_large_image">`,
+        `<meta name="twitter:image" content="${escapeXml(ogImgUrl)}">`,
+        getSafeJsonLdScript(breadcrumbLd),
+        `<script>window.__SEO_LANDING__ = ${landingPayloadJson};</script>`
+      ].join('\n  ');
+    }
+
+    html = html.includes('<!-- SEO_HEAD_INJECT -->')
+      ? html.replace('<!-- SEO_HEAD_INJECT -->', seoBlock)
+      : html.replace('</head>', `  ${seoBlock}\n</head>`);
     res.status(statusCode).setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.send(html);
   } catch (err) {
@@ -5160,6 +5266,69 @@ function renderStoreHtmlWithSeo(req, res, statusCode = 200) {
     return res.status(statusCode).sendFile(path.join(__dirname, 'public', 'store.html'));
   }
 }
+
+// صفحات الهبوط المخصصة للأقسام والماركات لتصدر نتائج بحث Google المحلية (مثل ثلاجات LG في جنين/يعبد)
+app.get('/category/:categorySlug/brand/:brandSlug', async (req, res) => {
+  const products = (typeof dataStore.getProductsAsync === 'function' ? await dataStore.getProductsAsync() : dataStore.getProducts()) || [];
+  const cats = Array.from(new Set(products.map(p => p && p.category).filter(Boolean)));
+  const brands = Array.from(new Set(products.map(p => p && p.brand).filter(Boolean)));
+  const catInfo = resolveCategoryFromSlug(req.params.categorySlug, cats);
+  const brandInfo = resolveBrandFromSlug(req.params.brandSlug, brands);
+  const heading = `${catInfo.name} ${brandInfo.name}`;
+  return renderStoreHtmlWithSeo(req, res, 200, {
+    type: 'category_brand',
+    path: `/category/${encodeURIComponent(req.params.categorySlug)}/brand/${encodeURIComponent(req.params.brandSlug)}`,
+    category: catInfo.filterValue,
+    brand: brandInfo.filterValue,
+    heading,
+    title: `${heading} في جنين ويعبد بأفضل الأسعار | شركة أبو رامز للأجهزة الكهربائية`,
+    description: `تسوّق أحدث موديلات ${heading} الأصلية في جنين ويعبد وكافة مناطق فلسطين. أسعار محدثة، كفالة رسمية معتمدة، توصيل سريع والدفع عند الاستلام من معرض أبو رامز.`,
+    breadcrumbs: [
+      { name: 'الرئيسية', url: '/' },
+      { name: catInfo.name, url: `/category/${encodeURIComponent(req.params.categorySlug)}` },
+      { name: brandInfo.name, url: `/category/${encodeURIComponent(req.params.categorySlug)}/brand/${encodeURIComponent(req.params.brandSlug)}` }
+    ]
+  });
+});
+
+app.get('/category/:categorySlug', async (req, res) => {
+  const products = (typeof dataStore.getProductsAsync === 'function' ? await dataStore.getProductsAsync() : dataStore.getProducts()) || [];
+  const cats = Array.from(new Set(products.map(p => p && p.category).filter(Boolean)));
+  const catInfo = resolveCategoryFromSlug(req.params.categorySlug, cats);
+  return renderStoreHtmlWithSeo(req, res, 200, {
+    type: 'category',
+    path: `/category/${encodeURIComponent(req.params.categorySlug)}`,
+    category: catInfo.filterValue,
+    brand: '',
+    heading: `${catInfo.name}`,
+    title: `${catInfo.name} في جنين ويعبد | شركة أبو رامز للأجهزة الكهربائية`,
+    description: `اكتشف تشكيلة ${catInfo.name} الأصلية بأفضل الأسعار في جنين ويعبد وكافة مدن فلسطين. كفالة رسمية، فحص قبل التسليم، توصيل مباشر والدفع عند الاستلام.`,
+    breadcrumbs: [
+      { name: 'الرئيسية', url: '/' },
+      { name: catInfo.name, url: `/category/${encodeURIComponent(req.params.categorySlug)}` }
+    ]
+  });
+});
+
+app.get('/brand/:brandSlug', async (req, res) => {
+  const products = (typeof dataStore.getProductsAsync === 'function' ? await dataStore.getProductsAsync() : dataStore.getProducts()) || [];
+  const brands = Array.from(new Set(products.map(p => p && p.brand).filter(Boolean)));
+  const brandInfo = resolveBrandFromSlug(req.params.brandSlug, brands);
+  return renderStoreHtmlWithSeo(req, res, 200, {
+    type: 'brand',
+    path: `/brand/${encodeURIComponent(req.params.brandSlug)}`,
+    category: '',
+    brand: brandInfo.filterValue,
+    heading: `أجهزة ${brandInfo.name}`,
+    title: `أجهزة ${brandInfo.name} الأصلية في جنين ويعبد | شركة أبو رامز للأجهزة الكهربائية`,
+    description: `تصفّح كافة أجهزة ماركة ${brandInfo.name} العالمية في معرض أبو رامز (يعبد - جنين): ثلاجات، غسالات، شاشات ومكيفات بكفالة رسمية وتوصيل سريع والدفع عند الاستلام.`,
+    breadcrumbs: [
+      { name: 'الرئيسية', url: '/' },
+      { name: 'الماركات', url: '/#brandsSection' },
+      { name: brandInfo.name, url: `/brand/${encodeURIComponent(req.params.brandSlug)}` }
+    ]
+  });
+});
 
 // ملف robots.txt لتحسين الأرشفة وحماية المسارات الإدارية
 app.get('/robots.txt', (req, res) => {
@@ -5169,6 +5338,8 @@ app.get('/robots.txt', (req, res) => {
     'Allow: /',
     'Allow: /store',
     'Allow: /shop',
+    'Allow: /category/',
+    'Allow: /brand/',
     'Allow: /p/',
     'Allow: /product/',
     'Disallow: /admin',
@@ -5187,7 +5358,7 @@ app.get('/robots.txt', (req, res) => {
   res.send(body);
 });
 
-// ملف sitemap.xml ديناميكي يشمل الصفحة الرئيسية وجميع المنتجات المعروضة للزبائن
+// ملف sitemap.xml ديناميكي يشمل الصفحة الرئيسية والأقسام والماركات وجميع المنتجات المعروضة للزبائن
 app.get('/sitemap.xml', async (req, res) => {
   try {
     const origin = getPublicStoreOrigin(req);
@@ -5202,18 +5373,42 @@ app.get('/sitemap.xml', async (req, res) => {
       `  <url>\n    <loc>${escapeXml(origin + '/')}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`
     ];
 
-    products
-      .filter(p => p && p.name && !p.isSuspended && ((parseInt(p.stock) || 0) > 0 || manualShowSet.has(String(p.id))))
-      .forEach(p => {
-        const lastModRaw = p.updatedAt || p.lastStockUpdate || p.createdAt || '';
-        const lastMod = lastModRaw && !isNaN(Date.parse(lastModRaw))
-          ? new Date(lastModRaw).toISOString().split('T')[0]
-          : today;
-        const loc = `${origin}/p/${encodeURIComponent(p.id)}`;
-        urls.push(
-          `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.8</priority>\n  </url>`
-        );
-      });
+    const activeProducts = products.filter(p => p && p.name && !p.isSuspended && ((parseInt(p.stock) || 0) > 0 || manualShowSet.has(String(p.id))));
+
+    // Category landing pages
+    const catSlugSet = new Set();
+    activeProducts.forEach(p => {
+      if (p.category) catSlugSet.add(getCategorySlug(p.category));
+    });
+    catSlugSet.forEach(slug => {
+      if (!slug) return;
+      urls.push(
+        `  <url>\n    <loc>${escapeXml(origin + '/category/' + encodeURIComponent(slug))}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.9</priority>\n  </url>`
+      );
+    });
+
+    // Brand landing pages
+    const brandSlugSet = new Set();
+    activeProducts.forEach(p => {
+      if (p.brand && p.brand !== 'عام' && p.brand !== 'أخرى') brandSlugSet.add(slugifySeoSegment(p.brand));
+    });
+    brandSlugSet.forEach(slug => {
+      if (!slug) return;
+      urls.push(
+        `  <url>\n    <loc>${escapeXml(origin + '/brand/' + encodeURIComponent(slug))}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>`
+      );
+    });
+
+    activeProducts.forEach(p => {
+      const lastModRaw = p.updatedAt || p.lastStockUpdate || p.createdAt || '';
+      const lastMod = lastModRaw && !isNaN(Date.parse(lastModRaw))
+        ? new Date(lastModRaw).toISOString().split('T')[0]
+        : today;
+      const loc = `${origin}/p/${encodeURIComponent(p.id)}`;
+      urls.push(
+        `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${lastMod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.8</priority>\n  </url>`
+      );
+    });
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
