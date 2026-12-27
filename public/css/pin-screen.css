@@ -1,0 +1,713 @@
+/* ═══════════════════════════════════════════════════════════════════
+   شاشة تسجيل الدخول الآمن (PIN) — تصميم هادئ ومريح ومتناغم مع هوية النظام
+   Warm Linen + Soft Sage/Emerald — Single Source of Truth (Zero Conflicts)
+   ═══════════════════════════════════════════════════════════════════ */
+
+#pinLockScreen {
+  --pin-bg: #f6f3ee;
+  --pin-bg-accent: rgba(4, 120, 87, 0.055);
+  --pin-card-bg: #fffefd;
+  --pin-side-bg: #f1ede6;
+  --pin-surface: #faf8f4;
+  --pin-surface-hover: #f2f7f4;
+  --pin-surface-active: #e2f1ea;
+  --pin-border: #e5ddd2;
+  --pin-border-strong: #d4c9ba;
+  --pin-text: #1f2421;
+  --pin-text-secondary: #525954;
+  --pin-text-muted: #767b75;
+  --pin-accent: #047857;
+  --pin-accent-hover: #065f46;
+  --pin-accent-soft: rgba(4, 120, 87, 0.1);
+  --pin-danger: #b91c1c;
+  --pin-danger-soft: #fef2f2;
+  --pin-danger-border: #fecaca;
+  --pin-warning: #92400e;
+  --pin-warning-soft: #fffbeb;
+  --pin-warning-border: #fde68a;
+  --pin-shadow: 0 24px 60px -24px rgba(31, 36, 33, 0.16), 0 4px 16px -6px rgba(31, 36, 33, 0.06);
+
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: clamp(1rem, 3vw, 2rem) clamp(0.75rem, 3vw, 1.5rem) calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  user-select: none;
+  direction: rtl;
+  color: var(--pin-text);
+  background:
+    radial-gradient(ellipse 68% 55% at 80% 15%, var(--pin-bg-accent) 0%, transparent 70%),
+    radial-gradient(ellipse 55% 45% at 15% 88%, rgba(180, 154, 118, 0.09) 0%, transparent 70%),
+    var(--pin-bg);
+  transition: opacity 0.22s ease;
+}
+
+#pinLockScreen.pin-hidden {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* البطاقة الرئيسية — تقسيم مريح على الشاشات الكبيرة */
+#pinLockScreen .pin-lock-container {
+  width: 100%;
+  max-width: 820px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.92fr) minmax(300px, 1.08fr);
+  background: var(--pin-card-bg);
+  border: 1px solid var(--pin-border);
+  border-radius: 28px;
+  box-shadow: var(--pin-shadow);
+  overflow: hidden;
+  text-align: right;
+  padding: 0;
+}
+
+/* ─── اللوحة اليمنى: الهوية التجارية الهادئة ─── */
+#pinLockScreen .pin-brand-panel {
+  background:
+    radial-gradient(circle at 20% 12%, rgba(4, 120, 87, 0.07) 0%, transparent 55%),
+    var(--pin-side-bg);
+  border-left: 1px solid var(--pin-border);
+  padding: 2.5rem 2rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.75rem;
+}
+
+#pinLockScreen .pin-brand-header {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+/* إطار شعار أسود مطفي متناغم مع الشعار الأبيض بدون تضارب مع الأخضر */
+#pinLockScreen .pin-brand-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  background: #000000;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.32);
+  flex-shrink: 0;
+}
+
+#pinLockScreen .pin-brand-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+#pinLockScreen .pin-brand-title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--pin-text);
+  letter-spacing: -0.02em;
+}
+
+#pinLockScreen .pin-brand-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--pin-text-secondary);
+  line-height: 1.5;
+}
+
+#pinLockScreen .pin-brand-features {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+#pinLockScreen .pin-brand-features li {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--pin-text-secondary);
+  line-height: 1.4;
+}
+
+#pinLockScreen .pin-feature-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  background: var(--pin-accent-soft);
+  color: var(--pin-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+#pinLockScreen .pin-security-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.48rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(255, 254, 253, 0.72);
+  border: 1px solid var(--pin-border);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--pin-text-secondary);
+  width: fit-content;
+}
+
+#pinLockScreen .pin-security-badge svg {
+  width: 15px;
+  height: 15px;
+  color: var(--pin-accent);
+  flex-shrink: 0;
+}
+
+/* ─── اللوحة اليسرى: إدخال الرمز ولوحة الأرقام ─── */
+#pinLockScreen .pin-entry-panel {
+  padding: 2.25rem 2.2rem 1.85rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--pin-card-bg);
+}
+
+#pinLockScreen .pin-entry-head {
+  text-align: center;
+  margin-bottom: 0.9rem;
+}
+
+#pinLockScreen .pin-entry-heading {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--pin-text);
+  letter-spacing: -0.01em;
+}
+
+#pinLockScreen .pin-entry-desc {
+  margin: 0.3rem 0 0;
+  font-size: 0.82rem;
+  color: var(--pin-text-muted);
+  font-weight: 500;
+}
+
+/* أزرار التبديل بين المستخدمين (تبقى مخفية إلا إذا فعّلها JS) */
+#pinLockScreen .pin-user-pills {
+  display: flex;
+  gap: 0.35rem;
+  background: var(--pin-side-bg);
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--pin-border);
+  margin-bottom: 0.85rem;
+  width: 100%;
+  max-width: 286px;
+}
+
+#pinLockScreen .pin-user-pill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--pin-text-secondary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#pinLockScreen .pin-user-pill.active {
+  background: var(--pin-card-bg);
+  color: var(--pin-accent);
+  box-shadow: 0 2px 8px rgba(31, 36, 33, 0.08);
+}
+
+/* شريط رسالة الحالة / الخطأ */
+#pinLockScreen .pin-role-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 26px;
+  margin-bottom: 0.9rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--pin-text-secondary);
+  text-align: center;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+#pinLockScreen .pin-role-hint.is-error {
+  color: var(--pin-danger);
+  background: var(--pin-danger-soft);
+}
+
+#pinLockScreen .pin-role-hint.is-success {
+  color: var(--pin-accent);
+  background: var(--pin-accent-soft);
+}
+
+#pinLockScreen .pin-role-hint.is-loading {
+  color: var(--pin-text-secondary);
+  background: var(--pin-side-bg);
+}
+
+/* مؤشرات أرقام PIN — مربعات ناعمة مريحة للعين */
+#pinLockScreen .pin-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  direction: ltr;
+  margin-bottom: 1.45rem;
+  min-height: 44px;
+}
+
+#pinLockScreen .pin-dot {
+  width: 42px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--pin-surface);
+  border: 1.5px solid var(--pin-border-strong);
+  position: relative;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+#pinLockScreen .pin-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: transparent;
+  transform: scale(0.3);
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.16s ease;
+}
+
+#pinLockScreen .pin-dot.pin-dot-filled {
+  background: var(--pin-surface-hover);
+  border-color: var(--pin-accent);
+  box-shadow: 0 0 0 3px var(--pin-accent-soft);
+  transform: translateY(-1px);
+}
+
+#pinLockScreen .pin-dot.pin-dot-filled::after {
+  background: var(--pin-accent);
+  transform: scale(1);
+}
+
+#pinLockScreen .pin-dot.pin-dot-success {
+  background: #ecfdf5;
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+}
+
+#pinLockScreen .pin-dot.pin-dot-success::after {
+  background: #059669;
+  transform: scale(1.08);
+}
+
+#pinLockScreen .pin-dot.pin-dot-error {
+  background: var(--pin-danger-soft);
+  border-color: var(--pin-danger);
+  box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.12);
+}
+
+#pinLockScreen .pin-dot.pin-dot-error::after {
+  background: var(--pin-danger);
+  transform: scale(1);
+}
+
+/* لوحة الأرقام — مستطيلات دائرية مريحة وثابتة */
+#pinLockScreen .pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  direction: ltr;
+  gap: 0.62rem;
+  width: 100%;
+  max-width: 288px;
+  margin: 0 auto 1.25rem;
+}
+
+#pinLockScreen .pin-key {
+  height: 58px;
+  min-height: 56px;
+  aspect-ratio: auto;
+  border-radius: 15px;
+  background: var(--pin-surface);
+  border: 1px solid var(--pin-border);
+  color: var(--pin-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 1px 2px rgba(31, 36, 33, 0.04);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.09s ease, box-shadow 0.14s ease;
+}
+
+#pinLockScreen .pin-key:hover {
+  background: var(--pin-surface-hover);
+  border-color: rgba(4, 120, 87, 0.34);
+  box-shadow: 0 4px 12px -4px rgba(4, 120, 87, 0.12);
+}
+
+#pinLockScreen .pin-key:active {
+  background: var(--pin-surface-active);
+  border-color: var(--pin-accent);
+  transform: scale(0.96);
+}
+
+#pinLockScreen .pin-key:focus-visible {
+  outline: 2px solid var(--pin-accent);
+  outline-offset: 2px;
+}
+
+#pinLockScreen .pin-key .k-num {
+  font-size: 1.42rem;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--pin-text);
+  font-variant-numeric: tabular-nums;
+}
+
+#pinLockScreen .pin-key .k-sub {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--pin-text-muted);
+  line-height: 1;
+}
+
+#pinLockScreen .pin-key-clear,
+#pinLockScreen .pin-key-del {
+  background: var(--pin-side-bg);
+  border-color: var(--pin-border);
+  color: var(--pin-text-secondary);
+}
+
+#pinLockScreen .pin-key-clear:hover {
+  background: var(--pin-danger-soft);
+  border-color: var(--pin-danger-border);
+  color: var(--pin-danger);
+}
+
+#pinLockScreen .pin-key-clear .k-clear {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: inherit;
+}
+
+#pinLockScreen .pin-key-del {
+  font-size: 1.25rem;
+}
+
+#pinLockScreen .pin-key-del:hover {
+  background: #ebe4d9;
+  border-color: var(--pin-border-strong);
+  color: var(--pin-text);
+}
+
+/* لوحة الجهاز غير المعتمد / المحظور — متناغمة مع الثيم الدافئ الفاتح */
+#pinLockScreen .pin-device-panel {
+  width: 100%;
+  max-width: 310px;
+  text-align: center;
+  background: var(--pin-warning-soft);
+  border: 1px solid var(--pin-warning-border);
+  border-radius: 18px;
+  padding: 1.35rem 1.15rem;
+  margin-bottom: 1rem;
+  color: var(--pin-text);
+}
+
+#pinLockScreen .pin-device-panel.is-blocked {
+  background: var(--pin-danger-soft);
+  border-color: var(--pin-danger-border);
+}
+
+#pinLockScreen .pin-device-icon {
+  font-size: 2.15rem;
+  line-height: 1;
+  margin-bottom: 0.55rem;
+}
+
+#pinLockScreen .pin-device-title {
+  margin: 0 0 0.45rem;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--pin-warning);
+  line-height: 1.4;
+}
+
+#pinLockScreen .pin-device-panel.is-blocked .pin-device-title {
+  color: var(--pin-danger);
+}
+
+#pinLockScreen .pin-device-desc {
+  margin: 0 0 0.9rem;
+  font-size: 0.8rem;
+  line-height: 1.65;
+  color: var(--pin-text-secondary);
+}
+
+#pinLockScreen .pin-device-meta {
+  background: var(--pin-card-bg);
+  border: 1px solid var(--pin-border);
+  border-radius: 12px;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.77rem;
+  text-align: right;
+  color: var(--pin-text-secondary);
+  margin-bottom: 0.9rem;
+  line-height: 1.8;
+}
+
+#pinLockScreen .pin-device-meta code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: var(--pin-text);
+  background: var(--pin-side-bg);
+  padding: 0.1rem 0.35rem;
+  border-radius: 6px;
+}
+
+#pinLockScreen .pin-device-check-btn {
+  width: 100%;
+  padding: 0.72rem 1rem;
+  border-radius: 12px;
+  border: none;
+  background: var(--pin-accent);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.84rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.09s ease;
+}
+
+#pinLockScreen .pin-device-check-btn:hover {
+  background: var(--pin-accent-hover);
+}
+
+#pinLockScreen .pin-device-check-btn:active {
+  transform: scale(0.98);
+}
+
+/* شارة حالة الاتصال بالخادم */
+#pinLockScreen .pin-sync-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.48rem;
+  padding: 0.42rem 0.88rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--pin-text-secondary);
+  background: var(--pin-surface);
+  border: 1px solid var(--pin-border);
+  max-width: 100%;
+  text-align: center;
+}
+
+#pinLockScreen .pin-sync-status .pin-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a8a29e;
+  flex-shrink: 0;
+}
+
+#pinLockScreen .pin-sync-status.ready {
+  color: var(--pin-accent-hover);
+  background: #f0f9f4;
+  border-color: rgba(4, 120, 87, 0.22);
+}
+
+#pinLockScreen .pin-sync-status.ready .pin-status-dot {
+  background: #059669;
+}
+
+#pinLockScreen .pin-sync-status.loading {
+  color: var(--pin-warning);
+  background: var(--pin-warning-soft);
+  border-color: var(--pin-warning-border);
+}
+
+#pinLockScreen .pin-sync-status.loading .pin-status-dot {
+  background: #d97706;
+}
+
+#pinLockScreen .pin-sync-status.error {
+  color: var(--pin-danger);
+  background: var(--pin-danger-soft);
+  border-color: var(--pin-danger-border);
+}
+
+#pinLockScreen .pin-sync-status.error .pin-status-dot {
+  background: var(--pin-danger);
+}
+
+/* حركة الاهتزاز عند إدخال رمز خاطئ */
+@keyframes pinScreenShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+#pinLockScreen .pin-shake,
+#pinLockScreen .pin-dots-row:has(.pin-dot-error) {
+  animation: pinScreenShake 0.36s ease;
+}
+
+/* ─── الهواتف والشاشات الصغيرة (أقل من 840px) ─── */
+@media (max-width: 839px) {
+  #pinLockScreen .pin-lock-container {
+    max-width: 390px;
+    grid-template-columns: 1fr;
+    border-radius: 24px;
+  }
+
+  #pinLockScreen .pin-brand-panel {
+    border-left: none;
+    border-bottom: 1px solid var(--pin-border);
+    padding: 1.45rem 1.35rem 1.25rem;
+    align-items: center;
+    text-align: center;
+    gap: 0.75rem;
+  }
+
+  #pinLockScreen .pin-brand-header {
+    align-items: center;
+    text-align: center;
+    gap: 0.6rem;
+  }
+
+  #pinLockScreen .pin-brand-icon {
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+  }
+
+  #pinLockScreen .pin-brand-title {
+    font-size: 1.22rem;
+  }
+
+  #pinLockScreen .pin-brand-sub {
+    font-size: 0.82rem;
+  }
+
+  #pinLockScreen .pin-brand-features {
+    display: none;
+  }
+
+  #pinLockScreen .pin-security-badge {
+    font-size: 0.72rem;
+    padding: 0.36rem 0.72rem;
+  }
+
+  #pinLockScreen .pin-entry-panel {
+    padding: 1.35rem 1.2rem 1.35rem;
+  }
+
+  #pinLockScreen .pin-entry-head {
+    margin-bottom: 0.65rem;
+  }
+
+  #pinLockScreen .pin-entry-heading {
+    font-size: 1.05rem;
+  }
+
+  #pinLockScreen .pin-dots-row {
+    margin-bottom: 1.15rem;
+    gap: 0.55rem;
+  }
+
+  #pinLockScreen .pin-dot {
+    width: 38px;
+    height: 40px;
+    border-radius: 11px;
+  }
+
+  #pinLockScreen .pin-keypad {
+    max-width: 276px;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+  }
+
+  #pinLockScreen .pin-key {
+    height: 54px;
+    min-height: 52px;
+    border-radius: 14px;
+  }
+}
+
+@media (max-width: 360px) {
+  #pinLockScreen {
+    padding: 0.6rem;
+  }
+
+  #pinLockScreen .pin-brand-panel {
+    padding: 1.1rem 1rem 0.95rem;
+  }
+
+  #pinLockScreen .pin-entry-panel {
+    padding: 1.05rem 0.9rem 1.1rem;
+  }
+
+  #pinLockScreen .pin-key {
+    height: 50px;
+    min-height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pinLockScreen,
+  #pinLockScreen .pin-dot,
+  #pinLockScreen .pin-dot::after,
+  #pinLockScreen .pin-key,
+  #pinLockScreen .pin-shake,
+  #pinLockScreen .pin-dots-row:has(.pin-dot-error) {
+    animation: none !important;
+    transition: none !important;
+  }
+}

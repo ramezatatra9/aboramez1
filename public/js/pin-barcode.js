@@ -577,8 +577,10 @@ function resetPinBuffer() {
   lastPinPressTime = 0;
   lastPinPressDigit = null;
   updatePinDots();
+  const hintBox = document.getElementById('pinRoleHint');
   const hintText = document.getElementById('pinRoleHintText');
   const hintIcon = document.getElementById('pinRoleHintIcon');
+  if (hintBox) hintBox.classList.remove('is-error', 'is-success', 'is-loading');
   if (hintText) { hintText.textContent = ''; hintText.style.color = ''; }
   if (hintIcon) hintIcon.textContent = '';
 }
@@ -676,9 +678,11 @@ async function verifyEnteredPin() {
   if (isVerifyingPin || !pinBuffer) return;
   isVerifyingPin = true;
 
+  const hintBox = document.getElementById('pinRoleHint');
   const hintText = document.getElementById('pinRoleHintText');
   const hintIcon = document.getElementById('pinRoleHintIcon');
-  if (hintText) { hintText.textContent = 'جاري التحقق مع الخادم...'; hintText.style.color = '#93c5fd'; }
+  if (hintBox) { hintBox.classList.remove('is-error', 'is-success'); hintBox.classList.add('is-loading'); }
+  if (hintText) { hintText.textContent = 'جاري التحقق مع الخادم...'; hintText.style.color = ''; }
   if (hintIcon) hintIcon.textContent = '⏳';
 
   try {
@@ -700,9 +704,10 @@ async function verifyEnteredPin() {
       playSuccessChime();
       if (navigator.vibrate) navigator.vibrate([30, 40, 70]);
 
+      if (hintBox) { hintBox.classList.remove('is-error', 'is-loading'); hintBox.classList.add('is-success'); }
       if (hintText) {
         hintText.textContent = `مرحباً بك: ${data.user.name} ${data.user.role === 'admin' ? '👑' : '💼'}`;
-        hintText.style.color = '#10b981';
+        hintText.style.color = '';
       }
       if (hintIcon) hintIcon.textContent = '✅';
 
@@ -738,9 +743,10 @@ async function verifyEnteredPin() {
     // رمز خاطئ
     playErrorBuzz();
     if (navigator.vibrate) navigator.vibrate([80, 50, 90]);
+    if (hintBox) { hintBox.classList.remove('is-success', 'is-loading'); hintBox.classList.add('is-error'); }
     if (hintText) {
       hintText.textContent = (data && data.error) ? data.error : 'رمز PIN غير صحيح! حاول مرة أخرى';
-      hintText.style.color = '#ef4444';
+      hintText.style.color = '';
     }
     if (hintIcon) hintIcon.textContent = '❌';
     for (let i = 0; i < Math.max(4, pinBuffer.length); i++) {
@@ -756,7 +762,8 @@ async function verifyEnteredPin() {
     }, 520);
   } catch (err) {
     playErrorBuzz();
-    if (hintText) { hintText.textContent = 'تعذر الاتصال بالخادم — حاول مجدداً'; hintText.style.color = '#ef4444'; }
+    if (hintBox) { hintBox.classList.remove('is-success', 'is-loading'); hintBox.classList.add('is-error'); }
+    if (hintText) { hintText.textContent = 'تعذر الاتصال بالخادم — حاول مجدداً'; hintText.style.color = ''; }
     if (hintIcon) hintIcon.textContent = '⚠️';
     isVerifyingPin = false;
     resetPinBuffer();
@@ -1917,19 +1924,8 @@ window.addEventListener('pagehide', () => {
   stopLiveCameraScanner();
 });
 
-// دعم لوحة المفاتيح لشاشة القفل
-document.addEventListener('keydown', (e) => {
-  const screen = document.getElementById('pinLockScreen');
-  if (!screen || screen.style.display === 'none') return;
+// مستمع لوحة المفاتيح الموحد لشاشة القفل مُعرّف في handlePinKeyboardInput أعلاه (بدون تكرار)
 
-  if (e.key >= '0' && e.key <= '9') {
-    pinKeyPress(e.key);
-  } else if (e.key === 'Backspace') {
-    pinKeyDelete();
-  } else if (e.key === 'Enter') {
-    if (pinBuffer.length >= 4) verifyEnteredPin();
-  }
-});
 
 // ─────────────────────────────────────────────
 //  [11] نظام تسجيل باركود المنتجات الذكي والشامل (Batch Registration)
