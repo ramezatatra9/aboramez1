@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "check": "node -c server.js && node -c dataStore.js && node -c authSecurity.js && node -c telegramService.js && node -c public/js/app.js && node -c public/js/store.js && node -c public/js/admin-ui.js && node -c public/js/display-settings.js && node -c public/sw.js"
+    "check": "node -c server.js && node -c dataStore.js && node -c utils/rowMappers.js && node -c utils/installmentPricing.js && node -c authSecurity.js && node -c telegramService.js && node -c public/js/modules/tafqeet.js && node -c public/js/modules/audio-synth.js && node -c public/js/modules/installment-calc.js && node -c public/js/app.js && node -c public/js/store.js && node -c public/js/admin-ui.js && node -c public/js/display-settings.js && node -c public/sw.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",

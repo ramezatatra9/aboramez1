@@ -4536,21 +4536,8 @@ function selectPaymentMethod(method) {
   calculateInstallments();
 }
 
-function getCartInstallmentCalc(items = null) {
-  const list = Array.isArray(items) ? items : (state.cart || []);
-  let baseTotal = 0;
-  let eligibleAmount = 0;
-  for (const item of list) {
-    const unitPrice = Math.max(0, parseFloat(item?.sellPrice) || 0);
-    const qty = Math.max(1, parseInt(item?.quantity, 10) || 1);
-    const lineTotal = unitPrice * qty;
-    baseTotal += lineTotal;
-    if (unitPrice > 700) eligibleAmount += lineTotal;
-  }
-  const eligible = eligibleAmount > 0;
-  const markup = eligible ? Math.max(100, Math.round((eligibleAmount * 0.10) / 50) * 50) : 0;
-  return { eligible, baseTotal, eligibleAmount, markup, totalWithMarkup: baseTotal + markup };
-}
+// getCartInstallmentCalc مُستخرجة إلى js/modules/installment-calc.js
+
 
 function calculateInstallments(passedTotal = null) {
   const currency = state.settings.currency || 'شيكل';
@@ -5721,66 +5708,9 @@ function showToast(message, type = 'info', actionText = null, actionCallback = n
 }
 
 // =============================================================
-// تفقيط الأرقام إلى كلمات باللغة العربية (Arabic Tafqeet)
+// تفقيط الأرقام إلى كلمات باللغة العربية — مُستخرجة إلى js/modules/tafqeet.js
 // =============================================================
-function tafqeetArabic(number, currency = 'شيكل') {
-  const n = Math.floor(parseFloat(number) || 0);
-  if (n <= 0) return '';
 
-  const ones = ['', 'واحد', 'اثنان', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة', 'عشرة', 'أحد عشر', 'اثنا عشر', 'ثلاثة عشر', 'أربعة عشر', 'خمسة عشر', 'ستة عشر', 'سبعة عشر', 'ثمانية عشر', 'تسعة عشر'];
-  const tens = ['', 'عشرة', 'عشرون', 'ثلاثون', 'أربعون', 'خمسون', 'ستون', 'سبعون', 'ثمانون', 'تسعون'];
-  const hundreds = ['', 'مائة', 'مئتان', 'ثلاثمائة', 'أربعمائة', 'خمسمائة', 'ستمائة', 'سبعمائة', 'ثمانمائة', 'تسعمائة'];
-
-  function convertChunk(num) {
-    let res = '';
-    const h = Math.floor(num / 100);
-    const rem = num % 100;
-    if (h > 0) {
-      res += hundreds[h];
-    }
-    if (rem > 0) {
-      if (res) res += ' و';
-      if (rem < 20) {
-        res += ones[rem];
-      } else {
-        const o = rem % 10;
-        const t = Math.floor(rem / 10);
-        if (o > 0) {
-          res += ones[o] + ' و' + tens[t];
-        } else {
-          res += tens[t];
-        }
-      }
-    }
-    return res;
-  }
-
-  let parts = [];
-  const millions = Math.floor(n / 1000000);
-  const thousands = Math.floor((n % 1000000) / 1000);
-  const remainder = n % 1000;
-
-  if (millions > 0) {
-    if (millions === 1) parts.push('مليون');
-    else if (millions === 2) parts.push('مليونان');
-    else if (millions >= 3 && millions <= 10) parts.push(convertChunk(millions) + ' ملايين');
-    else parts.push(convertChunk(millions) + ' مليون');
-  }
-
-  if (thousands > 0) {
-    if (thousands === 1) parts.push('ألف');
-    else if (thousands === 2) parts.push('ألفان');
-    else if (thousands >= 3 && thousands <= 10) parts.push(convertChunk(thousands) + ' آلاف');
-    else parts.push(convertChunk(thousands) + ' ألف');
-  }
-
-  if (remainder > 0) {
-    parts.push(convertChunk(remainder));
-  }
-
-  const result = parts.join(' و');
-  return result ? `${result} ${currency} فقط لا غير` : '';
-}
 
 // -------------------------------------------------------------
 // إدارة سندات القبض (Receipt Vouchers)
@@ -11287,55 +11217,9 @@ function closeProductDetailSheet() {
 
 
 // =============================================================
-// النظام الصوتي الذكي (Web Audio API Synthesizer - Zero External Files)
+// النظام الصوتي الذكي — مُستخرجة إلى js/modules/audio-synth.js
 // =============================================================
-let _smartAudioCtx = null;
-function getSmartAudioContext() {
-  if (!_smartAudioCtx && typeof window !== 'undefined') {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (AudioContextClass) _smartAudioCtx = new AudioContextClass();
-  }
-  if (_smartAudioCtx && _smartAudioCtx.state === 'suspended') {
-    _smartAudioCtx.resume();
-  }
-  return _smartAudioCtx;
-}
 
-function playSoundSuccess() {
-  try {
-    const ctx = getSmartAudioContext();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.07);
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.08);
-  } catch (_) {}
-}
-
-function playSoundWarning() {
-  try {
-    const ctx = getSmartAudioContext();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(320, ctx.currentTime);
-    osc.frequency.setValueAtTime(240, ctx.currentTime + 0.08);
-    gain.gain.setValueAtTime(0.14, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.16);
-  } catch (_) {}
-}
 
 // =============================================================
 // المشاركة الذكية عبر واتساب ونسخ الروابط المباشرة المعزولة للزبائن
