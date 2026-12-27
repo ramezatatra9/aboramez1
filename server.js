@@ -69,6 +69,20 @@ function formatServerDateTime(dateInput) {
   return `${day}-${month}-${year} الساعة ${hours}:${minutes} ${period}`;
 }
 
+function escapeHtmlServer(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function isValidPdfBuffer(buf) {
+  if (!buf || !Buffer.isBuffer(buf) || buf.length < 500) return false;
+  const header = buf.subarray(0, 5).toString('ascii');
+  return header === '%PDF-';
+}
+
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, UPLOADS_DIR);
@@ -473,11 +487,11 @@ app.get('/api/auth/device-telegram-action', async (req, res) => {
     });
 
     const msg = action === 'approve'
-      ? `✅ تم اعتماد الجهاز <strong>${dev.shortCode}</strong> (${dev.browser} / ${dev.os}) بنجاح!`
-      : `⛔ تم حظر الجهاز <strong>${dev.shortCode}</strong> وطرد أي جلسة له بنجاح!`;
+      ? `✅ تم اعتماد الجهاز <strong>${escapeHtmlServer(dev.shortCode)}</strong> (${escapeHtmlServer(dev.browser)} / ${escapeHtmlServer(dev.os)}) بنجاح!`
+      : `⛔ تم حظر الجهاز <strong>${escapeHtmlServer(dev.shortCode)}</strong> وطرد أي جلسة له بنجاح!`;
     return res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>حالة الجهاز</title></head><body style="font-family:sans-serif;text-align:center;padding:3rem;background:#f8fafc;color:#0f172a;"><div style="max-width:480px;margin:0 auto;background:#fff;padding:2rem;border-radius:16px;border:1px solid #cbd5e1;"><h2>${msg}</h2><p style="margin-top:1rem;color:#64748b;">يمكنك إغلاق هذه الصفحة الآن.</p></div></body></html>`);
   } catch (err) {
-    return res.status(500).send(`<html><body>Error: ${err.message}</body></html>`);
+    return res.status(500).send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>خطأ</title></head><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>حدث خطأ أثناء تنفيذ الطلب</h2><p>${escapeHtmlServer(err.message)}</p></body></html>`);
   }
 });
 
@@ -1116,6 +1130,13 @@ app.get('/api/public/store-data', async (req, res) => {
 // ================================================================
 app.post('/api/internal/orders/receive', (req, res) => {
   try {
+    const internalSecret = String(process.env.INTERNAL_SYNC_KEY || process.env.SYNC_API_KEY || '').trim();
+    if (internalSecret) {
+      const provided = req.headers['x-internal-key'] || req.headers['x-api-key'] || '';
+      if (!safeCompareSecret(provided, internalSecret)) {
+        return res.status(401).json({ success: false, error: 'غير مصرح باستدعاء المسار الداخلي' });
+      }
+    }
     const order = req.body && req.body.order;
     if (!order || !order.id) {
       return res.status(400).json({ success: false, error: 'بيانات الطلب غير صالحة' });
@@ -1613,7 +1634,7 @@ app.get(['/api/categories', '/api/public/categories'], async (req, res) => {
 });
 
 // مزامنة وجلب الأقسام والماركات الفعلية من الأصناف إلى إعدادات المتجر بنقرة واحدة
-app.post('/api/admin/store/sync-taxonomy', async (req, res) => {
+app.post('/api/admin/store/sync-taxonomy', requireAdmin, async (req, res) => {
   try {
     const target = (req.body && req.body.target) || 'all'; // 'categories' | 'brands' | 'all'
     const [currentConfig, products] = await Promise.all([
@@ -1701,7 +1722,7 @@ app.post(['/api/admin/store-config', '/api/store-config'], async (req, res) => {
 });
 
 // تحديث البيانات من Supabase يدوياً (لمزامنة التعديلات بين السيرفرات)
-app.get('/api/refresh-from-cloud', async (req, res) => {
+app.get('/api/refresh-from-cloud', requireAuth, async (req, res) => {
   try {
     const result = await dataStore.refreshFromCloud();
     res.json({ success: true, message: 'تم تحديث البيانات من Supabase بنجاح', result });
@@ -1711,7 +1732,7 @@ app.get('/api/refresh-from-cloud', async (req, res) => {
 });
 
 // 3. جلب جميع الطلبات الإلكترونية
-app.get('/api/admin/orders', async (req, res) => {
+app.get('/api/admin/orders', requireAuth, async (req, res) => {
   try {
     let orders = dataStore.getOrders();
     // إذا كانت القائمة فارغة على سيرفر الأدمن، حاول السحب الفوري من Supabase
@@ -2764,13 +2785,23 @@ app.delete('/api/receipts/:id/checks/:checkId', requireAuth, async (req, res) =>
 
 // وسيط التحقق من مفتاح الأمان (API Key Middleware)
 const SYNC_API_KEY = process.env.SYNC_API_KEY || 'shamel_sync_secret_key_2026';
+if (!process.env.SYNC_API_KEY && process.env.NODE_ENV === 'production') {
+  console.warn('⚠️ تحذير أمني: متغير البيئة SYNC_API_KEY غير مضبوط! يرجى تعيين مفتاح سري قوي في إعدادات الخادم.');
+}
+
+function safeCompareSecret(a, b) {
+  const sa = Buffer.from(String(a || ''), 'utf8');
+  const sb = Buffer.from(String(b || ''), 'utf8');
+  if (sa.length !== sb.length) return false;
+  try { return require('crypto').timingSafeEqual(sa, sb); } catch (_) { return false; }
+}
 
 function requireSyncAuth(req, res, next) {
   const providedKey = req.headers['x-api-key'] || 
                      (req.headers.authorization && req.headers.authorization.replace(/^Bearer\s+/i, '')) ||
                      req.query.apiKey;
 
-  if (!providedKey || providedKey !== SYNC_API_KEY) {
+  if (!providedKey || !safeCompareSecret(providedKey, SYNC_API_KEY)) {
     return res.status(401).json({
       success: false,
       error: 'غير مصرح: مفتاح المزامنة (API Key) غير صالح أو مفقود'
@@ -3096,7 +3127,7 @@ app.post('/api/sync/vouchers', requireSyncAuth, async (req, res) => {
 });
 
 // API مرادف لجلب السندات مع تصفية نوع السند
-app.get('/api/vouchers', async (req, res) => {
+app.get('/api/vouchers', requireAuth, async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
       await dataStore.getReceiptChecksMapAsync().catch(() => {});
@@ -3140,7 +3171,7 @@ app.get('/api/vouchers', async (req, res) => {
 // -------------------------------------------------------------
 
 // جلب جميع الفواتير
-app.get('/api/invoices', async (req, res) => {
+app.get('/api/invoices', requireAuth, async (req, res) => {
   try {
     const { page, limit, type, filter, search, from, to, sortOrder, light, summaryOnly, direct } = req.query;
     const isLight = light === '1' || summaryOnly === '1';
@@ -3434,7 +3465,7 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
 });
 
 // إعادة إرسال الفاتورة لتيليجرام يدوياً إذا رغب المستخدم
-app.post('/api/invoices/:id/resend-telegram', async (req, res) => {
+app.post('/api/invoices/:id/resend-telegram', requireAuth, async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.id);
     if (!invoice) {
@@ -3482,7 +3513,7 @@ app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => 
 // -------------------------------------------------------------
 
 // جلب جميع الكفالات
-app.get('/api/warranties', async (req, res) => {
+app.get('/api/warranties', requireAuth, async (req, res) => {
   try {
     if (typeof dataStore.getWarrantiesAsync === 'function') {
       await dataStore.getWarrantiesAsync();
@@ -3496,7 +3527,7 @@ app.get('/api/warranties', async (req, res) => {
 });
 
 // جلب كفالة واحدة
-app.get('/api/warranties/:id', (req, res) => {
+app.get('/api/warranties/:id', requireAuth, (req, res) => {
   try {
     const warranty = dataStore.getWarrantyById(req.params.id);
     if (!warranty) return res.status(404).json({ success: false, error: 'الكفالة غير موجودة' });
@@ -3627,7 +3658,7 @@ app.post('/api/telegram/test', async (req, res) => {
 });
 
 // إحصائيات لوحة التحكم مع دعم فلاتر المدة الزمنية وحساب رأس المال الكلي للمخزون
-app.get('/api/dashboard', async (req, res) => {
+app.get('/api/dashboard', requireAuth, async (req, res) => {
   try {
     const [invoices, products, receipts, suppliers, customers, orders] = await Promise.all([
       typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(dataStore.getInvoices()),
@@ -3709,7 +3740,7 @@ app.post('/api/inventory/update', requireAuth, async (req, res) => {
 });
 
 // إرسال تقرير نتائج الجرد إلى تيليجرام
-app.post('/api/inventory/send-report-telegram', async (req, res) => {
+app.post('/api/inventory/send-report-telegram', requireAuth, async (req, res) => {
   try {
     const { title, searchQuery, category, brand, summary, items } = req.body;
     const settings = dataStore.getSettings();
@@ -3768,7 +3799,7 @@ app.post('/api/inventory/send-report-telegram', async (req, res) => {
 });
 
 // إرسال استمارة كشف الجرد الفعلي للموظفين (يدوي) إلى تيليجرام كملف Excel احترافي
-app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
+app.post('/api/inventory/send-stocktake-excel-telegram', requireAuth, async (req, res) => {
   try {
     const { items, scopeLabel, sizeLabel } = req.body;
     const settings = dataStore.getSettings();
@@ -3861,7 +3892,7 @@ app.post('/api/inventory/send-stocktake-excel-telegram', async (req, res) => {
 });
 
 // إرسال ملف PDF الفعلي لتقرير الجرد إلى تيليجرام
-app.post('/api/inventory/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/inventory/send-pdf-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
 
@@ -3871,6 +3902,9 @@ app.post('/api/inventory/send-pdf-telegram', pdfUpload.single('pdfFile'), async 
 
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, error: 'لم يتم استلام ملف الـ PDF' });
+    }
+    if (!isValidPdfBuffer(req.file.buffer)) {
+      return res.status(400).json({ success: false, error: `ملف الـ PDF المستلم فارغ أو تالف (${req.file.buffer.length} بايت)` });
     }
 
     const { scope, totalUnits, totalCapital, zeroCount, itemCount, title } = req.body;
@@ -3912,7 +3946,7 @@ app.post('/api/inventory/send-pdf-telegram', pdfUpload.single('pdfFile'), async 
 });
 
 // إرسال أي ملف PDF رسمي (فاتورة، سند قبض، محضر جرد، تقرير مالي، تقرير مخزون) مباشرة لتيليجرام
-app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/telegram/send-pdf-document', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
 
@@ -3922,6 +3956,9 @@ app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (
 
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, error: 'لم يتم استلام ملف الـ PDF' });
+    }
+    if (!isValidPdfBuffer(req.file.buffer)) {
+      return res.status(400).json({ success: false, error: `ملف الـ PDF المستلم فارغ أو تالف (${req.file.buffer.length} بايت)` });
     }
 
     const { fileName, caption } = req.body;
@@ -3954,7 +3991,7 @@ app.post('/api/telegram/send-pdf-document', pdfUpload.single('pdfFile'), async (
 // -------------------------------------------------------------
 
 // جلب جميع السندات
-app.get('/api/receipts', async (req, res) => {
+app.get('/api/receipts', requireAuth, async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
       await dataStore.getReceiptChecksMapAsync().catch(() => {});
@@ -4104,7 +4141,7 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
 // -------------------------------------------------------------
 
 // جلب جميع الزبائن والأرصدة (مع إمكانية تضمين الموردين كحسابات)
-app.get('/api/customers', async (req, res) => {
+app.get('/api/customers', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
   try {
@@ -4180,7 +4217,7 @@ app.get('/api/customers', async (req, res) => {
   }
 });
 
-app.get('/api/suppliers', async (req, res) => {
+app.get('/api/suppliers', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
   try {
@@ -4301,7 +4338,7 @@ app.get('/api/customers/download-template', (req, res) => {
 
 // جلب كشف حساب زبون تفصيلي
 // جلب كشف حساب مورد تفصيلي
-app.get('/api/suppliers/:id/statement', async (req, res) => {
+app.get('/api/suppliers/:id/statement', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
@@ -4328,7 +4365,7 @@ app.get('/api/suppliers/:id/statement', async (req, res) => {
   }
 });
 
-app.get('/api/customers/:id/statement', async (req, res) => {
+app.get('/api/customers/:id/statement', requireAuth, async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
@@ -4357,7 +4394,7 @@ app.get('/api/customers/:id/statement', async (req, res) => {
 });
 
 // إرسال كشف حساب الزبون الرسمي مع ملف PDF لتيليجرام
-app.post('/api/customers/:id/send-statement-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/customers/:id/send-statement-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -4406,7 +4443,7 @@ app.post('/api/customers/:id/send-statement-telegram', pdfUpload.single('pdfFile
 });
 
 // إرسال كشف شامل لديون وأرصدة كافة الزبائن مع ملف PDF لتيليجرام
-app.post('/api/customers/send-debts-report-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/customers/send-debts-report-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -4460,7 +4497,7 @@ app.post('/api/customers/send-debts-report-telegram', pdfUpload.single('pdfFile'
 });
 
 // إرسال التقرير المالي والأرباح كملف PDF لتيليجرام
-app.post('/api/financial-report/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/financial-report/send-pdf-telegram', requireAdmin, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -4513,7 +4550,7 @@ app.post('/api/financial-report/send-pdf-telegram', pdfUpload.single('pdfFile'),
 });
 
 // إرسال سند قبض مع ملف PDF لتيليجرام
-app.post('/api/receipts/:id/send-pdf-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/receipts/:id/send-pdf-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -4601,7 +4638,7 @@ app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
 });
 
 // إرسال تذكير استحقاق دفعة مالية لزبون عبر تيليجرام مع مرفق PDF اختياري
-app.post('/api/customers/:id/send-reminder-telegram', pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/customers/:id/send-reminder-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -4800,7 +4837,7 @@ app.post('/api/backups/create', requireAdmin, (req, res) => {
 });
 
 // تحميل ملف النسخة الاحتياطية
-app.get('/api/backups/download/:filename', (req, res) => {
+app.get('/api/backups/download/:filename', requireAdmin, (req, res) => {
   try {
     const filePath = dataStore.getBackupFilePath(req.params.filename);
     if (!filePath) {
@@ -4813,7 +4850,7 @@ app.get('/api/backups/download/:filename', (req, res) => {
 });
 
 // إرسال النسخة الاحتياطية فوراً لتيليجرام
-app.post('/api/backups/send-telegram', async (req, res) => {
+app.post('/api/backups/send-telegram', requireAdmin, async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {

@@ -574,7 +574,9 @@ async function runTests() {
     // ------------------------------------------------------------------
     // [6] كشف حساب الموردين التفصيلي (Supplier Statement + Standalone HTML)
     // ------------------------------------------------------------------
-    const suppStmtRes = await httpRequest(port, 'GET', '/api/suppliers/S0000010/statement');
+    const suppStmtUnauth = await httpRequest(port, 'GET', '/api/suppliers/S0000010/statement');
+    assert.strictEqual(suppStmtUnauth.status, 401, 'يجب منع الوصول غير المصرح لكشف حساب المورد');
+    const suppStmtRes = await httpRequest(port, 'GET', '/api/suppliers/S0000010/statement', null, { 'x-device-id': deviceA, 'x-session-token': adminToken });
     assert.strictEqual(suppStmtRes.status, 200);
     const stmt = suppStmtRes.json.statement;
     assert.strictEqual(stmt.isSupplier, true);

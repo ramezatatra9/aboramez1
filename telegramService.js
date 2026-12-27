@@ -371,63 +371,79 @@ ${notesRow}
    * إرسال ملف مستند (PDF أو غيره) إلى محادثة تيليجرام عبر sendDocument
    */
   async sendDocument(botToken, chatId, fileBuffer, fileName = 'report.pdf', caption = '', parseMode = 'HTML') {
-    if (!botToken || !chatId) {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const cleanChatId = String(chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+    if (!cleanToken || !cleanChatId) {
       return { ok: false, error: 'لم يتم ضبط إعدادات تيليجرام (Bot Token أو Chat ID)' };
     }
+    if (!fileBuffer) {
+      return { ok: false, error: 'لم يتم تمرير بيانات الملف للإرسال' };
+    }
 
-    const cleanToken = botToken.trim();
-    const cleanChatId = chatId.trim();
     const url = `https://api.telegram.org/bot${cleanToken}/sendDocument`;
+    const isBlob = typeof Blob !== 'undefined' && fileBuffer instanceof Blob;
+    const bufferSize = isBlob ? fileBuffer.size : (fileBuffer?.byteLength || fileBuffer?.length || 0);
+    const lowerName = String(fileName || '').toLowerCase();
+    const isPdf = lowerName.endsWith('.pdf');
 
-    const bufferSize = fileBuffer instanceof Blob ? fileBuffer.size : (fileBuffer?.length || 0);
-    console.log(`[Telegram Bot] Sending document "${fileName}" (${bufferSize} bytes) to chat ${cleanChatId}`);
+    if (bufferSize === 0) {
+      return { ok: false, error: 'الملف المراد إرساله فارغ (0 بايت)' };
+    }
+    if (isPdf && bufferSize < 500) {
+      return { ok: false, error: `ملف الـ PDF صغير جداً أو فارغ (${bufferSize} بايت)` };
+    }
+
+    let mimeType = 'application/octet-stream';
+    if (isPdf) mimeType = 'application/pdf';
+    else if (lowerName.endsWith('.xlsx')) mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    else if (lowerName.endsWith('.xls')) mimeType = 'application/vnd.ms-excel';
+    else if (lowerName.endsWith('.csv')) mimeType = 'text/csv;charset=utf-8';
+    else if (lowerName.endsWith('.json')) mimeType = 'application/json';
+
+    console.log(`[Telegram Bot] Sending document "${fileName}" (${bufferSize} bytes, ${mimeType}) to chat ${cleanChatId}`);
 
     try {
       // تيليجرام يفرض حداً أقصى لشرح المستند (caption) قدره 1024 حرفاً
-      let safeCaption = (caption || '').trim();
+      let safeCaption = String(caption || '').trim();
       if (safeCaption.length > 900) {
         safeCaption = safeCaption.substring(0, 850) + '...\n<i>📎 تم إرفاق التفاصيل الكاملة بالملف.</i>';
       }
 
-      const form = new FormData();
-      form.append('chat_id', cleanChatId);
-      if (safeCaption) {
-        form.append('caption', safeCaption);
-        form.append('parse_mode', parseMode);
-      }
-      
-      let blob;
-      if (fileBuffer instanceof Blob) {
-        blob = fileBuffer;
-      } else {
-        blob = new Blob([fileBuffer], { type: 'application/pdf' });
-      }
-      form.append('document', blob, fileName);
+      const blob = isBlob ? fileBuffer : new Blob([fileBuffer], { type: mimeType });
 
-      let response = await fetch(url, {
-        method: 'POST',
-        body: form
-      });
+      const postOnce = async (tok, cid, capText, mode) => {
+        const form = new FormData();
+        form.append('chat_id', cid);
+        if (capText) {
+          form.append('caption', capText);
+          if (mode) form.append('parse_mode', mode);
+        }
+        form.append('document', blob, fileName || 'document.pdf');
+        const resp = await fetch(`https://api.telegram.org/bot${tok}/sendDocument`, {
+          method: 'POST',
+          body: form
+        });
+        return resp.json();
+      };
 
-      let result = await response.json();
+      let result = await postOnce(cleanToken, cleanChatId, safeCaption, parseMode);
 
-      // إذا رفض تيليجرام وسوم الـ HTML (parse error) أو طول الشرح، نعيد المحاولة فوراً بنص نظيف مجرد
+      // إذا رفض تيليجرام وسوم الـ HTML أو طول الشرح، نعيد المحاولة فوراً بنص نظيف مجرد
       if (!result.ok && result.description && (result.description.toLowerCase().includes('parse') || result.description.toLowerCase().includes('caption'))) {
         const plainCaption = safeCaption.replace(/<[^>]*>/g, '').substring(0, 800);
-        const retryForm = new FormData();
-        retryForm.append('chat_id', cleanChatId);
-        if (plainCaption) {
-          retryForm.append('caption', plainCaption);
-        }
-        retryForm.append('document', blob, fileName);
+        result = await postOnce(cleanToken, cleanChatId, plainCaption, '');
+      }
 
-        response = await fetch(url, { method: 'POST', body: retryForm });
-        result = await response.json();
+      // احتياط متغيرات البيئة إذا فشل التوكن المحفوظ
+      const envToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      const envChatId = String(process.env.TELEGRAM_CHAT_ID || cleanChatId).trim();
+      if (!result.ok && envToken && envChatId && (envToken !== cleanToken || envChatId !== cleanChatId)) {
+        result = await postOnce(envToken, envChatId, safeCaption, parseMode);
       }
 
       if (!result.ok) {
         console.error('Telegram sendDocument failed:', result.description);
-        return { ok: false, error: result.description || 'فشل إرسال ملف الـ PDF لتيليجرام' };
+        return { ok: false, error: result.description || 'فشل إرسال ملف المستند لتيليجرام' };
       }
 
       return { ok: true, data: result };
@@ -607,7 +623,7 @@ ${detailsText}
 ━━━━━━━━━━━━━━━━━━
 <i>📎 مرفق كشف الجرد الرسمي بصيغة PDF لتوثيق المحضر والاحتفاظ به.</i>`;
 
-    return this.sendRawMessage(botToken, chatId, message, 'HTML');
+    return this.sendHtmlWithFallback(botToken, chatId, message);
   },
 
   /**
@@ -705,7 +721,7 @@ ${detailsText}
 ━━━━━━━━━━━━━━━━━━
 <i>📎 تجدون أعلاه ملف الـ PDF الكامل لجرد المخزون جاهزاً للطباعة والتدقيق.</i>`;
 
-    return this.sendRawMessage(botToken, chatId, message, 'HTML');
+    return this.sendHtmlWithFallback(botToken, chatId, message);
   },
 
   /**
@@ -751,7 +767,7 @@ ${netBadge}
 ━━━━━━━━━━━━━━━━━━
 <i>📎 مرفق أعلاه ملف الـ PDF الرسمي الكامل لجدول ديون وأرصدة كافة الزبائن.</i>`;
 
-    return this.sendRawMessage(botToken, chatId, message, 'HTML');
+    return this.sendHtmlWithFallback(botToken, chatId, message);
   },
 
   /**
@@ -815,47 +831,7 @@ ${balDesc}${diffText}
 ━━━━━━━━━━━━━━━━━━
 <i>📎 مرفق كشف الحساب الرسمي المعتمد بصيغة PDF يحتوي على جميع الحركات والتواريخ بالتفصيل.</i>`;
 
-    return this.sendRawMessage(botToken, chatId, message, 'HTML');
-  },
-
-  /**
-   * إرسال مستند أو ملف (PDF أو JSON للنسخ الاحتياطي) إلى تيليجرام
-   */
-  async sendDocument(botToken, chatId, fileBuffer, fileName, caption = '', parseMode = 'HTML') {
-    if (!botToken || !chatId || !fileBuffer) {
-      return { ok: false, error: 'بيانات إرسال المستند غير مكتملة' };
-    }
-
-    try {
-      const cleanToken = botToken.trim();
-      const cleanChatId = chatId.trim();
-      const url = `https://api.telegram.org/bot${cleanToken}/sendDocument`;
-
-      const formData = new FormData();
-      formData.append('chat_id', cleanChatId);
-      const blob = new Blob([fileBuffer], { type: 'application/octet-stream' });
-      formData.append('document', blob, fileName);
-
-      if (caption) {
-        formData.append('caption', caption);
-        if (parseMode) formData.append('parse_mode', parseMode);
-      }
-
-      const response = await fetch(url, {
-        method: 'POST',
-        body: formData
-      });
-
-      const result = await response.json();
-      if (!result.ok) {
-        throw new Error(result.description || 'فشل إرسال الملف إلى تيليجرام');
-      }
-
-      return { ok: true, data: result };
-    } catch (err) {
-      console.error('Error sending telegram document:', err);
-      return { ok: false, error: err.message };
-    }
+    return this.sendHtmlWithFallback(botToken, chatId, message);
   },
 
   /**
