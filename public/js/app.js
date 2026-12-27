@@ -216,6 +216,64 @@ async function getJsPdfInstance(options = { unit: 'mm', format: 'a4', orientatio
   throw new Error('محرك إنشاء الـ PDF غير متوفر في المتصفح. يرجى إعادة تحميل الصفحة');
 }
 
+async function _inlineImagesForPdf(rootEl) {
+  const imgs = Array.from(rootEl.querySelectorAll('img'));
+  await Promise.all(imgs.map(async (img) => {
+    try {
+      const rawSrc = img.getAttribute('src') || '';
+      if (!rawSrc || rawSrc.startsWith('data:')) return;
+      const absUrl = new URL(rawSrc, window.location.origin).href;
+      // Only inline same-origin or CORS-enabled images so canvas is never tainted
+      const resp = await fetch(absUrl, { mode: 'cors', credentials: 'same-origin' });
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      if (dataUrl && typeof dataUrl === 'string') {
+        img.setAttribute('src', dataUrl);
+      }
+    } catch (_) {
+      // Keep original src if fetch/CORS fails
+    }
+  }));
+}
+
+function _isCanvasBlank(canvas) {
+  try {
+    if (!canvas || canvas.width < 50 || canvas.height < 50) return true;
+    // Also reject default 300x150 empty canvas when target width >= 600
+    if (canvas.width === 300 && canvas.height === 150) return true;
+    const sampleW = Math.min(canvas.width, 600);
+    const sampleH = Math.min(canvas.height, 600);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return true;
+    const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+    const totalPixels = sampleW * sampleH;
+    let nonEmptyPixels = 0;
+    let inkPixels = 0;
+    // Step by 4 pixels for fast scanning
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+      if (a > 20) {
+        nonEmptyPixels++;
+        if (r < 245 || g < 245 || b < 245) {
+          inkPixels++;
+        }
+      }
+    }
+    const sampled = totalPixels / 4;
+    if (nonEmptyPixels / sampled < 0.05) return true;
+    if (inkPixels / sampled < 0.001) return true;
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function generatePdfBlobFromHtml(htmlContent, fileName = 'document.pdf', options = {}) {
   if (typeof html2pdf === 'undefined') {
     throw new Error('مكتبة تصدير الـ PDF (html2pdf.js) غير محملة في المتصفح');
@@ -228,11 +286,7 @@ async function generatePdfBlobFromHtml(htmlContent, fileName = 'document.pdf', o
     const trimmed = htmlContent.trim();
     if ((trimmed.startsWith('#') || trimmed.startsWith('.')) && !trimmed.includes('<')) {
       const el = document.querySelector(trimmed);
-      if (el) {
-        resolvedHtml = el.innerHTML;
-      } else {
-        resolvedHtml = htmlContent;
-      }
+      resolvedHtml = el ? el.innerHTML : htmlContent;
     } else {
       resolvedHtml = htmlContent;
     }
@@ -243,179 +297,176 @@ async function generatePdfBlobFromHtml(htmlContent, fileName = 'document.pdf', o
   }
 
   const isLandscape = options.orientation === 'landscape';
-  const targetWidthPx = isLandscape ? 1120 : 794;
+  const targetWidthPx = isLandscape ? 1122 : 794; // exact A4 @ 96dpi (297mm / 210mm)
+  const pdfFormat = options.format || 'a4';
+  const orientation = isLandscape ? 'landscape' : 'portrait';
+  // Apply margins cleanly INSIDE #pdfRoot (margin:0 on html2pdf) so foreignObject never clips or shifts!
+  const padPx = options.margin === 0 ? 0 : (typeof options.margin === 'number' ? Math.round(options.margin * 3.78) : 22);
 
-  // حفظ موضع التمرير الحالي ثم التمرير لأعلى الصفحة لضمان دقة لقطة html2canvas بدون أي فراغ أو انحراف
-  const originalScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
-  const originalScrollX = window.pageXOffset || document.documentElement.scrollLeft || 0;
-  window.scrollTo(0, 0);
-
-  // بناء حاوية محتوى نظيفة ومستقلة عند موضع (0, 0) تماماً لضمان تصيير حقيقي وكامل للألوان والنصوص
-  const wrapper = document.createElement('div');
-  wrapper.className = 'pdf-render-root';
-  wrapper.style.width = targetWidthPx + 'px';
-  wrapper.style.maxWidth = targetWidthPx + 'px';
-  wrapper.style.margin = '0';
-  wrapper.style.padding = '0';
-  wrapper.style.backgroundColor = '#ffffff';
-  wrapper.style.color = '#0f172a';
-  wrapper.style.direction = 'rtl';
-  wrapper.style.display = 'block';
-  wrapper.style.boxSizing = 'border-box';
-  wrapper.style.position = 'absolute';
-  wrapper.style.top = '0';
-  wrapper.style.left = '0';
-  wrapper.style.zIndex = '999999';
-  wrapper.style.pointerEvents = 'none';
-  wrapper.style.fontFamily = "'Inter Variable', 'Thmanyah Sans', sans-serif";
-  wrapper.innerHTML = resolvedHtml;
-  document.body.appendChild(wrapper);
-
-  // إظهار وتجهيز العناصر المخبأة في النوافذ المنبثقة (Modals/Popups)
-  wrapper.querySelectorAll('.modal, .modal-backdrop, .modal-card, .modal-body, .modal-content').forEach(m => {
-    m.style.display = 'block';
-    m.style.visibility = 'visible';
-    m.style.opacity = '1';
-    m.style.position = 'static';
-    m.style.maxHeight = 'none';
-    m.style.overflow = 'visible';
-    m.style.margin = '0';
-    m.style.padding = '0';
-  });
-
-  wrapper.querySelectorAll('[style*="display: none"], [style*="display:none"], [hidden]').forEach(hiddenEl => {
-    if (!hiddenEl.classList.contains('no-print')) {
-      hiddenEl.style.display = 'block';
-      hiddenEl.removeAttribute('hidden');
-    }
-  });
-
-  // إزالة العناصر غير المراد طباعتها مثل أزرار الإجراءات
-  wrapper.querySelectorAll('.no-print').forEach(el => el.remove());
+  // Isolated off-screen iframe prevents parent RTL offset, scrollY clipping, zoom CSS, and modal overflow bugs
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText =
+    `position:fixed;left:0;top:0;width:${targetWidthPx}px;height:1200px;` +
+    `border:0;opacity:0.001;pointer-events:none;z-index:-9999;background:#ffffff;`;
+  document.body.appendChild(iframe);
 
   try {
-    // 1. انتظار اكتمال تحميل الخطوط لضمان دقة الرسم
-    if (document.fonts && document.fonts.ready) {
-      try {
-        await document.fonts.ready;
-      } catch (e) {}
+    const idoc = iframe.contentDocument || (iframe.contentWindow && iframe.contentWindow.document);
+    if (!idoc) throw new Error('تعذر إنشاء بيئة تصيير ملف الـ PDF');
+
+    // Outer html/body MUST be dir="ltr" so html2canvas never shifts RTL documents off-canvas;
+    // inner #pdfRoot carries dir="rtl" for natural Arabic layout and crisp right alignment.
+    idoc.open();
+    idoc.write(
+      `<!DOCTYPE html><html lang="ar" dir="ltr"><head><meta charset="UTF-8">` +
+      `<base href="${window.location.origin}/">` +
+      `<link rel="stylesheet" href="/css/fonts.css?v=13.0.0">` +
+      `<style>` +
+      `html,body{margin:0!important;padding:0!important;background:#ffffff!important;color:#0f172a!important;direction:ltr!important;width:${targetWidthPx}px!important;min-width:${targetWidthPx}px!important;max-width:${targetWidthPx}px!important;overflow:visible!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}` +
+      `*{box-sizing:border-box;}` +
+      `#pdfRoot{width:${targetWidthPx}px!important;min-width:${targetWidthPx}px!important;max-width:${targetWidthPx}px!important;margin:0!important;padding:${padPx}px!important;background:#ffffff!important;color:#0f172a;direction:rtl;text-align:right;position:relative;left:0;top:0;font-family:'Thmanyah Sans','Inter Variable',Tahoma,Arial,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased;}` +
+      `#pdfRoot h1,#pdfRoot h2,#pdfRoot h3{line-height:1.4!important;}` +
+      `#pdfRoot .no-print,#pdfRoot button{display:none!important;}` +
+      `#pdfRoot img{max-width:100%;}` +
+      `#pdfRoot table{border-collapse:collapse;}` +
+      `#pdfRoot tr,.pdf-no-break{break-inside:avoid;page-break-inside:avoid;}` +
+      `#pdfRoot thead{display:table-header-group;}` +
+      `#pdfRoot .modal,#pdfRoot .modal-backdrop,#pdfRoot .modal-card,#pdfRoot .modal-body,#pdfRoot .modal-content{display:block!important;visibility:visible!important;opacity:1!important;position:static!important;max-height:none!important;overflow:visible!important;margin:0!important;padding:0!important;box-shadow:none!important;border:none!important;}` +
+      `</style></head><body><div id="pdfRoot" dir="rtl">${resolvedHtml}</div></body></html>`
+    );
+    idoc.close();
+
+    // Wait briefly for stylesheet & DOM layout
+    await new Promise(resolve => setTimeout(resolve, options.delay || 250));
+    if (idoc.fonts && idoc.fonts.ready) {
+      try { await Promise.race([idoc.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch (_) {}
     }
 
-    // 2. انتظار اكتمال تحميل أي صور داخل المستند
-    const images = Array.from(wrapper.querySelectorAll('img'));
+    const root = idoc.getElementById('pdfRoot');
+    if (!root) throw new Error('تعذر تهيئة محتوى المستند');
+
+    // Strip non-printable UI controls and ensure hidden printable blocks are visible
+    root.querySelectorAll('.no-print').forEach(el => el.remove());
+    root.querySelectorAll('[style*="display: none"], [style*="display:none"], [hidden]').forEach(el => {
+      el.style.display = 'block';
+      el.removeAttribute('hidden');
+    });
+
+    // Inline images as base64 data URLs so SVG foreignObject renders logos/photos reliably
+    await _inlineImagesForPdf(root);
+    const images = Array.from(root.querySelectorAll('img'));
     if (images.length > 0) {
       await Promise.all(images.map(img => {
         if (img.complete && img.naturalHeight !== 0) return Promise.resolve();
         return new Promise(resolve => {
           img.onload = () => resolve();
           img.onerror = () => resolve();
-          setTimeout(resolve, 800);
+          setTimeout(resolve, 1200);
         });
       }));
     }
 
-    // 3. تأخير زمني بسيط للسماح للمتصفح برسم عناصر الـ DOM بالكامل وحساب الأبعاد بدقة
-    await new Promise(resolve => setTimeout(resolve, options.delay || 350));
+    // Measure true rendered height after fonts & images load
+    const contentHeight = Math.max(root.scrollHeight || 0, root.offsetHeight || 0, 200);
+    iframe.style.height = (contentHeight + 40) + 'px';
+    await new Promise(resolve => setTimeout(resolve, 80));
 
-    const optMargin = options.margin !== undefined ? options.margin : 0;
-    const contentHeight = wrapper.scrollHeight || wrapper.offsetHeight || 1000;
-    // تحديد مقياس الرسم بذكاء لمنع تجاوز حدود الكانفاس في المتصفح
-    let autoScale = 1.8;
-    if (contentHeight > 10000) autoScale = 1.25;
+    // Smart scale keeps Arabic razor-sharp while respecting mobile GPU canvas limits
+    let autoScale = 2;
+    if (contentHeight > 9000) autoScale = 1.2;
     else if (contentHeight > 5000) autoScale = 1.5;
+    else if (contentHeight > 3200) autoScale = 1.75;
+    const renderScale = options.scale || autoScale;
 
-    const opt = {
-      margin: optMargin,
+    const buildOpt = (useForeignObject) => ({
+      margin: 0,
       filename: fileName,
-      image: { type: 'jpeg', quality: 0.98 },
+      image: { type: 'jpeg', quality: 0.96 },
+      pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-no-break'] },
       html2canvas: {
-        scale: options.scale || autoScale,
+        scale: renderScale,
+        foreignObjectRendering: useForeignObject,
         useCORS: true,
-        allowTaint: true,
-        letterRendering: true,
+        allowTaint: false,
+        letterRendering: false,
         backgroundColor: '#ffffff',
         logging: false,
         scrollX: 0,
         scrollY: 0,
         x: 0,
         y: 0,
+        width: targetWidthPx,
+        height: contentHeight,
         windowWidth: targetWidthPx,
+        windowHeight: contentHeight,
         onclone: function(clonedDoc) {
-          const overlays = clonedDoc.querySelectorAll('.html2pdf__overlay');
-          overlays.forEach(o => {
-            o.style.opacity = '1';
-            o.style.visibility = 'visible';
+          clonedDoc.documentElement.style.cssText = `margin:0!important;padding:0!important;width:${targetWidthPx}px!important;direction:ltr!important;overflow:visible!important;background:#fff!important;`;
+          clonedDoc.body.style.cssText = `margin:0!important;padding:0!important;width:${targetWidthPx}px!important;direction:ltr!important;overflow:visible!important;background:#fff!important;`;
+          clonedDoc.querySelectorAll('.html2pdf__overlay, .html2pdf__container').forEach(el => {
+            el.style.cssText = `position:static!important;left:0!important;top:0!important;margin:0!important;padding:0!important;width:${targetWidthPx}px!important;max-width:${targetWidthPx}px!important;overflow:visible!important;opacity:1!important;visibility:visible!important;background:#fff!important;`;
           });
-          const containers = clonedDoc.querySelectorAll('.html2pdf__container');
-          containers.forEach(c => {
-            c.style.opacity = '1';
-            c.style.visibility = 'visible';
-            c.style.top = '0';
-            c.style.marginTop = '0';
-            c.style.paddingTop = '0';
-          });
-          clonedDoc.querySelectorAll('.no-print').forEach(el => el.remove());
         },
         ...(options.html2canvas || {})
       },
       jsPDF: {
         unit: 'mm',
-        format: options.format || 'a4',
-        orientation: isLandscape ? 'landscape' : 'portrait',
+        format: pdfFormat,
+        orientation,
         ...(options.jsPDF || {})
       }
-    };
+    });
 
-    // توليد ملف PDF واستخراج الـ Blob المعتمد
+    // Attempt 1: Native browser SVG foreignObjectRendering (100% accurate Arabic ligatures, colons & RTL)
+    // Attempt 2: Standard html2canvas fallback (for older iOS Safari WebViews that restrict foreignObject)
     let blob = null;
+    const modes = options.forceLegacyCanvas ? [false] : [true, false];
 
-    // الطريقة الأولى: outputPdf('blob') المباشر
-    try {
-      blob = await html2pdf().set(opt).from(wrapper).outputPdf('blob');
-    } catch (e1) {
-      console.warn('[PDF] outputPdf(blob) failed:', e1);
-    }
-
-    // الطريقة الثانية: تحويل datauristring إلى Blob
-    if (!blob || !(blob instanceof Blob) || blob.size < 500) {
+    for (const useFO of modes) {
       try {
-        const dataUri = await html2pdf().set(opt).from(wrapper).outputPdf('datauristring');
-        if (dataUri && dataUri.startsWith('data:application/pdf')) {
-          const base64 = dataUri.split(',')[1];
-          const binary = atob(base64);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-          blob = new Blob([bytes], { type: 'application/pdf' });
+        const opt = buildOpt(useFO);
+        const worker = html2pdf().set(opt).from(root);
+        await worker.toCanvas();
+        const canvas = await worker.get('canvas');
+        if (_isCanvasBlank(canvas)) {
+          console.warn(`[PDF] Rendered canvas was blank (foreignObject=${useFO}), trying fallback...`);
+          continue;
         }
-      } catch (e2) {
-        console.warn('[PDF] datauristring fallback failed:', e2);
+        let candidate = null;
+        try {
+          candidate = await worker.outputPdf('blob');
+        } catch (_) {
+          const dataUri = await worker.outputPdf('datauristring');
+          if (dataUri && dataUri.startsWith('data:application/pdf')) {
+            const base64 = dataUri.split(',')[1];
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            candidate = new Blob([bytes], { type: 'application/pdf' });
+          }
+        }
+        if (candidate && candidate instanceof Blob && candidate.size >= 1500) {
+          // Verify real PDF magic header "%PDF-"
+          const hdr = new TextDecoder().decode(new Uint8Array(await candidate.slice(0, 5).arrayBuffer()));
+          if (hdr === '%PDF-') {
+            blob = candidate;
+            break;
+          }
+        }
+      } catch (modeErr) {
+        console.warn(`[PDF] Mode foreignObject=${useFO} failed:`, modeErr);
       }
     }
 
-    // الطريقة الثالثة: worker chain مع get('pdf')
-    if (!blob || !(blob instanceof Blob) || blob.size < 500) {
-      try {
-        const worker = html2pdf().set(opt).from(wrapper);
-        const pdfDoc = await worker.toPdf().get('pdf');
-        if (pdfDoc && typeof pdfDoc.output === 'function') {
-          blob = pdfDoc.output('blob');
-        }
-      } catch (e3) {
-        console.warn('[PDF] worker get(pdf) fallback failed:', e3);
-      }
-    }
-
-    if (!blob || !(blob instanceof Blob) || blob.size < 500) {
-      throw new Error('الملف المتولد فارغ، يرجى المحاولة مجدداً');
+    if (!blob) {
+      throw new Error('تعذر توليد ملف PDF صالح (النتيجة فارغة). يرجى المحاولة مرة أخرى.');
     }
 
     return blob;
   } finally {
-    // التنظيف وإزالة حاوية العرض واستعادة موقع التمرير للمستخدم
-    if (wrapper && wrapper.parentNode) {
-      wrapper.parentNode.removeChild(wrapper);
+    if (iframe && iframe.parentNode) {
+      iframe.parentNode.removeChild(iframe);
     }
-    window.scrollTo(originalScrollX, originalScrollY);
   }
 }
 
@@ -503,8 +554,12 @@ async function downloadCurrentReceiptPdf() {
 
 async function sendPdfDocumentToTelegram(pdfBlob, fileName, caption) {
   try {
-    if (!pdfBlob || !(pdfBlob instanceof Blob) || pdfBlob.size < 500) {
+    if (!pdfBlob || !(pdfBlob instanceof Blob) || pdfBlob.size < 1500) {
       throw new Error('ملف الـ PDF غير صالح أو فارغ الحجم');
+    }
+    const hdr = new TextDecoder().decode(new Uint8Array(await pdfBlob.slice(0, 5).arrayBuffer()));
+    if (hdr !== '%PDF-') {
+      throw new Error('تنسيق ملف الـ PDF غير صالح');
     }
 
     const formData = new FormData();
@@ -516,7 +571,11 @@ async function sendPdfDocumentToTelegram(pdfBlob, fileName, caption) {
       method: 'POST',
       body: formData
     });
-    return await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data.error || `خطأ من الخادم (${res.status})` };
+    }
+    return data;
   } catch (err) {
     console.error('sendPdfDocumentToTelegram error:', err);
     return { success: false, error: err.message };
@@ -579,24 +638,24 @@ function buildPrintableInvoiceHtml(inv) {
       <!-- Header -->
       <table style="width: 100%; border-collapse: collapse; border-bottom: 2.5px solid #0f172a; padding-bottom: 16px; margin-bottom: 16px;">
         <tr>
-          <td style="vertical-align: middle; text-align: right; width: 60%;">
-            <table style="border-collapse: collapse;">
+          <td style="vertical-align: middle; text-align: right; width: 66%; padding-left: 10px;">
+            <table style="border-collapse: collapse; width: 100%;">
               <tr>
-                <td style="vertical-align: middle; padding-left: 12px; width: 58px;"><img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="شعار الشركة" style="width:52px;height:52px;border-radius:10px;background:#000;object-fit:contain;display:block;"></td>
+                <td style="vertical-align: middle; padding-left: 12px; width: 64px;"><img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="شعار الشركة" style="width:52px;height:52px;border-radius:10px;background:#000;object-fit:contain;display:block;"></td>
                 <td style="vertical-align: middle;">
-                  <h1 style="font-size: 22px; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
-                  <div style="font-size: 13px; color: #475569; margin-top: 3px;">
-                    ${escapeHtml(state.settings.companyAddress || 'المركز التجاري الرئيسي')} | هاتف: ${escapeHtml(state.settings.companyPhone || '')}
+                  <h1 style="font-size: 20px; font-weight: 900; line-height: 1.45; margin: 0 0 4px 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
+                  <div style="font-size: 12.5px; color: #475569; line-height: 1.5;">
+                    ${escapeHtml(state.settings.companyAddress || 'المركز التجاري الرئيسي')} | هاتف: <span dir="ltr" style="display:inline-block;">${escapeHtml(state.settings.companyPhone || '')}</span>
                   </div>
                 </td>
               </tr>
             </table>
           </td>
-          <td style="vertical-align: middle; text-align: left; width: 40%;">
-            <div style="display: inline-block; background: ${isPurchase ? '#ecfdf5' : '#eff6ff'}; color: ${isPurchase ? '#047857' : '#1d4ed8'}; border: 1.5px solid ${isPurchase ? '#a7f3d0' : '#bfdbfe'}; font-size: 13px; font-weight: 800; padding: 4px 12px; border-radius: 6px;">
+          <td style="vertical-align: middle; text-align: left; width: 34%;">
+            <div style="display: inline-block; background: ${isPurchase ? '#ecfdf5' : '#eff6ff'}; color: ${isPurchase ? '#047857' : '#1d4ed8'}; border: 1.5px solid ${isPurchase ? '#a7f3d0' : '#bfdbfe'}; font-size: 13px; font-weight: 800; padding: 4px 12px; border-radius: 6px; white-space: nowrap;">
               ${typeTitle}
             </div>
-            <div style="margin-top: 4px; font-weight: 900; font-family: monospace; font-size: 19px; color: #0f172a;">
+            <div style="margin-top: 5px; font-weight: 900; font-family: monospace; font-size: 19px; color: #0f172a;" dir="ltr">
               #${inv.invoiceNumber || inv.id}
             </div>
             <div style="font-size: 12px; color: #64748b; margin-top: 2px;">${dateStr}</div>
@@ -612,8 +671,8 @@ function buildPrintableInvoiceHtml(inv) {
               <span style="color: #64748b;">${isPurchase ? 'المورد / التوريد:' : 'الزبون / السيد:'}</span> 
               <strong style="font-size: 15px; color: #0f172a;">${escapeHtml(inv.customerName)}</strong>
             </div>
-            ${inv.customerPhone ? `<div style="margin-bottom: 4px;"><span style="color: #64748b;">رقم الهاتف:</span> <strong style="direction: ltr; display: inline-block;">${escapeHtml(inv.customerPhone)}</strong></div>` : ''}
-            ${inv.customerSystemNumber ? `<div><span style="color: #64748b;">رقم الحساب بالنظام:</span> <strong>#${escapeHtml(inv.customerSystemNumber)}</strong></div>` : ''}
+            ${inv.customerPhone ? `<div style="margin-bottom: 4px;"><span style="color: #64748b;">رقم الهاتف:</span> <strong dir="ltr" style="display: inline-block;">${escapeHtml(inv.customerPhone)}</strong></div>` : ''}
+            ${inv.customerSystemNumber ? `<div><span style="color: #64748b;">رقم الحساب بالنظام:</span> <strong dir="ltr" style="display: inline-block;">#${escapeHtml(inv.customerSystemNumber)}</strong></div>` : ''}
           </td>
           <td style="width: 50%; vertical-align: top; padding: 12px 14px;">
             <div style="margin-bottom: 6px;"><span style="color: #64748b;">الموظف المحرر:</span> <strong>${escapeHtml(inv.employeeName || 'غير محدد')}</strong></div>
@@ -697,27 +756,27 @@ function buildPrintableReceiptHtml(receipt) {
       <!-- Header -->
       <table style="width: 100%; border-collapse: collapse; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 18px;">
         <tr>
-          <td style="vertical-align: middle; text-align: right; width: 60%;">
-            <table style="border-collapse: collapse;">
+          <td style="vertical-align: middle; text-align: right; width: 66%; padding-left: 10px;">
+            <table style="border-collapse: collapse; width: 100%;">
               <tr>
-                <td style="vertical-align: middle; padding-left: 12px; width: 58px;"><img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="شعار الشركة" style="width:52px;height:52px;border-radius:10px;background:#000;object-fit:contain;display:block;"></td>
+                <td style="vertical-align: middle; padding-left: 12px; width: 64px;"><img src="${escapeHtml(state.settings.companyLogo || '/images/company-logo.png?v=2')}" alt="شعار الشركة" style="width:52px;height:52px;border-radius:10px;background:#000;object-fit:contain;display:block;"></td>
                 <td style="vertical-align: middle;">
-                  <h1 style="font-size: 22px; font-weight: 900; margin: 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
-                  <div style="font-size: 13px; color: #475569; margin-top: 3px;">
-                    ${escapeHtml(state.settings.companyAddress || 'المركز التجاري الرئيسي')} | هاتف: ${escapeHtml(state.settings.companyPhone || '')}
+                  <h1 style="font-size: 19px; font-weight: 900; line-height: 1.45; margin: 0 0 4px 0; color: #0f172a;">${escapeHtml(state.settings.companyName || 'رامز عطاطرة')}</h1>
+                  <div style="font-size: 12.5px; color: #475569; line-height: 1.5;">
+                    ${escapeHtml(state.settings.companyAddress || 'المركز التجاري الرئيسي')} | هاتف: <span dir="ltr" style="display:inline-block;">${escapeHtml(state.settings.companyPhone || '')}</span>
                   </div>
                 </td>
               </tr>
             </table>
           </td>
-          <td style="vertical-align: middle; text-align: left; width: 40%;">
-            <div style="display: inline-block; background: #ecfdf5; color: #047857; border: 1.5px solid #a7f3d0; padding: 5px 14px; border-radius: 6px; font-weight: 800; font-size: 14.5px;">
+          <td style="vertical-align: middle; text-align: left; width: 34%;">
+            <div style="display: inline-block; background: #ecfdf5; color: #047857; border: 1.5px solid #a7f3d0; padding: 5px 14px; border-radius: 6px; font-weight: 800; font-size: 13.5px; white-space: nowrap;">
               سند قبض مالي معتمد
             </div>
-            <div style="margin-top: 5px; font-weight: 900; font-family: monospace; font-size: 19px; color: #0f172a;">
-              رقم السند: #${receipt.receiptNumber}
+            <div style="margin-top: 6px; font-weight: 900; font-size: 18px; color: #0f172a;">
+              رقم السند: <span dir="ltr" style="display:inline-block; font-family:monospace;">#${escapeHtml(String(receipt.receiptNumber))}</span>
             </div>
-            <div style="font-size: 12px; color: #64748b; margin-top: 2px;">التاريخ: ${dateStr}</div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 3px;">التاريخ: ${dateStr}</div>
           </td>
         </tr>
       </table>
@@ -734,7 +793,7 @@ function buildPrintableReceiptHtml(receipt) {
       <table style="width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 18px; font-size: 14px;">
         <tr>
           <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; width: 170px; color: #64748b; font-weight: 700;">وصلنا من السيد / السادة:</td>
-          <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; font-weight: 800; color: #0f172a;">${escapeHtml(receipt.customerName)} ${receipt.customerSystemNumber ? `[رقم الحساب: #${escapeHtml(receipt.customerSystemNumber)}]` : ''} ${receipt.customerPhone ? `(هاتف: ${escapeHtml(receipt.customerPhone)})` : ''}</td>
+          <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; font-weight: 800; color: #0f172a;">${escapeHtml(receipt.customerName)}${receipt.customerSystemNumber ? ` — حساب <span dir="ltr" style="display:inline-block; font-family:monospace;">#${escapeHtml(receipt.customerSystemNumber)}</span>` : ''}${receipt.customerPhone ? ` (هاتف: <span dir="ltr" style="display:inline-block;">${escapeHtml(receipt.customerPhone)}</span>)` : ''}</td>
         </tr>
         <tr>
           <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; width: 170px; color: #64748b; font-weight: 700;">مبلغ وقدره بالأحرف:</td>
@@ -9365,8 +9424,9 @@ async function downloadStocktakeSheetPdf() {
         image: { type: 'jpeg', quality: 0.96 },
         html2canvas: {
           scale: 1.5,
+          foreignObjectRendering: true,
           useCORS: true,
-          letterRendering: true,
+          letterRendering: false,
           backgroundColor: '#ffffff',
           width: 794,
           height: 1122,
@@ -9377,12 +9437,13 @@ async function downloadStocktakeSheetPdf() {
           scrollX: 0,
           scrollY: 0,
           onclone: function(clonedDoc) {
+            clonedDoc.documentElement.style.direction = 'ltr';
             clonedDoc.body.style.width = '794px';
             clonedDoc.body.style.minWidth = '794px';
             clonedDoc.body.style.maxWidth = '794px';
             clonedDoc.body.style.margin = '0';
             clonedDoc.body.style.padding = '0';
-            clonedDoc.body.style.direction = 'rtl';
+            clonedDoc.body.style.direction = 'ltr';
             const overlays = clonedDoc.querySelectorAll('.html2pdf__overlay');
             overlays.forEach(o => {
               o.style.left = '0';
@@ -9398,6 +9459,7 @@ async function downloadStocktakeSheetPdf() {
               c.style.width = '794px';
               c.style.margin = '0';
               c.style.padding = '0';
+              c.style.direction = 'rtl';
             });
           }
         }
