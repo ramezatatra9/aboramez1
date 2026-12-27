@@ -382,6 +382,112 @@
     setIf('footerPolicyTitle', storeConfig.footerPolicyTitle);
     setIf('footerPolicyText', storeConfig.policyText);
     setIf('copyCompany', storeConfig.copyrightText || name);
+
+    updateOpenStatusBadges();
+  }
+
+  let openStatusInterval = null;
+
+  function parseWorkHoursRange(text) {
+    const fallback = { openMin: 8 * 60, closeMin: 21 * 60, openLabel: '8:00 ص', closeLabel: '9:00 م', fridayClosed: false };
+    if (!text) return fallback;
+    const normalized = String(text)
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    const fridayClosed = /الجمعة\s*(مغلق|إجازة|عطلة)|عدا\s*الجمعة|باستثناء\s*الجمعة/.test(normalized);
+    const matches = Array.from(normalized.matchAll(/(\d{1,2})(?::(\d{2}))?\s*(ص|صباحاً|صباحا|م|مساءً|مساءا|am|pm)?/gi));
+    const parsedTimes = [];
+    for (const m of matches) {
+      let h = parseInt(m[1], 10);
+      const min = m[2] ? parseInt(m[2], 10) : 0;
+      if (h > 23 || min > 59) continue;
+      const mer = (m[3] || '').toLowerCase();
+      let isPm = mer.startsWith('م') || mer === 'pm';
+      let isAm = mer.startsWith('ص') || mer === 'am';
+      if (!isPm && !isAm && parsedTimes.length === 1 && h >= 1 && h <= 11 && parsedTimes[0].totalMin < 12 * 60) {
+        // Infer PM for closing time when only opening had AM or both omitted
+        isPm = true;
+      }
+      if (isPm && h < 12) h += 12;
+      if (isAm && h === 12) h = 0;
+      const labelH = h === 0 ? 12 : (h > 12 ? h - 12 : h);
+      const labelMer = h >= 12 ? 'م' : 'ص';
+      parsedTimes.push({
+        totalMin: h * 60 + min,
+        label: `${labelH}:${String(min).padStart(2, '0')} ${labelMer}`
+      });
+      if (parsedTimes.length === 2) break;
+    }
+    if (parsedTimes.length === 2) {
+      return {
+        openMin: parsedTimes[0].totalMin,
+        closeMin: parsedTimes[1].totalMin,
+        openLabel: parsedTimes[0].label,
+        closeLabel: parsedTimes[1].label,
+        fridayClosed
+      };
+    }
+    return { ...fallback, fridayClosed };
+  }
+
+  function getPalestineNowParts() {
+    const now = new Date();
+    const tzList = ['Asia/Hebron', 'Asia/Jerusalem'];
+    for (const tz of tzList) {
+      try {
+        const fmt = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        });
+        const parts = fmt.formatToParts(now);
+        const h = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10) % 24;
+        const m = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+        const wd = parts.find(p => p.type === 'weekday')?.value || '';
+        return { minutes: h * 60 + m, weekday: wd };
+      } catch (e) { /* fallback */ }
+    }
+    const wdMap = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    return { minutes: now.getHours() * 60 + now.getMinutes(), weekday: wdMap[now.getDay()] };
+  }
+
+  function updateOpenStatusBadges() {
+    const ids = ['headerOpenStatusBadge', 'footerOpenStatusBadge', 'footerMapOpenStatusBadge'];
+    const hoursText = (storeConfig && storeConfig.workHours)
+      || document.getElementById('footerHours')?.textContent
+      || 'يومياً 8:00 ص - 9:00 م';
+    const range = parseWorkHoursRange(hoursText);
+    const { minutes, weekday } = getPalestineNowParts();
+    const isFridayOff = range.fridayClosed && weekday === 'Fri';
+    let isOpen = false;
+    if (!isFridayOff) {
+      if (range.closeMin > range.openMin) {
+        isOpen = minutes >= range.openMin && minutes < range.closeMin;
+      } else {
+        // Overnight schedule safety
+        isOpen = minutes >= range.openMin || minutes < range.closeMin;
+      }
+    }
+
+    const label = isOpen ? 'مفتوح الآن' : 'مغلق الآن';
+    const tip = isOpen
+      ? `المعرض مفتوح الآن — يُغلق الساعة ${range.closeLabel} (بتوقيت فلسطين)`
+      : (isFridayOff
+          ? `المعرض مغلق اليوم (الجمعة) — يفتح غداً الساعة ${range.openLabel}`
+          : `المعرض مغلق الآن — يفتح الساعة ${range.openLabel} (بتوقيت فلسطين)`);
+
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = `open-status-pill ${isOpen ? 'is-open' : 'is-closed'}`;
+      el.innerHTML = `<span class="status-dot" aria-hidden="true"></span><span>${label}</span>`;
+      el.title = tip;
+    });
+
+    if (!openStatusInterval) {
+      openStatusInterval = setInterval(updateOpenStatusBadges, 60000);
+    }
   }
 
   function updateSmartFloatingWa() {
@@ -3261,6 +3367,7 @@
     initHeaderScroll();
     initHeroSlider();
     observeReveals();
+    updateOpenStatusBadges();
     initStore();
   });
 })();
