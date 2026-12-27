@@ -565,6 +565,7 @@ function buildPrintableInvoiceHtml(inv) {
                 <td style="padding: 3px 0;">• المبلغ المتبقي المستحق: <strong style="color: #dc2626;">${(inst.remainingAmount || 0).toLocaleString('en-US')} ${cur}</strong></td>
                 <td style="padding: 3px 0;">• مدة السداد المتفق عليها: <strong>${escapeHtml(inst.duration || 'غير محدد')}</strong></td>
               </tr>
+              ${Number(inst.installmentMarkup) > 0 ? `<tr><td colspan="3" style="padding: 3px 0; color: #92400e;">• إضافة التقسيط (10% تقريبية لأقرب 50، حد أدنى 100): <strong>+${Number(inst.installmentMarkup).toLocaleString('en-US')} ${cur}</strong></td></tr>` : ''}
             </table>
             ${inst.scheduleNotes ? `<div style="margin-top: 4px;">• ملاحظات الأقساط: ${escapeHtml(inst.scheduleNotes)}</div>` : ''}
           </td>
@@ -4535,21 +4536,62 @@ function selectPaymentMethod(method) {
   calculateInstallments();
 }
 
+function getCartInstallmentCalc(items = null) {
+  const list = Array.isArray(items) ? items : (state.cart || []);
+  let baseTotal = 0;
+  let eligibleAmount = 0;
+  for (const item of list) {
+    const unitPrice = Math.max(0, parseFloat(item?.sellPrice) || 0);
+    const qty = Math.max(1, parseInt(item?.quantity, 10) || 1);
+    const lineTotal = unitPrice * qty;
+    baseTotal += lineTotal;
+    if (unitPrice > 700) eligibleAmount += lineTotal;
+  }
+  const eligible = eligibleAmount > 0;
+  const markup = eligible ? Math.max(100, Math.round((eligibleAmount * 0.10) / 50) * 50) : 0;
+  return { eligible, baseTotal, eligibleAmount, markup, totalWithMarkup: baseTotal + markup };
+}
+
 function calculateInstallments(passedTotal = null) {
   const currency = state.settings.currency || 'شيكل';
-  const totalAmount = passedTotal !== null ? passedTotal : state.cart.reduce((s, i) => s + (i.sellPrice * i.quantity), 0);
+  const durInput = document.getElementById('instDurationNumber');
+  const durTypeSel = document.getElementById('instDurationType');
+  const durType = durTypeSel ? durTypeSel.value : 'months';
+  if (durInput) {
+    durInput.max = durType === 'days' ? '365' : '12';
+  }
+
+  const instCalc = getCartInstallmentCalc();
+  const overrideInput = document.getElementById('customTotalOverride');
+  const overrideVal = overrideInput ? parseFloat(overrideInput.value) : NaN;
+  const hasOverride = !isNaN(overrideVal) && overrideVal > 0;
+  const isInstallments = state.currentPaymentMethod === 'installments';
+
+  const baseAmount = passedTotal !== null ? passedTotal : instCalc.baseTotal;
+  const appliedMarkup = (isInstallments && !hasOverride) ? instCalc.markup : 0;
+  const effectiveWithMarkup = hasOverride ? overrideVal : (baseAmount + appliedMarkup);
 
   const downPaymentInput = document.getElementById('instDownPayment');
   const remainingInput = document.getElementById('instRemainingAmount');
   const sumDown = document.getElementById('sumInstDownPayment');
   const sumRem = document.getElementById('sumInstRemaining');
+  const elEligible = document.getElementById('instEligibleAmount');
+  const elMarkup = document.getElementById('instMarkupAmount');
+  const elTotalWith = document.getElementById('instTotalWithMarkup');
+  const elSumAmount = document.getElementById('sumTotalAmount');
 
   const downPayment = parseFloat(downPaymentInput ? downPaymentInput.value : 0) || 0;
-  const remaining = Math.max(0, totalAmount - downPayment);
+  const remaining = Math.max(0, effectiveWithMarkup - downPayment);
 
+  if (elEligible) elEligible.textContent = `${instCalc.eligibleAmount.toLocaleString('en-US')} ${currency}`;
+  if (elMarkup) elMarkup.textContent = `+${instCalc.markup.toLocaleString('en-US')} ${currency}`;
+  if (elTotalWith) elTotalWith.textContent = `${effectiveWithMarkup.toLocaleString('en-US')} ${currency}`;
   if (remainingInput) remainingInput.value = `${remaining.toLocaleString('en-US')} ${currency}`;
   if (sumDown) sumDown.textContent = `${downPayment.toLocaleString('en-US')} ${currency}`;
   if (sumRem) sumRem.textContent = `${remaining.toLocaleString('en-US')} ${currency}`;
+  if (isInstallments && state.invoiceType !== 'purchase' && elSumAmount) {
+    elSumAmount.textContent = `${effectiveWithMarkup.toLocaleString('en-US')} ${currency}${appliedMarkup > 0 ? ' (شامل التقسيط)' : ''}`;
+  }
 }
 
 // إرسال وإنشاء الفاتورة
@@ -4584,29 +4626,43 @@ async function submitInvoice(isQuotation) {
   if (state.currentPaymentMethod === 'installments') {
     const downPayment = parseFloat(document.getElementById('instDownPayment').value) || 0;
     const durationNumber = document.getElementById('instDurationNumber').value.trim();
+    const durationNumInt = parseInt(durationNumber, 10);
     const durationType = document.getElementById('instDurationType').value;
     const scheduleNotes = document.getElementById('instScheduleNotes').value.trim();
 
-    if (!durationNumber || parseInt(durationNumber) <= 0) {
+    if (!durationNumber || !durationNumInt || durationNumInt <= 0) {
       showToast('يرجى تحديد المدة التي سيدفع فيها الزبون باقي المبلغ', 'error');
       document.getElementById('instDurationNumber').focus();
       return;
     }
 
-    const durationLabel = durationType === 'months' ? 'شهر' : 'يوم';
-    const duration = `${durationNumber} ${durationLabel}`;
+    if ((durationType === 'months' && durationNumInt > 12) || (durationType === 'days' && durationNumInt > 365)) {
+      showToast('الحد الأقصى لمدة التقسيط هو عام واحد فقط (12 شهراً / 365 يوماً)', 'error');
+      document.getElementById('instDurationNumber').focus();
+      return;
+    }
 
-    // استخدام السعر المعدّل إن وجد
+    const durationLabel = durationType === 'months' ? 'شهر' : 'يوم';
+    const duration = `${durationNumInt} ${durationLabel}`;
+
+    const instCalc = getCartInstallmentCalc();
+    // استخدام السعر المعدّل إن وجد، وإلا إضافة زيادة التقسيط تلقائياً
     const overrideInput = document.getElementById('customTotalOverride');
     const overrideVal = overrideInput ? parseFloat(overrideInput.value) : NaN;
-    const baseTotal = state.cart.reduce((s, i) => s + (i.sellPrice * i.quantity), 0);
-    const totalAmount = (!isNaN(overrideVal) && overrideVal > 0) ? overrideVal : baseTotal;
+    const hasOverride = !isNaN(overrideVal) && overrideVal > 0;
+    const totalAmount = hasOverride ? overrideVal : instCalc.totalWithMarkup;
     const remainingAmount = Math.max(0, totalAmount - downPayment);
 
     installmentDetails = {
       downPayment,
       remainingAmount,
       duration,
+      durationValue: durationNumInt,
+      durationType,
+      installmentMarkup: instCalc.markup,
+      eligibleInstallmentAmount: instCalc.eligibleAmount,
+      baseTotalBeforeInstallment: instCalc.baseTotal,
+      markupApplied: !hasOverride && instCalc.markup > 0,
       scheduleNotes
     };
   }
@@ -5137,6 +5193,7 @@ function renderPrintableInvoice() {
           <div><strong>الدفعة الأولى المدفوعة:</strong> ${(inst.downPayment || 0).toLocaleString('en-US')} ${currency}</div>
           <div><strong>المبلغ المتبقي للتقسيط:</strong> ${(inst.remainingAmount || 0).toLocaleString('en-US')} ${currency}</div>
           <div><strong>مدة سداد باقي المبلغ:</strong> ${inst.duration || 'حسب الاتفاق'}</div>
+          ${Number(inst.installmentMarkup) > 0 ? `<div><strong>إضافة التقسيط (10% تقريبية):</strong> +${Number(inst.installmentMarkup).toLocaleString('en-US')} ${currency}</div>` : ''}
         </div>
         ${inst.scheduleNotes ? `<div style="margin-top: 0.4rem;"><strong>ملاحظات السداد:</strong> ${inst.scheduleNotes}</div>` : ''}
       </div>

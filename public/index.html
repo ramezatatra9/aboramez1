@@ -1474,17 +1474,23 @@
 
                 <div class="form-group">
                   <label class="form-label">
-                    <span class="req">*</span> مدة سداد باقي المبلغ:
+                    <span class="req">*</span> مدة سداد باقي المبلغ (بحد أقصى سنة):
                   </label>
                   <div style="display: flex; gap: 0.5rem;">
-                    <input type="number" id="instDurationNumber" class="form-control" placeholder="مثال: 6" min="1" style="flex: 1;">
-                    <select id="instDurationType" class="form-control" style="flex: 1;">
-                      <option value="months">شهر</option>
-                      <option value="days">يوم</option>
+                    <input type="number" id="instDurationNumber" class="form-control" placeholder="مثال: 12" min="1" max="12" value="12" style="flex: 1;" oninput="calculateInstallments()">
+                    <select id="instDurationType" class="form-control" style="flex: 1;" onchange="calculateInstallments()">
+                      <option value="months">شهر (أقصى 12)</option>
+                      <option value="days">يوم (أقصى 365)</option>
                     </select>
                   </div>
-                  <div class="input-hint">حدد الرقم ونوع المدة (أيام أو أشهر)</div>
+                  <div class="input-hint">الحد الأقصى للتقسيط عام واحد (12 شهراً / 365 يوماً)</div>
                 </div>
+              </div>
+
+              <div id="instMarkupInfoBox" style="background: rgba(255,251,235,0.9); border: 1px solid #f59e0b55; border-radius: 10px; padding: 0.7rem 0.9rem; margin-bottom: 0.85rem; font-size: 0.84rem; color: #78350f; display: flex; flex-wrap: wrap; gap: 0.85rem; justify-content: space-between; align-items: center;">
+                <span>الأصناف المؤهلة (&gt; 700): <strong id="instEligibleAmount">0</strong></span>
+                <span>إضافة التقسيط (10% تقريبية لأقرب 50، حد أدنى 100): <strong id="instMarkupAmount" style="color: #b45309;">+0</strong></span>
+                <span>الإجمالي بعد الإضافة: <strong id="instTotalWithMarkup">0</strong></span>
               </div>
 
               <div class="form-group" style="margin-bottom: 0;">

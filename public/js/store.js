@@ -3460,16 +3460,21 @@
             ${oldPrice ? `<span class="pd-price-old">${formatMoneyPlain(oldPrice)}</span>` : ''}
           </div>
 
-          ${(parseFloat(prod.sellPrice) || 0) >= 200 ? `
+          ${(parseFloat(prod.sellPrice) || 0) > 700 ? (() => {
+            const p = parseFloat(prod.sellPrice) || 0;
+            const markup = Math.max(100, Math.round((p * 0.10) / 50) * 50);
+            const totalInst = p + markup;
+            const previewMonthly = Math.ceil(Math.max(0, totalInst - Math.round(p * 0.2)) / 12);
+            return `
             <details class="installment-calc-box" id="qvInstallmentCalc">
               <summary class="installment-calc-summary">
                 <span>حاسبة الأقساط التقديرية</span>
-                <span class="installment-calc-preview" id="qvInstPreview">من ${Math.ceil(((parseFloat(prod.sellPrice) || 0) * 0.8) / 12)} ${escapeHtml(companySettings.currency || 'شيكل')} / شهر</span>
+                <span class="installment-calc-preview" id="qvInstPreview">من ${previewMonthly} ${escapeHtml(companySettings.currency || 'شيكل')} / شهر</span>
               </summary>
               <div class="installment-calc-body">
                 <div class="inst-row">
                   <label for="qvInstDown">الدفعة الأولى</label>
-                  <select id="qvInstDown" data-price="${Math.round(parseFloat(prod.sellPrice) || 0)}" onchange="recalcQvInstallment()">
+                  <select id="qvInstDown" data-price="${Math.round(p)}" onchange="recalcQvInstallment()">
                     <option value="0">0% (بدون دفعة)</option>
                     <option value="10">10%</option>
                     <option value="20" selected>20%</option>
@@ -3478,21 +3483,19 @@
                   </select>
                 </div>
                 <div class="inst-row">
-                  <label for="qvInstMonths">مدة التقسيط</label>
+                  <label for="qvInstMonths">مدة التقسيط (بحد أقصى سنة)</label>
                   <select id="qvInstMonths" onchange="recalcQvInstallment()">
                     <option value="3">3 أشهر</option>
                     <option value="6">6 أشهر</option>
                     <option value="9">9 أشهر</option>
-                    <option value="12" selected>12 شهر</option>
-                    <option value="18">18 شهر</option>
-                    <option value="24">24 شهر</option>
+                    <option value="12" selected>12 شهر (سنة واحدة)</option>
                   </select>
                 </div>
                 <div class="inst-output" id="qvInstOutput"></div>
-                <p class="inst-note">حساب تقديري بدون أرباح تمويلية؛ الشروط النهائية تُؤكَّد عبر المعرض أو واتساب.</p>
+                <p class="inst-note">يشمل إضافة تقسيط 10% سنوياً على كامل المبلغ (مقرّبة لأقرب 50 شيكل وبحد أدنى 100 شيكل) — للأصناف فوق 700 شيكل وبحد أقصى عام واحد.</p>
               </div>
-            </details>
-          ` : ''}
+            </details>`;
+          })() : ''}
 
           <div class="pd-actions">
             ${primaryCtaHtml}
@@ -3950,12 +3953,19 @@
     if (!downSel || !monthsSel || !out) return;
     const price = parseFloat(downSel.dataset.price) || 0;
     const downPct = parseFloat(downSel.value) || 0;
-    const months = Math.max(1, parseInt(monthsSel.value, 10) || 12);
+    const months = Math.min(12, Math.max(1, parseInt(monthsSel.value, 10) || 12));
+    const eligible = price > 700;
+    const markup = eligible ? Math.max(100, Math.round((price * 0.10) / 50) * 50) : 0;
+    const totalWithMarkup = price + markup;
     const downAmt = Math.round(price * (downPct / 100));
-    const remaining = Math.max(0, price - downAmt);
+    const remaining = Math.max(0, totalWithMarkup - downAmt);
     const monthly = Math.ceil(remaining / months);
     const curr = escapeHtml(companySettings.currency || 'شيكل');
-    out.innerHTML = `<span>الدفعة الأولى: <strong>${downAmt} ${curr}</strong></span><span>القسط: <strong>${monthly} ${curr} / شهر</strong></span>`;
+    out.innerHTML =
+      `<span>إضافة التقسيط (10%): <strong>+${markup} ${curr}</strong></span>` +
+      `<span>الإجمالي بالتقسيط: <strong>${totalWithMarkup} ${curr}</strong></span>` +
+      `<span>الدفعة الأولى: <strong>${downAmt} ${curr}</strong></span>` +
+      `<span>القسط الشهري: <strong>${monthly} ${curr} / شهر</strong></span>`;
     if (preview) preview.textContent = `${monthly} ${companySettings.currency || 'شيكل'} / شهر`;
   }
 

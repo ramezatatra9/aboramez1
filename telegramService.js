@@ -192,11 +192,13 @@ const telegramService = {
       const downPayment = parseFloat(inst.downPayment) || 0;
       const remainingAmount = (inst.remainingAmount !== undefined) ? parseFloat(inst.remainingAmount) : Math.max(0, totalAmount - downPayment);
       const duration = inst.duration || 'غير محدد';
+      const instMarkup = parseFloat(inst.installmentMarkup) || 0;
+      const markupLine = instMarkup > 0 ? `\n➕ إضافة التقسيط (10% تقريبية): ${formatCurrency(instMarkup, currency)}` : '';
 
       paymentStatusText = 
 `💵 المدفوع: ${formatCurrency(downPayment, currency)}
 🔴 المتبقي: ${formatCurrency(remainingAmount, currency)}
-📅 مدة التقسيط: ${escapeHtml(duration)}`;
+📅 مدة التقسيط: ${escapeHtml(duration)}${markupLine}`;
 
       if (downPayment === 0) {
         summaryText = `إجمالي الفاتورة ${formatCurrency(totalAmount, currency)}، لم يتم دفع أي مبلغ حتى الآن، والمتبقي ${formatCurrency(remainingAmount, currency)}.\nصافي ربح الفاتورة ${formatCurrency(totalProfit, currency)}.`;

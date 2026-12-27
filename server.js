@@ -25,6 +25,11 @@ const {
   resolveIdempotency,
   releaseIdempotency
 } = require('./idempotency');
+const {
+  INSTALLMENT_MAX_MONTHS,
+  INSTALLMENT_MAX_DAYS,
+  calculateCartInstallment
+} = require('./utils/installmentPricing');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -3260,28 +3265,60 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
       };
     });
 
-    // تطبيق السعر المعدّل يدوياً (إن وجد) على إجمالي الفاتورة
-    const effectiveTotalAmount = (!isPurchase && customTotalOverride && parseFloat(customTotalOverride) > 0)
+    // معالجة الأقساط (لفواتير المبيعات الفعلية فقط) — 10% على كامل المبلغ المؤهل (> 700 شيكل) حد أقصى سنة
+    let validatedInstallments = null;
+    let installmentMarkup = 0;
+    const baseTotalBeforeOverride = totalAmount;
+    let effectiveTotalAmount = (!isPurchase && customTotalOverride && parseFloat(customTotalOverride) > 0)
       ? parseFloat(customTotalOverride)
       : totalAmount;
+
+    if (!isPurchase && !isQuotationMode && paymentMethod === 'installments') {
+      const durType = installmentDetails?.durationType === 'days' ? 'days' : 'months';
+      const rawDurVal = parseInt(installmentDetails?.durationValue, 10)
+        || parseInt(String(installmentDetails?.duration || '').match(/\d+/)?.[0], 10)
+        || 12;
+      const inferredType = installmentDetails?.durationType
+        ? durType
+        : (/يوم/.test(String(installmentDetails?.duration || '')) ? 'days' : 'months');
+
+      if ((inferredType === 'months' && rawDurVal > INSTALLMENT_MAX_MONTHS) ||
+          (inferredType === 'days' && rawDurVal > INSTALLMENT_MAX_DAYS)) {
+        return res.status(400).json({
+          success: false,
+          error: 'الحد الأقصى لمدة التقسيط هو عام واحد فقط (12 شهراً / 365 يوماً)'
+        });
+      }
+
+      const instCalc = calculateCartInstallment(validatedItems, rawDurVal, inferredType);
+      installmentMarkup = instCalc.markup;
+
+      // إذا لم يُحدّد المدير سعراً يدوياً مخصصاً، تُضاف زيادة التقسيط تلقائياً إلى الإجمالي
+      const hasManualOverride = Boolean(customTotalOverride && parseFloat(customTotalOverride) > 0);
+      if (!hasManualOverride && installmentMarkup > 0) {
+        effectiveTotalAmount = baseTotalBeforeOverride + installmentMarkup;
+      }
+
+      const downPayment = Math.max(0, parseFloat(installmentDetails?.downPayment) || 0);
+      const remainingAmount = Math.max(0, effectiveTotalAmount - downPayment);
+      validatedInstallments = {
+        downPayment,
+        remainingAmount,
+        duration: installmentDetails?.duration || `${instCalc.durationValue} ${inferredType === 'days' ? 'يوم' : 'شهر'}`,
+        durationValue: instCalc.durationValue,
+        durationType: inferredType,
+        installmentMarkup: hasManualOverride ? (parseFloat(installmentDetails?.installmentMarkup) || installmentMarkup) : installmentMarkup,
+        eligibleInstallmentAmount: instCalc.eligibleAmount,
+        baseTotalBeforeInstallment: baseTotalBeforeOverride,
+        markupApplied: !hasManualOverride && installmentMarkup > 0,
+        scheduleNotes: installmentDetails?.scheduleNotes || ''
+      };
+    }
 
     const totalProfit = isPurchase ? 0 : (effectiveTotalAmount - totalCost);
     const profitMarginPercentage = (!isPurchase && effectiveTotalAmount > 0)
       ? parseFloat(((totalProfit / effectiveTotalAmount) * 100).toFixed(1))
       : 0;
-
-    // معالجة الأقساط (لفواتير المبيعات الفعلية فقط)
-    let validatedInstallments = null;
-    if (!isPurchase && !isQuotationMode && paymentMethod === 'installments') {
-      const downPayment = parseFloat(installmentDetails?.downPayment) || 0;
-      const remainingAmount = Math.max(0, effectiveTotalAmount - downPayment);
-      validatedInstallments = {
-        downPayment,
-        remainingAmount,
-        duration: installmentDetails?.duration || 'غير محدد',
-        scheduleNotes: installmentDetails?.scheduleNotes || ''
-      };
-    }
 
     // ─── فحص تكرار الطلب (Idempotency) ───
     const invoiceFingerprint = generateInvoiceFingerprint(req.body);
@@ -3307,7 +3344,8 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
         totalQuantity,
         totalCost,
         totalAmount: effectiveTotalAmount,
-        totalAmountBeforeOverride: customTotalOverride ? totalAmount : undefined,
+        totalAmountBeforeOverride: (customTotalOverride || installmentMarkup > 0) ? baseTotalBeforeOverride : undefined,
+        installmentMarkup: installmentMarkup > 0 ? installmentMarkup : undefined,
         totalProfit,
         profitMarginPercentage,
         customPriceApplied: !!customTotalOverride

@@ -2141,6 +2141,12 @@ const dataStore = {
         downPayment: parseFloat(invoiceData.installmentDetails?.downPayment) || 0,
         remainingAmount: parseFloat(invoiceData.installmentDetails?.remainingAmount) || 0,
         duration: invoiceData.installmentDetails?.duration || "",
+        durationValue: parseInt(invoiceData.installmentDetails?.durationValue, 10) || null,
+        durationType: invoiceData.installmentDetails?.durationType || "months",
+        installmentMarkup: parseFloat(invoiceData.installmentDetails?.installmentMarkup) || 0,
+        eligibleInstallmentAmount: parseFloat(invoiceData.installmentDetails?.eligibleInstallmentAmount) || 0,
+        baseTotalBeforeInstallment: parseFloat(invoiceData.installmentDetails?.baseTotalBeforeInstallment) || 0,
+        markupApplied: Boolean(invoiceData.installmentDetails?.markupApplied),
         scheduleNotes: invoiceData.installmentDetails?.scheduleNotes || ""
       } : null,
       warrantyMonths: parseInt(invoiceData.warrantyMonths) || 12,
