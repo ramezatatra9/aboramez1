@@ -12,6 +12,8 @@ const supabaseClient = require('./supabaseClient');
 const { supabase } = supabaseClient;
 const systemMode = require('./systemMode');
 const authSecurity = require('./authSecurity');
+const deviceCrypto = require('./deviceCrypto');
+const securityStore = require('./securityStore');
 let sharp = null;
 try { sharp = require('sharp'); } catch (_) {}
 const requireAuth = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: false }, req, res, next);
@@ -194,7 +196,19 @@ function createSimpleRateLimiter({ windowMs = 60 * 1000, max = 30, message = 'ط
   };
 }
 
-app.use('/api/auth/login', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 25, message: 'محاولات تسجيل دخول كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
+app.use(['/api/auth/', '/api/admin/'], (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  if (req.path.includes('device-approval-confirm') || req.path.includes('device-telegram-action')) {
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
+  next();
+});
+app.use('/api/auth/login', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 10, message: 'محاولات تسجيل دخول كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
+app.use('/api/auth/challenge', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 30, message: 'طلبات تحدّي كثيرة، يرجى الانتظار قليلاً.' }));
+app.use('/api/auth/device-approval-confirm', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'طلبات تأكيد كثيرة، يرجى الانتظار دقيقة.' }));
 app.use('/api/public/orders', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 15, message: 'تم إرسال عدة طلبات متتالية، يرجى الانتظار دقيقة.' }));
 app.use('/api/public/restock-alerts', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'طلبات كثيرة، يرجى الانتظار دقيقة.' }));
 app.use('/api/public/orders/track', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 25, message: 'محاولات تتبع كثيرة، يرجى الانتظار دقيقة.' }));
@@ -314,47 +328,38 @@ app.get('/api/ready', async (req, res) => {
 });
 
 // ================================================================
-// APIs: المصادقة عبر الخادم، الأجهزة المعتمدة، تعدد الموظفين، سجل التدقيق، ومراقبة المزامنة
+// APIs: الهوية التشفيرية للجهاز، طلبات الموافقة المركزية، جلسات HttpOnly،
+//       تكامل Telegram Inline Keyboard، Security Center، وسجل التدقيق
 // ================================================================
-app.get('/api/auth/device-status', async (req, res) => {
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+// 1) إصدار تحدي (Nonce) عشوائي قصير الصلاحية لإثبات امتلاك المفتاح الخاص
+app.post('/api/auth/challenge', async (req, res) => {
   try {
-    const rawCandidateId = authSecurity.getRequestDeviceId(req) || (req.query.deviceId ? String(req.query.deviceId).trim() : null);
-    const settings = typeof dataStore.getSettingsAsync === 'function'
-      ? await dataStore.getSettingsAsync()
-      : dataStore.getSettings();
-    const safeSettings = authSecurity.sanitizeSettingsForCaller(settings, false);
-    const devCheck = rawCandidateId
-      ? await authSecurity.ensureOrCheckDevice({
-          req,
-          deviceId: rawCandidateId,
-          sendAlert: req.query.notify === '1',
-          resend: req.query.resend === '1'
-        })
-      : { deviceLockEnabled: safeSettings.deviceLockEnabled, hasAnyApproved: ((await dataStore.getTrustedDevicesAsync(true)) || []).some(d => d.status === 'approved'), device: null, effectiveDeviceId: null };
-    const effectiveDeviceId = devCheck.effectiveDeviceId || rawCandidateId;
-    const auth = await authSecurity.resolveRequestAuth(req);
-
-    let deviceStatus = 'approved';
-    if (safeSettings.deviceLockEnabled) {
-      if (devCheck.device) {
-        deviceStatus = devCheck.device.status;
-      } else if (!devCheck.hasAnyApproved) {
-        deviceStatus = 'bootstrap_ready';
-      } else {
-        deviceStatus = 'pending';
-      }
+    const { deviceId, publicKeyJwk, purpose, requestId } = req.body || {};
+    const result = await authSecurity.issueChallenge({ deviceId, publicKeyJwk, purpose, requestId });
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ success: false, code: result.code, error: result.error });
     }
+    res.json({
+      success: true,
+      challengeId: result.challengeId,
+      nonce: result.nonce,
+      message: result.message,
+      expiresAt: result.expiresAt,
+      purpose: result.purpose
+    });
+  } catch (err) {
+    console.error('challenge error:', err);
+    res.status(503).json({ success: false, error: 'تعذر إنشاء تحدي التحقق حالياً' });
+  }
+});
 
-    // تثبيت كوكي معرّف الجهاز المعتمدة لمدة سنة فور اعتماده لضمان استعادته حتى عند مسح localStorage
-    if (effectiveDeviceId && deviceStatus === 'approved' && typeof res.cookie === 'function') {
-      res.cookie('aboramez_dev_id', effectiveDeviceId, {
-        httpOnly: true,
-        sameSite: 'lax',
-        maxAge: 365 * 24 * 3600 * 1000,
-        path: '/'
-      });
-    }
+// 2) فحص حالة الجهاز والطلب عند Refresh (يعتمد كوكي HttpOnly وقاعدة البيانات مباشرةً دون كاش قديم)
+app.get('/api/auth/device-status', async (req, res) => {
+  try {
+    const queryDeviceId = req.query.deviceId ? String(req.query.deviceId).trim().slice(0, 128) : null;
+    const info = await authSecurity.inspectClientDeviceStatus(req, queryDeviceId);
+    const safeSettings = authSecurity.sanitizeSettingsForCaller(info.settings, false);
 
     res.json({
       success: true,
@@ -363,170 +368,350 @@ app.get('/api/auth/device-status', async (req, res) => {
       hideCostsFromCashier: safeSettings.hideCostsFromCashier,
       pinLengths: safeSettings.pinLengths,
       userHints: safeSettings.securityUserHints,
-      hasAnyApprovedDevice: Boolean(devCheck.hasAnyApproved),
-      canonicalDeviceId: effectiveDeviceId || null,
-      deviceStatus,
-      device: devCheck.device ? {
-        deviceId: devCheck.device.deviceId,
-        shortCode: devCheck.device.shortCode,
-        label: devCheck.device.label,
-        browser: devCheck.device.browser,
-        os: devCheck.device.os,
-        ip: devCheck.device.ip,
-        status: devCheck.device.status
-      } : (effectiveDeviceId ? {
-        deviceId: effectiveDeviceId,
-        shortCode: authSecurity.computeDeviceShortCode(effectiveDeviceId),
-        ...authSecurity.parseUserAgentSummary(req.headers['user-agent']),
-        ip: authSecurity.getClientIp(req),
-        status: deviceStatus
-      } : null),
-      sessionValid: Boolean(auth.valid),
-      revoked: Boolean(auth.revoked),
-      telegramAlertSent: Boolean(devCheck.telegramAlertSent),
-      telegramAlertError: devCheck.telegramAlertError || null,
-      currentUser: auth.valid ? {
-        id: auth.session.userId,
-        name: auth.session.userName,
-        role: auth.session.role,
-        hideCosts: auth.session.hideCosts
+      hasAnyApprovedDevice: Boolean(info.hasAnyApprovedDevice),
+      hasAnyDeviceInSystem: Boolean(info.hasAnyDeviceInSystem),
+      deviceStatus: info.deviceStatus,
+      device: info.device,
+      activeRequest: info.activeRequest,
+      sessionValid: Boolean(info.auth.valid),
+      revoked: Boolean(info.auth.revoked),
+      authReason: info.auth.reason || null,
+      currentUser: info.auth.valid ? {
+        id: info.auth.session.userId,
+        name: info.auth.session.userName,
+        role: info.auth.session.role,
+        hideCosts: info.auth.session.hideCosts
       } : null
     });
   } catch (err) {
     console.error('device-status error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(503).json({ success: false, code: 'AUTH_STATUS_UNAVAILABLE', error: 'تعذر التحقق من حالة الجهاز من الخادم' });
   }
 });
 
+// 3) تسجيل الدخول بـ PIN + إثبات تشفيري ECDSA P-256 (لا يُمنح أي session token داخل JSON أو localStorage)
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const pin = req.body && req.body.pin;
-    const deviceId = (req.body && req.body.deviceId) || authSecurity.getRequestDeviceId(req);
-    const result = await authSecurity.authenticatePinLogin({ req, res, pin, deviceId });
+    const { pin, deviceId, publicKeyJwk, challengeId, nonce, signature } = req.body || {};
+    const result = await authSecurity.authenticatePinLogin({
+      req,
+      res,
+      pin,
+      deviceId: deviceId || authSecurity.getRequestDeviceId(req),
+      publicKeyJwk,
+      challengeId,
+      nonce,
+      signature
+    });
     if (!result.ok) {
       return res.status(result.status || 401).json({
         success: false,
         code: result.code,
         deviceStatus: result.deviceStatus || null,
+        requestId: result.requestId || null,
+        expiresAt: result.expiresAt || null,
+        telegramAlertSent: Boolean(result.telegramAlertSent),
+        telegramAlertError: result.telegramAlertError || null,
         device: result.device || null,
+        retryAfterSec: result.retryAfterSec || null,
         error: result.error
       });
     }
     res.json({
       success: true,
-      token: result.token,
       bootstrapped: Boolean(result.bootstrapped),
       user: result.user,
       device: result.device
     });
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(503).json({ success: false, error: 'تعذر إتمام تسجيل الدخول حالياً' });
   }
 });
 
-app.post('/api/auth/logout', async (req, res) => {
+// 4) إكمال الدخول بعد الموافقة (يتطلب إثبات امتلاك المفتاح الخاص بتوقيع تحدٍ جديد!)
+app.post('/api/auth/complete-approval', async (req, res) => {
   try {
-    const token = authSecurity.getRequestSessionToken(req);
-    if (token) {
-      const sessions = await dataStore.getAuthSessionsAsync();
-      await dataStore.saveAuthSessions(sessions.filter(s => s.token !== token));
-    }
-    res.clearCookie('aboramez_sess', { path: '/' });
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.get('/api/auth/device-telegram-action', async (req, res) => {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  try {
-    const { deviceId, action, token } = req.query;
-    if (!deviceId || !token || !['approve', 'block'].includes(action)) {
-      return res.status(400).send('<html lang="ar" dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>❌ رابط غير صالح</h2></body></html>');
-    }
-    const devices = await dataStore.getTrustedDevicesAsync(true);
-    const dev = devices.find(d => d.deviceId === String(deviceId));
-    if (!dev || !dev.telegramToken || dev.telegramToken !== String(token)) {
-      return res.status(403).send('<html lang="ar" dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>⚠️ انتهت صلاحية الرابط أو تم استخدامه مسبقاً</h2></body></html>');
-    }
-    if (dev.telegramTokenExpiresAt && new Date(dev.telegramTokenExpiresAt).getTime() < Date.now()) {
-      return res.status(410).send('<html lang="ar" dir="rtl"><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>⏱️ انتهت صلاحية رابط الموافقة، افتح لوحة الإعدادات للمراجعة</h2></body></html>');
-    }
-
-    const nowIso = new Date().toISOString();
-    if (action === 'approve') {
-      dev.status = 'approved';
-      dev.approvedAt = nowIso;
-      dev.approvedBy = 'تيليجرام (المدير)';
-      dev.revokedAt = null;
-      dev.revokedBy = null;
-    } else {
-      dev.status = 'blocked';
-      dev.blockedAt = nowIso;
-      dev.blockedBy = 'تيليجرام (المدير)';
-      await authSecurity.revokeDeviceSessions(dev.deviceId);
-    }
-    dev.telegramToken = null;
-    dev.telegramTokenExpiresAt = null;
-    await dataStore.saveTrustedDevices(devices.map(d => (d.deviceId === dev.deviceId ? dev : d)));
-
-    await dataStore.appendAuditLog({
-      actorId: 'telegram-admin',
-      actorName: 'المدير (عبر تيليجرام)',
-      actorRole: 'admin',
-      deviceId: dev.deviceId,
-      deviceCode: dev.shortCode,
-      ip: authSecurity.getClientIp(req),
-      action: action === 'approve' ? 'DEVICE_APPROVED' : 'DEVICE_BLOCKED',
-      category: 'security',
-      targetId: dev.deviceId,
-      targetLabel: dev.shortCode,
-      details: { via: 'telegram_link', browser: dev.browser, os: dev.os }
+    const { requestId, deviceId, publicKeyJwk, challengeId, nonce, signature } = req.body || {};
+    const result = await authSecurity.completeApprovedRequest({
+      req, res, requestId, deviceId, publicKeyJwk, challengeId, nonce, signature
     });
-
-    const msg = action === 'approve'
-      ? `✅ تم اعتماد الجهاز <strong>${escapeHtmlServer(dev.shortCode)}</strong> (${escapeHtmlServer(dev.browser)} / ${escapeHtmlServer(dev.os)}) بنجاح!`
-      : `⛔ تم حظر الجهاز <strong>${escapeHtmlServer(dev.shortCode)}</strong> وطرد أي جلسة له بنجاح!`;
-    return res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>حالة الجهاز</title></head><body style="font-family:sans-serif;text-align:center;padding:3rem;background:#f8fafc;color:#0f172a;"><div style="max-width:480px;margin:0 auto;background:#fff;padding:2rem;border-radius:16px;border:1px solid #cbd5e1;"><h2>${msg}</h2><p style="margin-top:1rem;color:#64748b;">يمكنك إغلاق هذه الصفحة الآن.</p></div></body></html>`);
-  } catch (err) {
-    return res.status(500).send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>خطأ</title></head><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>حدث خطأ أثناء تنفيذ الطلب</h2><p>${escapeHtmlServer(err.message)}</p></body></html>`);
-  }
-});
-
-app.get('/api/admin/devices', requireAdmin, async (req, res) => {
-  try {
-    const devices = await dataStore.getTrustedDevicesAsync(req.query.force === '1');
-    const sessions = await dataStore.getAuthSessionsAsync();
-    const currentDeviceId = authSecurity.getRequestDeviceId(req);
-    const activeSet = new Set(sessions.map(s => s.deviceId).filter(Boolean));
-    const settings = dataStore.getSettings();
+    if (!result.ok) {
+      return res.status(result.status || 403).json({
+        success: false,
+        code: result.code,
+        deviceStatus: result.deviceStatus || null,
+        error: result.error
+      });
+    }
     res.json({
       success: true,
-      deviceLockEnabled: settings.deviceLockEnabled !== false,
-      currentDeviceId,
-      devices: devices.map(d => ({
+      user: result.user,
+      device: result.device
+    });
+  } catch (err) {
+    console.error('complete-approval error:', err);
+    res.status(503).json({ success: false, error: 'تعذر إكمال الدخول بعد الموافقة' });
+  }
+});
+
+// 5) إعادة إرسال إشعار Telegram لنفس الطلب المعلّق دون إنشاء طلب مكرر
+app.post('/api/auth/resend-approval', async (req, res) => {
+  try {
+    const requestId = req.body && req.body.requestId ? String(req.body.requestId).trim() : null;
+    const result = await authSecurity.resendPendingRequestAlert({ req, requestId });
+    if (!result.ok && !result.skipped) {
+      return res.status(result.status || 400).json({
+        success: false,
+        code: result.code || null,
+        deviceStatus: result.deviceStatus || null,
+        error: result.error || 'تعذر إعادة إرسال إشعار الموافقة'
+      });
+    }
+    res.json({
+      success: true,
+      sent: Boolean(result.ok),
+      skipped: Boolean(result.skipped),
+      requestId: result.request ? result.request.requestId : null,
+      expiresAt: result.request ? result.request.expiresAt : null
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 6) مسح كوكي الطلب المعلّق/المنتهي فقط لبدء إعادة التسجيل من جديد
+app.post('/api/auth/reset-pending', (req, res) => {
+  authSecurity.clearPendingRequestCookie(res);
+  res.json({ success: true });
+});
+
+// 7) تسجيل الخروج الآمن وإلغاء الجلسة على الخادم فوراً
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    const { token } = authSecurity.getRequestSessionToken(req);
+    if (token) {
+      await securityStore.revokeSessionByTokenHash(deviceCrypto.sha256Hex(token), 'LOGOUT').catch(() => {});
+    }
+    authSecurity.clearAuthCookies(res);
+    res.json({ success: true });
+  } catch (err) {
+    authSecurity.clearAuthCookies(res);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 8) صفحة تأكيد رابط الموافقة/الرفض الآمنة (GET لا ينفّذ أي قرار إطلاقاً!)
+app.get('/api/auth/device-approval-confirm', async (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const rid = String(req.query.rid || '').trim();
+    const token = String(req.query.t || '').trim();
+    if (!rid || !token) {
+      return res.status(400).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'رابط التأكيد غير مكتمل أو غير صالح.' }));
+    }
+    let request = await securityStore.getApprovalRequestById(rid);
+    if (!request) {
+      return res.status(404).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'طلب الموافقة غير موجود.' }));
+    }
+    request = await authSecurity.refreshRequestExpiryIfNeeded(request);
+    if (request.status === 'expired') {
+      return res.status(410).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'انتهت صلاحية هذا الطلب. اطلب من الجهاز إعادة التسجيل.' }));
+    }
+    if (request.status !== 'pending') {
+      return res.status(409).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: `تم البت في هذا الطلب مسبقاً (${request.status}).` }));
+    }
+    if (!request.approvalTokenHash || request.tokenUsedAt || !deviceCrypto.timingSafeEqualHexOrStr(deviceCrypto.sha256Hex(token), request.approvalTokenHash)) {
+      return res.status(403).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'رمز التحقق غير صالح أو تم استخدامه مسبقاً.' }));
+    }
+    return res.send(authSecurity.renderApprovalConfirmationHtml({ request, token }));
+  } catch (err) {
+    return res.status(500).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'حدث خطأ أثناء تحميل صفحة التأكيد.' }));
+  }
+});
+
+// 9) تنفيذ الموافقة/الرفض عبر POST صريح فقط مع CSRF nonce وتوكن أحادي الاستخدام
+app.post('/api/auth/device-approval-confirm', async (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const rid = String(req.body?.rid || '').trim();
+    const token = String(req.body?.t || '').trim();
+    const csrf = String(req.body?.csrf || '').trim();
+    const decision = String(req.body?.decision || '').trim();
+    if (!rid || !token || !csrf || !['approve', 'reject'].includes(decision)) {
+      return res.status(400).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'بيانات التأكيد غير صالحة.' }));
+    }
+    if (!authSecurity.consumeConfirmPageNonce(csrf, rid)) {
+      return res.status(403).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'انتهت صلاحية جلسة صفحة التأكيد أو تم إرسالها مسبقاً.' }));
+    }
+    const result = await authSecurity.decideApprovalRequest({
+      requestId: rid,
+      decision,
+      actorId: 'telegram-link-admin',
+      actorName: 'المدير (رابط تأكيد Telegram آمن)',
+      via: 'telegram_link',
+      expectedToken: token,
+      req
+    });
+    if (!result.ok) {
+      return res.status(result.status || 403).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: result.error }));
+    }
+    const doneMsg = decision === 'approve'
+      ? `تمت الموافقة على الجهاز ${result.device.shortCode} بنجاح!`
+      : `تم رفض طلب الجهاز ${result.device.shortCode} بنجاح!`;
+    return res.send(authSecurity.renderApprovalConfirmationHtml({ doneMsg }));
+  } catch (err) {
+    return res.status(500).send(authSecurity.renderApprovalConfirmationHtml({ errorMsg: 'تعذر تنفيذ القرار حالياً.' }));
+  }
+});
+
+// 10) المسار القديم — لا ينفذ أي قرار عبر GET أبداً! (حماية ضد Link Scanners)
+app.get('/api/auth/device-telegram-action', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  return res.status(410).send(authSecurity.renderApprovalConfirmationHtml({
+    errorMsg: 'تم إيقاف روابط الموافقة المباشرة (GET) لأسباب أمنية. استخدم الأزرار أو رابط التأكيد الآمن في أحدث رسالة Telegram أو افتح لوحة Security Center.'
+  }));
+});
+
+// 11) Telegram Webhook لمعالجة أزرار Inline Keyboard Callback
+app.post('/api/telegram/webhook', async (req, res) => {
+  try {
+    const out = await authSecurity.handleTelegramWebhook(req);
+    return res.status(out.ok ? 200 : (out.status || 200)).json({ ok: Boolean(out.ok), ignored: Boolean(out.ignored) });
+  } catch (err) {
+    console.error('Telegram webhook error:', err.message);
+    return res.status(200).json({ ok: false });
+  }
+});
+
+// 12) تفعيل Telegram Webhook من لوحة الإدارة
+app.post('/api/admin/telegram/setup-webhook', requireAdmin, async (req, res) => {
+  try {
+    const { settings, botToken } = await authSecurity.resolveAuthTelegramSettings();
+    if (!botToken) return res.status(400).json({ success: false, error: 'Bot Token غير مضبوط' });
+    const baseUrl = (req.body && req.body.baseUrl ? String(req.body.baseUrl).trim().replace(/\/+$/, '') : authSecurity.buildBaseUrl(req));
+    if (!baseUrl || !baseUrl.startsWith('https://')) {
+      return res.status(400).json({ success: false, error: 'يتطلب Telegram Webhook رابط HTTPS عام' });
+    }
+    const webhookSecret = String(settings.telegramWebhookSecret || process.env.TELEGRAM_WEBHOOK_SECRET || deviceCrypto.randomTokenHex(24)).trim();
+    const webhookUrl = `${baseUrl}/api/telegram/webhook`;
+    const result = await telegramService.setWebhook(botToken, webhookUrl, webhookSecret);
+    if (!result.ok) {
+      return res.status(502).json({ success: false, error: result.error || 'فشل ضبط Webhook في Telegram' });
+    }
+    await dataStore.saveSettings({ telegramWebhookSecret: webhookSecret });
+    const actor = authSecurity.getAuditActor(req);
+    await securityStore.appendAuditLog({
+      ...actor,
+      action: 'TELEGRAM_WEBHOOK_CONFIGURED',
+      category: 'security',
+      details: { webhookUrl }
+    });
+    res.json({ success: true, webhookUrl, message: 'تم تفعيل أزرار الموافقة الفورية (Inline Keyboard Webhook) في Telegram بنجاح!' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 13) Security Center: قائمة الأجهزة + الطلبات + الجلسات النشطة + حالة التخزين
+app.get('/api/admin/devices', requireAdmin, async (req, res) => {
+  try {
+    const [devices, requests, sessions] = await Promise.all([
+      securityStore.listDevices(),
+      securityStore.listApprovalRequests(),
+      securityStore.listSessions()
+    ]);
+    const nowMs = Date.now();
+    const activeSessions = sessions.filter(s => {
+      if (!s || s.revokedAt) return false;
+      const absExp = new Date(s.absoluteExpiresAt || s.expiresAt || 0).getTime();
+      const idleExp = s.idleExpiresAt ? new Date(s.idleExpiresAt).getTime() : absExp;
+      return (!absExp || absExp > nowMs) && (!idleExp || idleExp > nowMs);
+    });
+    const sessionCountMap = new Map();
+    activeSessions.forEach(s => {
+      if (s.deviceId) sessionCountMap.set(s.deviceId, (sessionCountMap.get(s.deviceId) || 0) + 1);
+    });
+
+    const latestReqByDevice = new Map();
+    for (const r of requests) {
+      if (!r) continue;
+      const refreshed = await authSecurity.refreshRequestExpiryIfNeeded(r);
+      const prev = latestReqByDevice.get(refreshed.deviceId);
+      if (!prev || new Date(refreshed.createdAt).getTime() > new Date(prev.createdAt).getTime()) {
+        latestReqByDevice.set(refreshed.deviceId, refreshed);
+      }
+    }
+
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
+    const settings = (await dataStore.getSettingsAsync()) || {};
+    const timeouts = authSecurity.getSessionTimeouts(settings);
+
+    const formattedDevices = devices.map(d => {
+      const lastReq = latestReqByDevice.get(d.deviceId) || null;
+      const count = sessionCountMap.get(d.deviceId) || 0;
+      return {
         id: d.id,
         deviceId: d.deviceId,
         shortCode: d.shortCode,
         label: d.label,
+        deviceType: d.deviceType || 'حاسوب مكتبي / لابتوب',
         browser: d.browser,
         os: d.os,
-        ip: d.ip,
+        keyAlgorithm: d.keyAlgorithm || 'ECDSA-P256',
+        thumbprintShort: d.publicKeyThumbprint ? d.publicKeyThumbprint.slice(0, 12) : null,
         status: d.status,
-        hasActiveSession: activeSet.has(d.deviceId),
-        isCurrentDevice: d.deviceId === currentDeviceId,
+        reEnrollRequired: Boolean(d.reEnrollRequired),
+        hasActiveSession: count > 0,
+        activeSessionsCount: count,
+        isCurrentDevice: Boolean(currentDeviceId && d.deviceId === currentDeviceId),
         firstSeenAt: d.firstSeenAt,
         lastSeenAt: d.lastSeenAt,
         approvedAt: d.approvedAt,
         approvedBy: d.approvedBy,
-        blockedAt: d.blockedAt,
-        blockedBy: d.blockedBy,
+        rejectedAt: d.rejectedAt,
+        rejectedBy: d.rejectedBy,
         revokedAt: d.revokedAt,
+        revokedBy: d.revokedBy,
         lastUserName: d.lastUserName,
-        lastAttemptUser: d.lastAttemptUser
-      }))
+        lastAttemptUser: d.lastAttemptUser,
+        latestRequestId: lastReq ? lastReq.requestId : null,
+        latestRequestStatus: lastReq ? lastReq.status : null,
+        latestRequestExpiresAt: lastReq ? lastReq.expiresAt : null
+      };
+    });
+
+    res.json({
+      success: true,
+      deviceLockEnabled: settings.deviceLockEnabled !== false,
+      currentDeviceId,
+      storageModes: securityStore.getStorageModeReport(),
+      policy: {
+        idleTimeoutMinutes: timeouts.idleMinutes,
+        absoluteTimeoutHours: timeouts.absoluteHours,
+        approvalExpiryMinutes: Math.round(authSecurity.getApprovalTtlMs(settings) / 60000),
+        telegramWebhookConfigured: Boolean(settings.telegramWebhookSecret || process.env.TELEGRAM_WEBHOOK_SECRET),
+        telegramAllowedUserIds: settings.telegramAllowedUserIds || ''
+      },
+      summary: {
+        total: formattedDevices.length,
+        approved: formattedDevices.filter(d => d.status === 'approved').length,
+        pending: formattedDevices.filter(d => d.status === 'pending').length,
+        rejected: formattedDevices.filter(d => d.status === 'rejected').length,
+        revoked: formattedDevices.filter(d => d.status === 'revoked').length,
+        expired: formattedDevices.filter(d => d.status === 'expired').length,
+        activeSessions: activeSessions.length
+      },
+      devices: formattedDevices
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -536,34 +721,126 @@ app.get('/api/admin/devices', requireAdmin, async (req, res) => {
 app.post('/api/admin/devices/:deviceId/approve', requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
-    const devices = await dataStore.getTrustedDevicesAsync();
-    const idx = devices.findIndex(d => d.deviceId === targetId || d.id === targetId);
-    if (idx === -1) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
-
+    const dev = await securityStore.getDeviceById(targetId);
+    if (!dev) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
     const actor = authSecurity.getAuditActor(req);
+
+    const reqs = await securityStore.listApprovalRequests();
+    const pendingReq = reqs.find(r => r && r.deviceId === dev.deviceId && r.status === 'pending');
+    if (pendingReq) {
+      const result = await authSecurity.decideApprovalRequest({
+        requestId: pendingReq.requestId,
+        decision: 'approve',
+        actorId: actor.actorId,
+        actorName: actor.actorName,
+        via: 'admin_dashboard',
+        req
+      });
+      if (!result.ok) return res.status(result.status || 400).json({ success: false, error: result.error });
+      return res.json({ success: true, device: result.device, message: `تم اعتماد الجهاز ${result.device.shortCode} بنجاح` });
+    }
+
     const nowIso = new Date().toISOString();
-    const updated = {
-      ...devices[idx],
+    const updated = await securityStore.upsertDevice({
+      ...dev,
       status: 'approved',
       approvedAt: nowIso,
       approvedBy: actor.actorName,
+      rejectedAt: null,
+      rejectedBy: null,
       revokedAt: null,
       revokedBy: null,
-      label: req.body?.label ? String(req.body.label).trim() : devices[idx].label,
-      telegramToken: null,
-      telegramTokenExpiresAt: null
-    };
-    const next = devices.map((d, i) => (i === idx ? updated : d));
-    await dataStore.saveTrustedDevices(next);
-    await dataStore.appendAuditLog({
+      reEnrollRequired: false,
+      label: req.body?.label ? String(req.body.label).trim() : dev.label
+    });
+    await securityStore.appendAuditLog({
       ...actor,
       action: 'DEVICE_APPROVED',
       category: 'security',
       targetId: updated.deviceId,
       targetLabel: updated.shortCode,
-      details: { browser: updated.browser, os: updated.os, ip: updated.ip }
+      details: { via: 'admin_dashboard', browser: updated.browser, os: updated.os }
     });
     res.json({ success: true, device: updated, message: `تم اعتماد الجهاز ${updated.shortCode} بنجاح` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/devices/:deviceId/reject', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.deviceId || '').trim();
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
+    if (currentDeviceId && targetId === currentDeviceId) {
+      return res.status(400).json({ success: false, error: 'لا يمكنك رفض جهازك الحالي الذي تستخدمه الآن' });
+    }
+    const dev = await securityStore.getDeviceById(targetId);
+    if (!dev) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+    const actor = authSecurity.getAuditActor(req);
+
+    const reqs = await securityStore.listApprovalRequests();
+    const pendingReq = reqs.find(r => r && r.deviceId === dev.deviceId && r.status === 'pending');
+    if (pendingReq) {
+      const result = await authSecurity.decideApprovalRequest({
+        requestId: pendingReq.requestId,
+        decision: 'reject',
+        actorId: actor.actorId,
+        actorName: actor.actorName,
+        via: 'admin_dashboard',
+        req
+      });
+      if (!result.ok) return res.status(result.status || 400).json({ success: false, error: result.error });
+      return res.json({ success: true, device: result.device, message: `تم رفض الجهاز ${result.device.shortCode} نهائياً` });
+    }
+
+    const updated = await securityStore.upsertDevice({
+      ...dev,
+      status: 'rejected',
+      rejectedAt: new Date().toISOString(),
+      rejectedBy: actor.actorName
+    });
+    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId, 'DEVICE_REJECTED');
+    await securityStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICE_REJECTED',
+      category: 'security',
+      targetId: updated.deviceId,
+      targetLabel: updated.shortCode,
+      details: { via: 'admin_dashboard', sessionsTerminated: killed }
+    });
+    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم رفض الجهاز ${updated.shortCode} وإنهاء جلساته` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// توافق عكسي: block = reject
+app.post('/api/admin/devices/:deviceId/block', requireAdmin, async (req, res) => {
+  try {
+    const targetId = String(req.params.deviceId || '').trim();
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
+    if (currentDeviceId && targetId === currentDeviceId) {
+      return res.status(400).json({ success: false, error: 'لا يمكنك حظر جهازك الحالي' });
+    }
+    const dev = await securityStore.getDeviceById(targetId);
+    if (!dev) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+    const actor = authSecurity.getAuditActor(req);
+    const updated = await securityStore.upsertDevice({
+      ...dev,
+      status: 'rejected',
+      rejectedAt: new Date().toISOString(),
+      rejectedBy: actor.actorName
+    });
+    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId, 'DEVICE_REJECTED');
+    await securityStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICE_REJECTED',
+      category: 'security',
+      targetId: updated.deviceId,
+      targetLabel: updated.shortCode,
+      details: { via: 'admin_dashboard_block', sessionsTerminated: killed }
+    });
+    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم رفض الجهاز ${updated.shortCode} وإيقافه` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -572,68 +849,105 @@ app.post('/api/admin/devices/:deviceId/approve', requireAdmin, async (req, res) 
 app.post('/api/admin/devices/:deviceId/revoke', requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
-    const currentDeviceId = authSecurity.getRequestDeviceId(req);
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
     if (currentDeviceId && targetId === currentDeviceId) {
-      return res.status(400).json({ success: false, error: 'لا يمكنك طرد جهازك الحالي الذي تستخدمه الآن' });
+      return res.status(400).json({ success: false, error: 'لا يمكنك إلغاء جهازك الحالي من هنا (استخدم خيار إلغاء جميع الأجهزة إن لزم)' });
     }
-    const devices = await dataStore.getTrustedDevicesAsync();
-    const idx = devices.findIndex(d => d.deviceId === targetId || d.id === targetId);
-    if (idx === -1) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
+    const dev = await securityStore.getDeviceById(targetId);
+    if (!dev) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
 
     const actor = authSecurity.getAuditActor(req);
-    const updated = {
-      ...devices[idx],
-      status: 'pending',
+    const updated = await securityStore.upsertDevice({
+      ...dev,
+      status: 'revoked',
       revokedAt: new Date().toISOString(),
-      revokedBy: actor.actorName
-    };
-    await dataStore.saveTrustedDevices(devices.map((d, i) => (i === idx ? updated : d)));
-    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId);
-    await dataStore.appendAuditLog({
+      revokedBy: actor.actorName,
+      reEnrollRequired: false
+    });
+    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId, 'DEVICE_REVOKED');
+    await securityStore.appendAuditLog({
       ...actor,
       action: 'DEVICE_REVOKED',
       category: 'security',
       targetId: updated.deviceId,
       targetLabel: updated.shortCode,
-      details: { sessionsTerminated: killed, ip: updated.ip }
+      details: { sessionsTerminated: killed }
     });
-    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم طرد الجهاز ${updated.shortCode} وإلغاء جلساته فوراً` });
+    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم إلغاء الثقة بالجهاز ${updated.shortCode} وإنهاء ${killed} جلسة فوراً` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/admin/devices/:deviceId/block', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/:deviceId/re-enroll', requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
-    const currentDeviceId = authSecurity.getRequestDeviceId(req);
-    if (currentDeviceId && targetId === currentDeviceId) {
-      return res.status(400).json({ success: false, error: 'لا يمكنك حظر جهازك الحالي' });
-    }
-    const devices = await dataStore.getTrustedDevicesAsync();
-    const idx = devices.findIndex(d => d.deviceId === targetId || d.id === targetId);
-    if (idx === -1) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
-
+    const dev = await securityStore.getDeviceById(targetId);
+    if (!dev) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
     const actor = authSecurity.getAuditActor(req);
-    const updated = {
-      ...devices[idx],
-      status: 'blocked',
-      blockedAt: new Date().toISOString(),
-      blockedBy: actor.actorName,
-      telegramToken: null,
-      telegramTokenExpiresAt: null
-    };
-    await dataStore.saveTrustedDevices(devices.map((d, i) => (i === idx ? updated : d)));
-    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId);
-    await dataStore.appendAuditLog({
+    const updated = await securityStore.upsertDevice({
+      ...dev,
+      status: 'revoked',
+      revokedAt: new Date().toISOString(),
+      revokedBy: actor.actorName,
+      reEnrollRequired: true
+    });
+    const killed = await authSecurity.revokeDeviceSessions(updated.deviceId, 'RE_ENROLL_REQUIRED');
+    await securityStore.appendAuditLog({
       ...actor,
-      action: 'DEVICE_BLOCKED',
+      action: 'DEVICE_RE_ENROLL_REQUESTED',
       category: 'security',
       targetId: updated.deviceId,
       targetLabel: updated.shortCode,
-      details: { sessionsTerminated: killed, ip: updated.ip }
+      details: { sessionsTerminated: killed }
     });
-    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم حظر الجهاز ${updated.shortCode} وإيقافه نهائياً` });
+    res.json({ success: true, device: updated, sessionsTerminated: killed, message: `تم تفعيل إعادة التسجيل للجهاز ${updated.shortCode} — سيُطلب منه اعتماد Telegram جديد` });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/devices/revoke-all', requireAdmin, async (req, res) => {
+  try {
+    const includeCurrent = Boolean(req.body && req.body.includeCurrent);
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
+    const actor = authSecurity.getAuditActor(req);
+    const devices = await securityStore.listDevices();
+    const nowIso = new Date().toISOString();
+    let revokedCount = 0;
+
+    for (const d of devices) {
+      if (!includeCurrent && currentDeviceId && d.deviceId === currentDeviceId) continue;
+      if (d.status !== 'revoked' || d.reEnrollRequired) {
+        await securityStore.upsertDevice({
+          ...d,
+          status: 'revoked',
+          revokedAt: nowIso,
+          revokedBy: actor.actorName,
+          reEnrollRequired: true
+        });
+        revokedCount += 1;
+      }
+    }
+    const killed = await securityStore.revokeAllSessions({
+      exceptDeviceId: includeCurrent ? null : currentDeviceId,
+      reason: 'REVOKE_ALL_DEVICES'
+    });
+    if (includeCurrent) authSecurity.clearAuthCookies(res);
+
+    await securityStore.appendAuditLog({
+      ...actor,
+      action: 'DEVICES_REVOKE_ALL',
+      category: 'security',
+      details: { includeCurrent, revokedCount, sessionsTerminated: killed }
+    });
+    res.json({
+      success: true,
+      revokedCount,
+      sessionsTerminated: killed,
+      loggedOutCurrent: includeCurrent,
+      message: `تم إلغاء الثقة بـ ${revokedCount} جهاز وإنهاء ${killed} جلسة`
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -641,15 +955,16 @@ app.post('/api/admin/devices/:deviceId/block', requireAdmin, async (req, res) =>
 
 app.post('/api/admin/devices/kick-others', requireAdmin, async (req, res) => {
   try {
-    const currentDeviceId = authSecurity.getRequestDeviceId(req);
-    const currentToken = authSecurity.getRequestSessionToken(req);
-    const sessions = await dataStore.getAuthSessionsAsync();
-    const kept = sessions.filter(s => (currentToken && s.token === currentToken) || (currentDeviceId && s.deviceId === currentDeviceId));
-    const killedCount = sessions.length - kept.length;
-    await dataStore.saveAuthSessions(kept);
-
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
+    const { token } = authSecurity.getRequestSessionToken(req);
+    const currentTokenHash = token ? deviceCrypto.sha256Hex(token) : null;
+    const killedCount = await securityStore.revokeAllSessions({
+      exceptTokenHash: currentTokenHash,
+      exceptDeviceId: currentDeviceId,
+      reason: 'KICK_OTHER_DEVICES'
+    });
     const actor = authSecurity.getAuditActor(req);
-    await dataStore.appendAuditLog({
+    await securityStore.appendAuditLog({
       ...actor,
       action: 'DEVICES_KICK_OTHERS',
       category: 'security',
@@ -664,17 +979,16 @@ app.post('/api/admin/devices/kick-others', requireAdmin, async (req, res) => {
 app.delete('/api/admin/devices/:deviceId', requireAdmin, async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
-    const currentDeviceId = authSecurity.getRequestDeviceId(req);
-    const devices = await dataStore.getTrustedDevicesAsync();
-    const target = devices.find(d => d.deviceId === targetId || d.id === targetId);
+    const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
+    const target = await securityStore.getDeviceById(targetId);
     if (!target) return res.status(404).json({ success: false, error: 'الجهاز غير موجود' });
     if (currentDeviceId && target.deviceId === currentDeviceId) {
       return res.status(400).json({ success: false, error: 'لا يمكنك حذف جهازك الحالي' });
     }
-    await dataStore.saveTrustedDevices(devices.filter(d => d.deviceId !== target.deviceId));
-    await authSecurity.revokeDeviceSessions(target.deviceId);
+    await securityStore.deleteDevice(target.deviceId);
+    await authSecurity.revokeDeviceSessions(target.deviceId, 'DEVICE_DELETED');
     const actor = authSecurity.getAuditActor(req);
-    await dataStore.appendAuditLog({
+    await securityStore.appendAuditLog({
       ...actor,
       action: 'DEVICE_DELETED',
       category: 'security',
@@ -690,12 +1004,28 @@ app.delete('/api/admin/devices/:deviceId', requireAdmin, async (req, res) => {
 app.get('/api/admin/users', requireAdmin, async (req, res) => {
   try {
     const settings = await dataStore.getSettingsAsync();
+    const timeouts = authSecurity.getSessionTimeouts(settings);
+    const safeUsers = authSecurity.getConfiguredSecurityUsers(settings).map(u => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      active: u.active,
+      hideCosts: u.hideCosts,
+      pinSet: Boolean(u.pin),
+      pinIsHashed: deviceCrypto.isHashedPin(u.pin),
+      pinLength: Number(u.pinLength) || (deviceCrypto.isHashedPin(u.pin) ? 4 : (u.pin.length || 4)),
+      createdAt: u.createdAt || null
+    }));
     res.json({
       success: true,
-      users: authSecurity.getConfiguredSecurityUsers(settings),
+      users: safeUsers,
       pinLockEnabled: settings.pinLockEnabled !== false,
       deviceLockEnabled: settings.deviceLockEnabled !== false,
-      hideCostsFromCashier: settings.hideCostsFromCashier !== false
+      hideCostsFromCashier: settings.hideCostsFromCashier !== false,
+      telegramAllowedUserIds: settings.telegramAllowedUserIds || '',
+      sessionIdleTimeoutMinutes: timeouts.idleMinutes,
+      sessionAbsoluteTimeoutHours: timeouts.absoluteHours,
+      approvalExpiryMinutes: Math.round(authSecurity.getApprovalTtlMs(settings) / 60000)
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -704,34 +1034,60 @@ app.get('/api/admin/users', requireAdmin, async (req, res) => {
 
 app.post('/api/admin/users', requireAdmin, async (req, res) => {
   try {
-    const { users, pinLockEnabled, deviceLockEnabled, hideCostsFromCashier } = req.body || {};
+    const {
+      users, pinLockEnabled, deviceLockEnabled, hideCostsFromCashier,
+      telegramAllowedUserIds, sessionIdleTimeoutMinutes, sessionAbsoluteTimeoutHours, approvalExpiryMinutes
+    } = req.body || {};
     if (!Array.isArray(users) || users.length === 0) {
       return res.status(400).json({ success: false, error: 'يرجى تحديد مستخدم واحد على الأقل' });
     }
-    const seenPins = new Set();
+    const currentSettings = (await dataStore.getSettingsAsync()) || {};
+    const existingUsers = authSecurity.getConfiguredSecurityUsers(currentSettings);
+    const existingById = new Map(existingUsers.map(u => [u.id, u]));
+
+    const plainPinsSeen = new Set();
     const normalized = [];
     for (let i = 0; i < users.length; i++) {
       const u = users[i];
       const name = String(u.name || '').trim();
-      const pin = authSecurity.normalizePinDigits(u.pin);
+      const rawPin = authSecurity.normalizePinDigits(u.pin || '');
       const role = ['admin', 'cashier', 'inventory'].includes(u.role) ? u.role : 'cashier';
       const active = u.active !== false;
+      const uid = String(u.id || `u-${role}-${Date.now()}-${i}`);
+      const prev = existingById.get(uid);
+
       if (!name) return res.status(400).json({ success: false, error: `يرجى كتابة اسم الموظف في السطر ${i + 1}` });
-      if (!/^\d{4,6}$/.test(pin)) {
-        return res.status(400).json({ success: false, error: `رمز PIN للموظف "${name}" يجب أن يتكون من 4 إلى 6 أرقام` });
+
+      let finalPinHash = '';
+      let finalPinLen = 4;
+
+      if (rawPin) {
+        if (!/^\d{4,6}$/.test(rawPin)) {
+          return res.status(400).json({ success: false, error: `رمز PIN للموظف "${name}" يجب أن يتكون من 4 إلى 6 أرقام` });
+        }
+        if (plainPinsSeen.has(rawPin)) {
+          return res.status(400).json({ success: false, error: `الرمز مكرر — يجب أن يكون لكل موظف رمز PIN مختلف` });
+        }
+        plainPinsSeen.add(rawPin);
+        finalPinHash = deviceCrypto.hashPin(rawPin);
+        finalPinLen = rawPin.length;
+      } else if (prev && prev.pin) {
+        // الإبقاء على رمز الموظف السابق دون تغييره (تشفيره تلقائياً إن كان نصاً صريحاً)
+        finalPinHash = deviceCrypto.isHashedPin(prev.pin) ? prev.pin : deviceCrypto.hashPin(prev.pin);
+        finalPinLen = Number(prev.pinLength) || (deviceCrypto.isHashedPin(prev.pin) ? 4 : prev.pin.length);
+      } else {
+        return res.status(400).json({ success: false, error: `يرجى إدخال رمز PIN (4-6 أرقام) للموظف "${name}"` });
       }
-      if (seenPins.has(pin)) {
-        return res.status(400).json({ success: false, error: `الرمز (${pin}) مكرر — يجب أن يكون لكل موظف رمز PIN مختلف` });
-      }
-      seenPins.add(pin);
+
       normalized.push({
-        id: String(u.id || `u-${role}-${Date.now()}-${i}`),
+        id: uid,
         name,
-        pin,
+        pin: finalPinHash,
+        pinLength: finalPinLen,
         role,
         active,
         hideCosts: role === 'admin' ? false : (u.hideCosts !== false),
-        createdAt: u.createdAt || new Date().toISOString()
+        createdAt: u.createdAt || (prev && prev.createdAt) || new Date().toISOString()
       });
     }
 
@@ -739,22 +1095,36 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
       return res.status(400).json({ success: false, error: 'يجب وجود حساب مدير عام (admin) نشط واحد على الأقل' });
     }
 
-    const updated = await dataStore.saveSettings({
+    const patch = {
       securityUsers: normalized,
       pinLockEnabled: pinLockEnabled !== undefined ? Boolean(pinLockEnabled) : true,
       deviceLockEnabled: deviceLockEnabled !== undefined ? Boolean(deviceLockEnabled) : true,
       hideCostsFromCashier: hideCostsFromCashier !== undefined ? Boolean(hideCostsFromCashier) : true
-    });
+    };
+    if (telegramAllowedUserIds !== undefined) patch.telegramAllowedUserIds = String(telegramAllowedUserIds || '').trim();
+    if (sessionIdleTimeoutMinutes !== undefined) patch.sessionIdleTimeoutMinutes = Math.min(240, Math.max(5, parseInt(sessionIdleTimeoutMinutes) || 30));
+    if (sessionAbsoluteTimeoutHours !== undefined) patch.sessionAbsoluteTimeoutHours = Math.min(72, Math.max(1, parseInt(sessionAbsoluteTimeoutHours) || 12));
+    if (approvalExpiryMinutes !== undefined) patch.approvalExpiryMinutes = Math.min(120, Math.max(2, parseInt(approvalExpiryMinutes) || 15));
 
+    const updated = await dataStore.saveSettings(patch);
     const actor = authSecurity.getAuditActor(req);
-    await dataStore.appendAuditLog({
+    await securityStore.appendAuditLog({
       ...actor,
-      action: 'USERS_UPDATE',
+      action: 'USERS_AND_POLICY_UPDATE',
       category: 'security',
       details: { usersCount: normalized.length, activeCount: normalized.filter(u => u.active).length, deviceLockEnabled: updated.deviceLockEnabled }
     });
 
-    res.json({ success: true, users: normalized, pinLockEnabled: updated.pinLockEnabled, deviceLockEnabled: updated.deviceLockEnabled, hideCostsFromCashier: updated.hideCostsFromCashier });
+    res.json({
+      success: true,
+      users: normalized.map(u => ({
+        id: u.id, name: u.name, role: u.role, active: u.active, hideCosts: u.hideCosts,
+        pinSet: true, pinIsHashed: true, pinLength: u.pinLength, createdAt: u.createdAt
+      })),
+      pinLockEnabled: updated.pinLockEnabled,
+      deviceLockEnabled: updated.deviceLockEnabled,
+      hideCostsFromCashier: updated.hideCostsFromCashier
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -762,7 +1132,17 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
 
 app.get('/api/admin/audit-logs', requireAdmin, async (req, res) => {
   try {
-    const logs = await dataStore.getAuditLogsAsync(req.query.force === '1');
+    const [secLogs, legacyLogs] = await Promise.all([
+      securityStore.listAuditLogs(400).catch(() => []),
+      dataStore.getAuditLogsAsync(req.query.force === '1').catch(() => [])
+    ]);
+    const seen = new Set();
+    const logs = [...secLogs, ...legacyLogs].filter(l => {
+      if (!l || !l.id || seen.has(l.id)) return false;
+      seen.add(l.id);
+      return true;
+    }).sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+
     const cat = String(req.query.category || '').trim().toLowerCase();
     const q = String(req.query.q || '').trim().toLowerCase();
     const limit = Math.min(500, Math.max(10, parseInt(req.query.limit) || 150));
@@ -777,6 +1157,7 @@ app.get('/api/admin/audit-logs', requireAdmin, async (req, res) => {
         String(l.action || '').toLowerCase().includes(q) ||
         String(l.targetLabel || '').toLowerCase().includes(q) ||
         String(l.deviceCode || '').toLowerCase().includes(q) ||
+        String(l.requestId || '').toLowerCase().includes(q) ||
         JSON.stringify(l.details || {}).toLowerCase().includes(q)
       );
     }
@@ -1131,7 +1512,11 @@ app.get('/api/public/store-data', async (req, res) => {
 app.post('/api/internal/orders/receive', (req, res) => {
   try {
     const internalSecret = String(process.env.INTERNAL_SYNC_KEY || process.env.SYNC_API_KEY || '').trim();
-    if (internalSecret) {
+    if (!internalSecret) {
+      if (process.env.ALLOW_INSECURE_INTERNAL_SYNC !== 'true') {
+        return res.status(503).json({ success: false, error: 'لم يتم ضبط مفتاح المزامنة الداخلي على الخادم' });
+      }
+    } else {
       const provided = req.headers['x-internal-key'] || req.headers['x-api-key'] || '';
       if (!safeCompareSecret(provided, internalSecret)) {
         return res.status(401).json({ success: false, error: 'غير مصرح باستدعاء المسار الداخلي' });
@@ -1585,7 +1970,7 @@ app.post('/api/admin/restock-alerts/mark-product-notified', requireAuth, async (
 // ================================================================
 
 // 1. جلب إعدادات وتخصيص المتجر الكاملة
-app.get(['/api/admin/store-config', '/api/store-config'], async (req, res) => {
+app.get(['/api/admin/store-config', '/api/store-config'], requireAuth, async (req, res) => {
   try {
     const config = typeof dataStore.getStoreConfigAsync === 'function'
       ? await dataStore.getStoreConfigAsync()
@@ -1712,7 +2097,7 @@ app.post('/api/admin/store/sync-taxonomy', requireAdmin, async (req, res) => {
 });
 
 // 2. تحديث وتخصيص إعدادات المتجر الكاملة
-app.post(['/api/admin/store-config', '/api/store-config'], async (req, res) => {
+app.post(['/api/admin/store-config', '/api/store-config'], requireAdmin, async (req, res) => {
   try {
     const updated = await dataStore.saveStoreConfig(req.body);
     res.json({ success: true, config: updated, message: 'تم حفظ إعدادات المتجر بنجاح.' });
@@ -1839,6 +2224,14 @@ app.post('/api/admin/store/toggle-manual-show', requireAdmin, async (req, res) =
 // جلب جميع المنتجات النشطة واستبعاد الأصناف الملغية والمجمدة (مع دعم Pagination والاستعلام المباشر وتخفيف الوصف الطويل)
 app.get('/api/products', async (req, res) => {
   try {
+    const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
+    const canSeeCost = Boolean(auth.valid && auth.session && (auth.session.role === 'admin' || auth.session.hideCosts === false));
+    const redactCost = (p) => {
+      if (!p || canSeeCost) return p;
+      const { costPrice, ...safe } = p;
+      return safe;
+    };
+
     const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
     const full = req.query.full === '1';
 
@@ -1853,7 +2246,7 @@ app.get('/api/products', async (req, res) => {
         full,
         direct: req.query.direct === '1'
       });
-      return res.json({ success: true, products: result.items, pagination: result.pagination });
+      return res.json({ success: true, products: result.items.map(redactCost), pagination: result.pagination });
     }
 
     const allProducts = typeof dataStore.getProductsAsync === 'function'
@@ -1864,7 +2257,8 @@ app.get('/api/products', async (req, res) => {
       : (p => p);
     const products = allProducts
       .filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))))
-      .map(slimFn);
+      .map(slimFn)
+      .map(redactCost);
     res.json({ success: true, products, total: products.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2113,7 +2507,10 @@ app.get('/api/products/:id', async (req, res) => {
     if (!product) {
       return res.status(404).json({ success: false, error: 'المنتج غير موجود' });
     }
-    res.json({ success: true, product });
+    const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
+    const canSeeCost = Boolean(auth.valid && auth.session && (auth.session.role === 'admin' || auth.session.hideCosts === false));
+    const safeProduct = canSeeCost ? product : (({ costPrice, ...rest }) => rest)(product);
+    res.json({ success: true, product: safeProduct });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -3205,7 +3602,7 @@ app.get('/api/invoices', requireAuth, async (req, res) => {
 });
 
 // جلب تفاصيل فاتورة واحدة
-app.get('/api/invoices/:id', async (req, res) => {
+app.get('/api/invoices/:id', requireAuth, async (req, res) => {
   try {
     const invoice = typeof dataStore.getInvoiceByIdAsync === 'function'
       ? await dataStore.getInvoiceByIdAsync(req.params.id)
@@ -3629,7 +4026,7 @@ app.post('/api/settings', requireAdmin, async (req, res) => {
 });
 
 // فحص الاتصال مع تيليجرام
-app.post('/api/telegram/test', async (req, res) => {
+app.post('/api/telegram/test', requireAdmin, async (req, res) => {
   try {
     const body = req.body || {};
     let telegramBotToken = typeof body.telegramBotToken === 'string' ? body.telegramBotToken.trim() : '';
@@ -4815,7 +5212,7 @@ app.post('/api/reset-sales', requireAdmin, async (req, res) => {
 // -------------------------------------------------------------
 
 // جلب قائمة ملفات النسخ الاحتياطي
-app.get('/api/backups', (req, res) => {
+app.get('/api/backups', requireAdmin, (req, res) => {
   try {
     const list = dataStore.getBackupList();
     res.json({ success: true, backups: list });
@@ -4940,7 +5337,7 @@ app.post('/api/backups/restore', requireAdmin, pdfUpload.single('backupFile'), a
 const brandClassifier = require('./brandClassifier');
 
 // جلب التدقيق الكامل لجميع الأصناف والماركات
-app.get('/api/brands-classification/audit', async (req, res) => {
+app.get('/api/brands-classification/audit', requireAuth, async (req, res) => {
   try {
     const products = dataStore.getProducts();
     const dictionary = await brandClassifier.loadDictionaryAsync();
@@ -4953,7 +5350,7 @@ app.get('/api/brands-classification/audit', async (req, res) => {
 });
 
 // فحص تعارض الماركة عند إضافة أو تعديل منتج (Real-time conflict detection)
-app.post('/api/brands-classification/check-conflict', async (req, res) => {
+app.post('/api/brands-classification/check-conflict', requireAuth, async (req, res) => {
   try {
     const { name, model, brand } = req.body;
     const dictionary = await brandClassifier.loadDictionaryAsync();
@@ -5031,7 +5428,7 @@ app.post('/api/brands-classification/rollback', requireAdmin, async (req, res) =
 });
 
 // جلب قاموس الماركات
-app.get('/api/brands-classification/dictionary', async (req, res) => {
+app.get('/api/brands-classification/dictionary', requireAuth, async (req, res) => {
   try {
     const dict = await brandClassifier.loadDictionaryAsync();
     res.json({ success: true, dictionary: dict });
@@ -5058,7 +5455,7 @@ app.post('/api/brands-classification/dictionary', requireAdmin, async (req, res)
 });
 
 // جلب سجل التدقيق وتاريخ التعديلات
-app.get('/api/brands-classification/logs', async (req, res) => {
+app.get('/api/brands-classification/logs', requireAuth, async (req, res) => {
   try {
     const logs = await brandClassifier.loadAuditLogsAsync();
     res.json({ success: true, logs });

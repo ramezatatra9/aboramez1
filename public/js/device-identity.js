@@ -257,6 +257,7 @@
     return {
       ...pub,
       challengeId: data.challengeId,
+      nonce: data.nonce,
       expiresAt: data.expiresAt,
       signature
     };

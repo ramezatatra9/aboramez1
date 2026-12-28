@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v14.1.0';
+const CACHE_VERSION = 'aboramez-pos-v15.0.0-crypto-auth';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -33,6 +33,7 @@ const CORE_ASSETS = [
   '/js/aiImageStudio.js',
   '/js/pwa.js',
   '/js/html2pdf.bundle.min.js',
+  '/js/device-identity.js',
   '/js/pin-barcode.js',
   '/js/html5-qrcode.min.js',
   '/manifest.json',
@@ -82,12 +83,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. مسارات المصادقة والأجهزة: اتصال مباشر بالشبكة فقط بدون تخزين في الكاش إطلاقاً
-  if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/admin/devices')) {
+  // 2. مسارات المصادقة والأجهزة والإدارة والحسابات: اتصال مباشر بالشبكة فقط بدون كاش إطلاقاً
+  const noCachePrefixes = [
+    '/api/auth/',
+    '/api/admin/',
+    '/api/telegram/',
+    '/api/settings',
+    '/api/backups',
+    '/api/invoices',
+    '/api/receipts',
+    '/api/customers',
+    '/api/suppliers',
+    '/api/dashboard'
+  ];
+  if (noCachePrefixes.some(p => url.pathname.startsWith(p))) {
     event.respondWith(
       fetch(new Request(request, { cache: 'no-store' })).catch(() => {
         return new Response(
-          JSON.stringify({ success: false, offline: true, error: 'تعذر الاتصال بالخادم للتحقق من الجهاز' }),
+          JSON.stringify({ success: false, offline: true, error: 'تعذر الاتصال بالخادم للتحقق الآمن' }),
           { status: 503, headers: { 'Content-Type': 'application/json' } }
         );
       })

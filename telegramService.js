@@ -109,6 +109,120 @@ const telegramService = {
   },
 
   /**
+   * إرسال رسالة HTML مع أزرار Inline Keyboard (مثل موافقة/رفض جهاز جديد)
+   */
+  async sendHtmlWithInlineKeyboard(botToken, chatId, htmlMessage, replyMarkup = null) {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const cleanChatId = String(chatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+    if (!cleanToken || !cleanChatId) {
+      return { ok: false, error: 'لم يتم ضبط Bot Token أو Chat ID' };
+    }
+    try {
+      const url = `https://api.telegram.org/bot${cleanToken}/sendMessage`;
+      const payload = {
+        chat_id: cleanChatId,
+        text: htmlMessage,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true
+      };
+      if (replyMarkup) payload.reply_markup = replyMarkup;
+
+      let response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      let result = await response.json();
+
+      if (!result.ok && result.description && result.description.toLowerCase().includes('parse')) {
+        const plainText = String(htmlMessage || '')
+          .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '$2: $1')
+          .replace(/<[^>]*>/g, '');
+        const fallbackPayload = { chat_id: cleanChatId, text: plainText, disable_web_page_preview: true };
+        if (replyMarkup) fallbackPayload.reply_markup = replyMarkup;
+        response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(fallbackPayload)
+        });
+        result = await response.json();
+      }
+
+      if (!result.ok) {
+        return { ok: false, error: result.description || 'فشل إرسال الرسالة إلى تيليجرام', data: result };
+      }
+      return { ok: true, data: result, messageId: result.result && result.result.message_id };
+    } catch (err) {
+      console.error('Error in sendHtmlWithInlineKeyboard:', err);
+      return { ok: false, error: err.message };
+    }
+  },
+
+  async answerCallbackQuery(botToken, callbackQueryId, text = '', showAlert = false) {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    if (!cleanToken || !callbackQueryId) return { ok: false, error: 'بيانات callback غير مكتملة' };
+    try {
+      const resp = await fetch(`https://api.telegram.org/bot${cleanToken}/answerCallbackQuery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          callback_query_id: String(callbackQueryId),
+          text: String(text || '').slice(0, 190),
+          show_alert: Boolean(showAlert)
+        })
+      });
+      const result = await resp.json();
+      return { ok: Boolean(result.ok), data: result, error: result.description };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  },
+
+  async editMessageText(botToken, chatId, messageId, htmlMessage, replyMarkup = { inline_keyboard: [] }) {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    if (!cleanToken || !chatId || !messageId) return { ok: false, error: 'بيانات الرسالة غير مكتملة' };
+    try {
+      const resp = await fetch(`https://api.telegram.org/bot${cleanToken}/editMessageText`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: String(chatId),
+          message_id: Number(messageId),
+          text: String(htmlMessage || ''),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: replyMarkup
+        })
+      });
+      const result = await resp.json();
+      return { ok: Boolean(result.ok), data: result, error: result.description };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  },
+
+  async setWebhook(botToken, webhookUrl, secretToken = '') {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    if (!cleanToken || !webhookUrl) return { ok: false, error: 'Bot Token و Webhook URL مطلوبان' };
+    try {
+      const body = {
+        url: String(webhookUrl).trim(),
+        allowed_updates: ['callback_query']
+      };
+      if (secretToken) body.secret_token = String(secretToken).trim();
+      const resp = await fetch(`https://api.telegram.org/bot${cleanToken}/setWebhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const result = await resp.json();
+      return { ok: Boolean(result.ok), data: result, error: result.description };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  },
+
+  /**
    * إرسال رسالة فحص واختبار الاتصال مع تيليجرام
    */
   async testConnection(botToken, chatId, companyName = 'رامز عطاطرة') {
