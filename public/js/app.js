@@ -1498,20 +1498,37 @@ async function verifySettingsPassword() {
   }
 
   try {
-    const devId = (typeof getClientDeviceId === 'function') ? getClientDeviceId() : '';
+    let payload = { pin: entered };
+    if (window.DeviceIdentity && window.DeviceIdentity.isSupported()) {
+      const proof = await window.DeviceIdentity.requestAndSignChallenge('login');
+      payload = {
+        pin: entered,
+        deviceId: proof.deviceId,
+        publicKeyJwk: proof.publicKeyJwk,
+        challengeId: proof.challengeId,
+        nonce: proof.nonce,
+        signature: proof.signature
+      };
+    }
     const res = await fetch('/api/auth/login', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: entered, deviceId: devId })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (data.success && data.user && data.user.role === 'admin') {
-      if (typeof setSessionToken === 'function' && data.token) setSessionToken(data.token);
       if (typeof applyUserRole === 'function') applyUserRole(data.user);
       state.settingsUnlocked = true;
       closeSettingsPasswordModal();
       actuallySwitchTab('settings');
       showToast('تم التحقق بنجاح! مرحباً بك في الإعدادات 🔓', 'success');
+      return;
+    }
+    if (data && data.code === 'DEVICE_PENDING') {
+      closeSettingsPasswordModal();
+      if (typeof showPinLockScreen === 'function') showPinLockScreen();
+      if (typeof showDeviceBlockedState === 'function') showDeviceBlockedState('pending', data.device || null, false, data);
       return;
     }
   } catch (_) {}

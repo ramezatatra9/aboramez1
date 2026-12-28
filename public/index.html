@@ -325,6 +325,9 @@
           <button type="button" id="btnCheckDeviceApproval" class="pin-device-check-btn" onclick="checkDeviceApprovalNow()">
             🔄 التحقق الآن / إعادة إرسال طلب الموافقة
           </button>
+          <button type="button" id="btnResetPendingDevice" class="pin-device-check-btn" style="display:none; margin-top:0.5rem; background:#0f172a; color:#fff;" onclick="startDeviceReEnrollment()">
+            🆕 بدء طلب تسجيل جديد
+          </button>
         </div>
 
         <div class="pin-sync-status" id="pinSyncStatusPill">
@@ -4088,27 +4091,77 @@
         </div>
 
         <!-- ======================================================= -->
-        <!-- بطاقة: الأجهزة المعتمدة وطلبات الدخول الجديدة (Trusted Devices) -->
+        <!-- بطاقة: مركز الأمان والأجهزة الموثوقة (Security Center) -->
         <!-- ======================================================= -->
         <div class="card" id="trustedDevicesCard" style="grid-column: 1 / -1; border: 2px solid #0f172a;">
           <div class="card-header" style="background: linear-gradient(135deg, #0f172a, #1e293b); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
             <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
               <h2 class="card-title" style="color:#fff; margin:0;">
-                <span>💻</span>
-                <span>الأجهزة المعتمدة وطلبات الدخول الجديدة</span>
+                <span>🛡️</span>
+                <span>مركز الأمان والأجهزة الموثوقة (Security Center)</span>
               </h2>
-              <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                <button type="button" class="btn btn-xs" style="background:#ef4444; color:#fff; font-weight:800;" onclick="kickAllOtherDevicesNow()">
-                  🚫 طرد جميع الأجهزة الأخرى الآن
+              <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+                <button type="button" class="btn btn-xs" style="background:#0ea5e9; color:#fff; font-weight:800;" onclick="setupTelegramWebhookNow()">
+                  🤖 تفعيل أزرار Telegram Webhook
+                </button>
+                <button type="button" class="btn btn-xs" style="background:#f59e0b; color:#0f172a; font-weight:800;" onclick="kickAllOtherDevicesNow()">
+                  🚪 إنهاء جلسات الأخرى
+                </button>
+                <button type="button" class="btn btn-xs" style="background:#ef4444; color:#fff; font-weight:800;" onclick="revokeAllDevicesNow(false)">
+                  🚫 إلغاء الثقة بكل الأخرى
                 </button>
                 <button type="button" class="btn btn-xs btn-secondary" onclick="loadTrustedDevices(true)">
-                  🔄 تحديث الأجهزة
+                  🔄 تحديث
                 </button>
               </div>
             </div>
           </div>
+
+          <!-- ملخص حالات الأجهزة (KPIs) -->
+          <div id="securityCenterSummary" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(115px, 1fr)); gap:0.6rem; margin-bottom:1rem;"></div>
+
+          <!-- فلاتر الحالة -->
+          <div id="securityCenterFilters" style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.9rem;">
+            <button type="button" class="btn btn-xs btn-primary" data-dev-filter="all" onclick="setSecurityDeviceFilter('all')">الكل</button>
+            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="pending" onclick="setSecurityDeviceFilter('pending')">⏳ معلّقة</button>
+            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="approved" onclick="setSecurityDeviceFilter('approved')">✅ موثوقة</button>
+            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="rejected" onclick="setSecurityDeviceFilter('rejected')">⛔ مرفوضة</button>
+            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="revoked" onclick="setSecurityDeviceFilter('revoked')">🚫 ملغاة</button>
+            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="expired" onclick="setSecurityDeviceFilter('expired')">⏱️ منتهية</button>
+          </div>
+
           <div id="trustedDevicesListContainer">
-            <div style="text-align:center; padding:1.25rem; color:#64748b;">جاري تحميل قائمة الأجهزة المعتمدة...</div>
+            <div style="text-align:center; padding:1.25rem; color:#64748b;">جاري تحميل قائمة الأجهزة الموثوقة...</div>
+          </div>
+
+          <!-- إعدادات سياسة الأمان والجلسات و Telegram User ID -->
+          <div style="margin-top:1.1rem; padding:0.95rem; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px;">
+            <h4 style="margin:0 0 0.7rem; font-size:0.9rem; font-weight:800; color:#0f172a;">⚙️ سياسات الجلسات والتحقق عبر Telegram</h4>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.65rem;">
+              <div>
+                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">Telegram User IDs المصرح لها (بفاصلة)</label>
+                <input type="text" id="secTelegramAllowedUserIds" class="form-control form-control-sm" placeholder="مثال: 123456789">
+              </div>
+              <div>
+                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">مهلة الخمول للجلسة (دقيقة)</label>
+                <input type="number" id="secSessionIdleMinutes" class="form-control form-control-sm" min="5" max="240" value="30">
+              </div>
+              <div>
+                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">المدة المطلقة للجلسة (ساعة)</label>
+                <input type="number" id="secSessionAbsHours" class="form-control form-control-sm" min="1" max="72" value="12">
+              </div>
+              <div>
+                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">صلاحية طلب الموافقة (دقيقة)</label>
+                <input type="number" id="secApprovalExpiryMinutes" class="form-control form-control-sm" min="2" max="120" value="15">
+              </div>
+            </div>
+            <div id="securityStorageModeBadge" style="margin-top:0.65rem; font-size:0.74rem; color:#475569;"></div>
+          </div>
+
+          <!-- توثيق حدود تخزين مفاتيح المتصفح بشفافية -->
+          <div style="margin-top:0.85rem; padding:0.75rem 0.9rem; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; font-size:0.77rem; color:#78350f; line-height:1.7;">
+            <strong>ℹ️ ملاحظة أمنية شفافة حول هوية المتصفح:</strong>
+            يستخدم النظام مفاتيح <code>ECDSA P-256</code> غير قابلة للاستخراج (<code>non-extractable CryptoKey</code>) مخزنة في <code>IndexedDB</code>، ولا يعتمد على IP أو MAC Address. هذه الهوية خاصة بملف المتصفح وليست هوية عتاد مادية غير قابلة للاستنساخ على مستوى نظام التشغيل؛ عند مسح بيانات المتصفح أو استخدام متصفح آخر يجب اعتماد الجهاز مجدداً عبر Telegram.
           </div>
         </div>
 
@@ -6289,7 +6342,8 @@
   <script src="/js/pwa.js?v=13.0.0" defer></script>
   <!-- مكتبة مسح الباركود المحلية السريعة -->
   <script src="/js/html5-qrcode.min.js?v=13.0.0" defer></script>
-  <script src="/js/pin-barcode.js?v=14.0.0" defer></script>
+  <script src="/js/device-identity.js?v=15.0.0" defer></script>
+  <script src="/js/pin-barcode.js?v=15.0.0" defer></script>
   <script src="/js/home-dashboard.js?v=13.0.0" defer></script>
   <script src="/js/admin-ui.js?v=13.0.0" defer></script>
   <script src="/js/display-settings.js?v=13.0.0" defer></script>

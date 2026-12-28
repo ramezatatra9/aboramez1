@@ -1,42 +1,55 @@
 /* =========================================================
    pin-barcode.js
    نظام الصلاحيات وقفل PIN متعدد المستخدمين عبر الخادم
-   + قفل الأجهزة المعتمدة وطرد/حظر الأجهزة غير المصرح بها
-   + إدارة الموظفين، سجل التدقيق، ومراقبة المزامنة
+   + هوية الجهاز التشفيرية (Web Crypto ECDSA P-256 / IndexedDB)
+   + دورة حالات الموافقة المركزية (pending/approved/rejected/revoked/expired)
+   + جلسات HttpOnly آمنة + حماية CSRF (بدون تخزين صلاحيات في localStorage)
+   + مركز الأمان (Security Center)، إدارة الموظفين، سجل التدقيق، ومراقبة المزامنة
    + محرك مسح الباركود بالكاميرا (حي ومحلي ومزدوج المحرك)
    ========================================================= */
 
 'use strict';
 
 // ─────────────────────────────────────────────
-//  [1] الثوابت ونظام المستخدمين والأجهزة المعتمدة
+//  [1] الثوابت وحالة المصادقة بالذاكرة فقط (لا يُخزَّن أي توكن في localStorage!)
 // ─────────────────────────────────────────────
-const PIN_SESSION_KEY      = 'aboramez_auth_session';
-const DEVICE_ID_STORAGE    = 'aboramez_device_id';
-const SESSION_TOKEN_KEY    = 'aboramez_session_token';
-const PIN_SESSION_TTL      = 12 * 60 * 60 * 1000;
+const LEGACY_LOCALSTORAGE_KEYS = [
+  'aboramez_auth_session',
+  'aboramez_session_token',
+  'aboramez_device_id'
+];
+const CSRF_COOKIE_NAME = 'aboramez_csrf';
+
+// تنظيف أي مفاتيح أمان قديمة مخزنة في localStorage
+try {
+  LEGACY_LOCALSTORAGE_KEYS.forEach(k => localStorage.removeItem(k));
+  document.cookie = 'aboramez_client_dev=; Max-Age=0; Path=/; SameSite=Lax';
+} catch (_) {}
 
 const DEFAULT_SECURITY_USERS = [
   { id: 'u-admin',     name: 'المدير العام', pin: '', role: 'admin',   active: true, hideCosts: false },
   { id: 'u-cashier-1', name: 'موظف مبيعات',  pin: '', role: 'cashier', active: true, hideCosts: true }
 ];
 
-let appSecurityUsers = [];
 let appPinLengths = [4];
 let isPinLockActive = true;
 let isDeviceLockActive = true;
 let hideCostsForCashier = true;
-let currentDeviceStatus = 'approved'; // 'approved' | 'pending' | 'blocked' | 'bootstrap_ready'
+let currentDeviceStatus = 'unregistered'; // 'bootstrap_ready' | 'unregistered' | 'pending' | 'approved' | 'rejected' | 'revoked' | 'expired'
 let currentDeviceInfo = null;
+let currentActiveRequest = null;
 let pinBuffer = '';
 let targetRoleFilter = 'admin';
 let liveScannerStream = null;
 let securitySettingsLoaded = false;
 let securitySettingsPromise = null;
 let isVerifyingPin = false;
+let isCompletingApproval = false;
 let pendingPinVerifyTimer = null;
 let pendingApprovalPollTimer = null;
 let sessionHeartbeatTimer = null;
+let _securityDeviceFilter = 'all';
+let _lastDevicesPayload = null;
 
 function escSecHtml(str) {
   return String(str == null ? '' : str)
@@ -46,68 +59,31 @@ function escSecHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-const CLIENT_DEV_COOKIE    = 'aboramez_client_dev';
-
-function readClientDevCookie() {
+function readCookieValue(name) {
   try {
     const pairs = String(document.cookie || '').split(';');
     for (let i = 0; i < pairs.length; i++) {
       const idx = pairs[i].indexOf('=');
       if (idx === -1) continue;
-      const k = pairs[i].slice(0, idx).trim();
-      if (k === CLIENT_DEV_COOKIE) {
-        const val = decodeURIComponent(pairs[i].slice(idx + 1).trim());
-        if (val && val.length >= 12) return val;
+      if (pairs[i].slice(0, idx).trim() === name) {
+        return decodeURIComponent(pairs[i].slice(idx + 1).trim());
       }
     }
   } catch (_) {}
   return '';
 }
 
-function setClientDeviceId(id) {
-  const clean = String(id || '').trim();
-  if (!clean || clean.length < 8) return;
-  try { localStorage.setItem(DEVICE_ID_STORAGE, clean); } catch (_) {}
-  try {
-    const secureFlag = window.location && window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${CLIENT_DEV_COOKIE}=${encodeURIComponent(clean)}; Max-Age=31536000; Path=/; SameSite=Lax${secureFlag}`;
-  } catch (_) {}
-}
-
 function getClientDeviceId() {
-  try {
-    let id = localStorage.getItem(DEVICE_ID_STORAGE);
-    if (!id || id.length < 12) {
-      id = readClientDevCookie();
-    }
-    if (!id || id.length < 12) {
-      const arr = new Uint8Array(16);
-      if (window.crypto && window.crypto.getRandomValues) {
-        window.crypto.getRandomValues(arr);
-        id = Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
-      } else {
-        id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
-      }
-    }
-    setClientDeviceId(id);
-    return id;
-  } catch (_) {
-    return readClientDevCookie() || ('dev-ephemeral-' + Math.random().toString(36).slice(2, 10));
+  if (window.DeviceIdentity && typeof window.DeviceIdentity.getCachedDeviceId === 'function') {
+    return window.DeviceIdentity.getCachedDeviceId() || '';
   }
+  return (currentDeviceInfo && currentDeviceInfo.deviceId) || '';
 }
 
-function getSessionToken() {
-  try { return localStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch (_) { return ''; }
-}
+function setClientDeviceId() { /* مُدار تشفيرياً عبر DeviceIdentity + IndexedDB */ }
+function setSessionToken() { /* مُدار حصراً عبر كوكي HttpOnly من الخادم */ }
 
-function setSessionToken(tok) {
-  try {
-    if (tok) localStorage.setItem(SESSION_TOKEN_KEY, tok);
-    else localStorage.removeItem(SESSION_TOKEN_KEY);
-  } catch (_) {}
-}
-
-// حقن ترويسات الجهاز والجلسة تلقائياً في جميع طلبات /api/ واكتشاف الطرد/الحظر الفوري
+// حقن ترويسة X-CSRF-Token تلقائياً في طلبات التعديل واعتماد credentials: same-origin
 (function installAuthFetchInterceptor() {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__aboramezFetchWrapped) return;
   const origFetch = window.fetch.bind(window);
@@ -116,24 +92,35 @@ function setSessionToken(tok) {
   window.fetch = async function(input, init) {
     const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
     const isSameOriginApi = urlStr.startsWith('/api/') || urlStr.startsWith(window.location.origin + '/api/');
-    let nextInit = init ? { ...init } : {};
+    const nextInit = init ? { ...init } : {};
 
     if (isSameOriginApi) {
+      nextInit.credentials = 'same-origin';
+      const method = String(nextInit.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
       const headers = new Headers(nextInit.headers || (typeof input !== 'string' && input.headers ? input.headers : undefined));
-      if (!headers.has('x-device-id')) headers.set('x-device-id', getClientDeviceId());
-      const tok = getSessionToken();
-      if (tok && !headers.has('x-session-token')) headers.set('x-session-token', tok);
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        const csrf = readCookieValue(CSRF_COOKIE_NAME);
+        if (csrf && !headers.has('x-csrf-token')) headers.set('x-csrf-token', csrf);
+      }
+      const cachedDevId = getClientDeviceId();
+      if (cachedDevId && !headers.has('x-device-id')) headers.set('x-device-id', cachedDevId);
       nextInit.headers = headers;
     }
 
     const res = await origFetch(input, nextInit);
 
-    if (isSameOriginApi && !urlStr.includes('/api/auth/login') && !urlStr.includes('/api/auth/device-status')) {
+    if (isSameOriginApi &&
+        !urlStr.includes('/api/auth/login') &&
+        !urlStr.includes('/api/auth/challenge') &&
+        !urlStr.includes('/api/auth/complete-approval') &&
+        !urlStr.includes('/api/auth/device-status') &&
+        !urlStr.includes('/api/auth/resend-approval') &&
+        !urlStr.includes('/api/auth/reset-pending')) {
       if (res.status === 403 || res.status === 401) {
         try {
           const clone = res.clone();
           const body = await clone.json();
-          if (body && (body.code === 'DEVICE_REVOKED' || body.code === 'DEVICE_BLOCKED' || body.code === 'DEVICE_PENDING' || body.code === 'AUTH_REQUIRED')) {
+          if (body && ['DEVICE_REVOKED', 'DEVICE_REJECTED', 'DEVICE_PENDING', 'AUTH_REQUIRED', 'SESSION_EXPIRED', 'KEY_MISMATCH'].includes(body.code)) {
             handleForcedLockout(body.code, body.deviceStatus, body.error);
           }
         } catch (_) {}
@@ -241,23 +228,23 @@ function playErrorBuzz() {
 }
 
 // ─────────────────────────────────────────────
-//  [3] التحقق من الجهاز والجلسة عبر الخادم
+//  [3] التحقق من حالة الجهاز وطلب الموافقة عبر الخادم (Refresh-Safe)
 // ─────────────────────────────────────────────
 function handleForcedLockout(code, devStatus, message) {
-  const alreadyLockedWithoutSession = document.body.classList.contains('auth-locked') && !window.currentUser && !getSessionToken();
-  if (code === 'AUTH_REQUIRED' && alreadyLockedWithoutSession) {
+  const alreadyLockedWithoutSession = document.body.classList.contains('auth-locked') && !window.currentUser;
+  if ((code === 'AUTH_REQUIRED' || code === 'SESSION_EXPIRED') && alreadyLockedWithoutSession) {
     return;
   }
   window.currentUser = null;
-  setSessionToken('');
-  try { localStorage.removeItem(PIN_SESSION_KEY); } catch (_) {}
   if (typeof state !== 'undefined') state.settingsUnlocked = false;
   showPinLockScreen();
 
-  if (code === 'DEVICE_BLOCKED' || devStatus === 'blocked') {
-    showDeviceBlockedState('blocked', currentDeviceInfo);
-  } else if (code === 'DEVICE_PENDING' || code === 'DEVICE_REVOKED' || devStatus === 'pending' || devStatus === 'revoked') {
-    showDeviceBlockedState('pending', currentDeviceInfo, code === 'DEVICE_REVOKED');
+  if (code === 'DEVICE_REJECTED' || devStatus === 'rejected') {
+    showDeviceBlockedState('rejected', currentDeviceInfo);
+  } else if (code === 'DEVICE_REVOKED' || code === 'KEY_MISMATCH' || devStatus === 'revoked') {
+    showDeviceBlockedState('revoked', currentDeviceInfo, true);
+  } else if (code === 'DEVICE_PENDING' || devStatus === 'pending') {
+    showDeviceBlockedState('pending', currentDeviceInfo, false);
   } else {
     showDeviceKeypadState();
   }
@@ -277,45 +264,74 @@ function showDeviceBlockedState(status, devInfo, wasKicked = false, tgMeta = nul
   const descEl = document.getElementById('pinDeviceBlockedDesc');
   const metaEl = document.getElementById('pinDeviceBlockedMeta');
   const checkBtn = document.getElementById('btnCheckDeviceApproval');
+  const resetBtn = document.getElementById('btnResetPendingDevice');
 
   if (keypad) keypad.style.display = 'none';
   if (dots) dots.style.display = 'none';
   if (panel) panel.style.display = 'block';
 
   const info = devInfo || currentDeviceInfo || {};
+  const reqInfo = currentActiveRequest || tgMeta || {};
+  const reqId = reqInfo.requestId || info.requestId || '';
+  const expAt = reqInfo.expiresAt || info.expiresAt || '';
+  const expStr = expAt ? new Date(expAt).toLocaleString('ar-EG', { hour12: true }) : '';
+
   if (metaEl) {
     metaEl.innerHTML =
       `<div>🔑 <strong>رمز الجهاز:</strong> <code style="color:#fbbf24;">${escSecHtml(info.shortCode || '—')}</code></div>` +
-      `<div>💻 <strong>المتصفح والنظام:</strong> ${escSecHtml(info.browser || '—')} — ${escSecHtml(info.os || '—')}</div>` +
-      `<div>🌐 <strong>عنوان IP:</strong> <code>${escSecHtml(info.ip || '—')}</code></div>`;
+      (reqId ? `<div>🧾 <strong>Request ID:</strong> <code style="color:#93c5fd;">${escSecHtml(reqId)}</code></div>` : '') +
+      `<div>📱 <strong>النوع والنظام:</strong> ${escSecHtml(info.deviceType || '—')} — ${escSecHtml(info.browser || '—')} / ${escSecHtml(info.os || '—')}</div>` +
+      (expStr && status === 'pending' ? `<div>⏳ <strong>انتهاء صلاحية الطلب:</strong> ${escSecHtml(expStr)}</div>` : '') +
+      `<div>🔐 <strong>الحالة:</strong> <code>${escSecHtml(status)}</code></div>`;
   }
 
-  if (status === 'blocked') {
+  if (status === 'rejected') {
     if (iconEl) iconEl.textContent = '⛔';
-    if (titleEl) { titleEl.textContent = 'تم حظر هذا الجهاز من الدخول إلى النظام'; titleEl.style.color = '#f87171'; }
-    if (descEl) descEl.textContent = 'تم حظر هذا الجهاز من قبل المدير العام. لا يمكن تسجيل الدخول من هذا الجهاز.';
+    if (titleEl) { titleEl.textContent = 'تم رفض هذا الجهاز من الإدارة'; titleEl.style.color = '#f87171'; }
+    if (descEl) descEl.textContent = 'تم رفض طلب تسجيل هذا الجهاز من قِبل المدير العام. لا يمكن الدخول من هذا المتصفح.';
     if (checkBtn) checkBtn.style.display = 'none';
-    updatePinSyncStatusPill('الجهاز محظور إدارياً ⛔', 'error');
+    if (resetBtn) resetBtn.style.display = 'none';
+    updatePinSyncStatusPill('الطلب مرفوض إدارياً ⛔', 'error');
+    stopPendingApprovalPolling();
+  } else if (status === 'revoked') {
+    const canReEnroll = Boolean(info.reEnrollRequired);
+    if (iconEl) iconEl.textContent = '🚫';
+    if (titleEl) { titleEl.textContent = 'تم إلغاء الثقة بهذا الجهاز'; titleEl.style.color = '#f97316'; }
+    if (descEl) {
+      descEl.textContent = canReEnroll
+        ? 'طلب المدير إعادة تسجيل هذا الجهاز بموافقة Telegram جديدة.'
+        : 'تم إلغاء اعتماد هذا الجهاز وإغلاق جميع جلساته. راجع المدير العام للسماح بإعادة التسجيل.';
+    }
+    if (checkBtn) checkBtn.style.display = 'none';
+    if (resetBtn) resetBtn.style.display = canReEnroll ? 'block' : 'none';
+    updatePinSyncStatusPill('الجهاز ملغى الاعتماد 🚫', 'error');
+    stopPendingApprovalPolling();
+  } else if (status === 'expired') {
+    if (iconEl) iconEl.textContent = '⏱️';
+    if (titleEl) { titleEl.textContent = 'انتهت صلاحية طلب الموافقة'; titleEl.style.color = '#eab308'; }
+    if (descEl) descEl.textContent = 'انتهت مدة طلب الموافقة قبل اتخاذ قرار. اضغط الزر أدناه لبدء طلب تسجيل جديد وإدخال رمز PIN.';
+    if (checkBtn) checkBtn.style.display = 'none';
+    if (resetBtn) resetBtn.style.display = 'block';
+    updatePinSyncStatusPill('انتهت صلاحية الطلب ⏱️', 'error');
     stopPendingApprovalPolling();
   } else {
     if (iconEl) iconEl.textContent = '🛡️';
     if (titleEl) {
-      titleEl.textContent = wasKicked ? 'تم إلغاء اعتماد الجهاز من الإدارة' : 'جهاز غير معتمد — بانتظار موافقة المدير';
+      titleEl.textContent = wasKicked ? 'تم إلغاء اعتماد الجهاز من الإدارة' : 'بانتظار موافقة المدير عبر Telegram';
       titleEl.style.color = '#fbbf24';
     }
     if (descEl) {
-      if (wasKicked) {
-        descEl.textContent = 'تم طرد هذا الجهاز أو إلغاء اعتماده. يرجى انتظار إعادة اعتماد المدير للدخول مجدداً.';
-      } else if (tgMeta && tgMeta.telegramAlertError && !tgMeta.telegramAlertSent) {
+      if (tgMeta && tgMeta.telegramAlertError && !tgMeta.telegramAlertSent) {
         descEl.innerHTML =
           `<span style="color:#fca5a5; font-weight:700;">⚠️ تعذر إرسال طلب الموافقة إلى تيليجرام: ${escSecHtml(tgMeta.telegramAlertError)}</span><br>` +
-          `تحقق من رمز بوت تيليجرام (Bot Token) ومعرف المحادثة (Chat ID) من جهاز معتمد ← الإعدادات، أو اعتمد الجهاز من لوحة «الأجهزة المعتمدة».`;
+          `تحقق من إعدادات Bot Token و Chat ID من جهاز معتمد أو اعتمد الجهاز من Security Center.`;
       } else {
-        descEl.textContent = 'تم إرسال إشعار فوري إلى تيليجرام الإدارة لتوثيق هذا الجهاز. بعد ضغط المدير على "اعتماد الجهاز" سيتم فتح شاشة الدخول تلقائياً.';
+        descEl.textContent = 'تم إرسال طلب اعتماد مشفّر إلى Telegram الإدارة. إعادة تحميل الصفحة (Refresh) لن تتجاوز هذه الشاشة. بعد الموافقة سيتم إثبات مفتاح الجهاز تلقائياً وفتح النظام.';
       }
     }
     if (checkBtn) checkBtn.style.display = 'block';
-    updatePinSyncStatusPill('بانتظار موافقة المدير العام على الجهاز...', 'loading');
+    if (resetBtn) resetBtn.style.display = 'none';
+    updatePinSyncStatusPill('بانتظار موافقة المدير العام...', 'loading');
     startPendingApprovalPolling();
   }
 }
@@ -337,7 +353,7 @@ function startPendingApprovalPolling() {
       stopPendingApprovalPolling();
       return;
     }
-    loadSecuritySettings(true, false);
+    loadSecuritySettings(true);
   }, 5000);
 }
 
@@ -354,12 +370,16 @@ function startSessionHeartbeat() {
     if (document.body.classList.contains('auth-locked') || document.body.classList.contains('public-view-mode')) return;
     try {
       const devId = encodeURIComponent(getClientDeviceId());
-      const res = await fetch(`/api/auth/device-status?deviceId=${devId}`, { cache: 'no-store' });
+      const res = await fetch(`/api/auth/device-status${devId ? '?deviceId=' + devId : ''}`, { cache: 'no-store' });
       const data = await res.json();
       if (data && data.success) {
         currentDeviceInfo = data.device || currentDeviceInfo;
-        if (data.revoked || data.deviceStatus === 'blocked' || (data.deviceLockEnabled && data.deviceStatus === 'pending')) {
-          handleForcedLockout(data.deviceStatus === 'blocked' ? 'DEVICE_BLOCKED' : 'DEVICE_REVOKED', data.deviceStatus, 'تم إلغاء اعتماد هذا الجهاز من لوحة الإدارة');
+        if (data.revoked || ['rejected', 'revoked'].includes(data.deviceStatus) || !data.sessionValid) {
+          handleForcedLockout(
+            data.deviceStatus === 'rejected' ? 'DEVICE_REJECTED' : (data.revoked ? 'DEVICE_REVOKED' : 'SESSION_EXPIRED'),
+            data.deviceStatus,
+            data.revoked ? 'تم إلغاء اعتماد هذا الجهاز من لوحة الإدارة' : 'انتهت جلسة الدخول — يرجى تسجيل الدخول مجدداً'
+          );
         }
       }
     } catch (_) {}
@@ -367,49 +387,127 @@ function startSessionHeartbeat() {
 }
 
 async function checkDeviceApprovalNow() {
-  const isPending = currentDeviceStatus === 'pending';
-  await loadSecuritySettings(true, isPending, isPending);
+  if (currentDeviceStatus === 'pending' && currentActiveRequest && currentActiveRequest.requestId) {
+    try {
+      const res = await fetch('/api/auth/resend-approval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: currentActiveRequest.requestId })
+      });
+      const out = await res.json();
+      if (out && out.sent && typeof showToast === 'function') {
+        showToast('تمت إعادة إرسال إشعار الموافقة إلى Telegram ✅', 'success');
+      }
+    } catch (_) {}
+  }
+  await loadSecuritySettings(true);
 }
 
-async function loadSecuritySettings(force = false, notifyIfPending = true, forceResend = false) {
+async function startDeviceReEnrollment() {
+  try {
+    await fetch('/api/auth/reset-pending', { method: 'POST' });
+    currentActiveRequest = null;
+    currentDeviceStatus = 'unregistered';
+    showDeviceKeypadState();
+    updatePinSyncStatusPill('أدخل رمز PIN لبدء طلب تسجيل جديد', 'ready');
+    if (typeof showToast === 'function') showToast('يمكنك الآن إدخال رمز PIN لإرسال طلب موافقة جديد', 'info');
+  } catch (_) {}
+}
+
+async function tryCompleteApprovedLogin(requestId) {
+  if (isCompletingApproval || !window.DeviceIdentity || !window.DeviceIdentity.isSupported()) return false;
+  isCompletingApproval = true;
+  try {
+    updatePinSyncStatusPill('تمت الموافقة! جاري إثبات ملكية المفتاح التشفيري...', 'loading');
+    const proof = await window.DeviceIdentity.requestAndSignChallenge('complete_approval', requestId);
+    const res = await fetch('/api/auth/complete-approval', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestId,
+        deviceId: proof.deviceId,
+        publicKeyJwk: proof.publicKeyJwk,
+        challengeId: proof.challengeId,
+        nonce: proof.nonce,
+        signature: proof.signature
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data && data.success && data.user) {
+      currentActiveRequest = null;
+      currentDeviceInfo = data.device || currentDeviceInfo;
+      currentDeviceStatus = 'approved';
+      playSuccessChime();
+      applyUserRole(data.user, false);
+      if (typeof showToast === 'function') showToast(`تم اعتماد الجهاز ودخولك بنجاح كـ (${data.user.name}) 🛡️`, 'success');
+      return true;
+    }
+    if (data && data.code === 'USER_NOT_ACTIVE') {
+      showDeviceKeypadState();
+      updatePinSyncStatusPill('تمت الموافقة على الجهاز — أدخل رمز PIN للدخول', 'ready');
+    }
+    return false;
+  } catch (_) {
+    return false;
+  } finally {
+    isCompletingApproval = false;
+  }
+}
+
+async function loadSecuritySettings(force = false) {
   if (securitySettingsPromise && !force) return securitySettingsPromise;
   securitySettingsPromise = (async () => {
     try {
-      if (currentDeviceStatus === 'approved' || currentDeviceStatus === 'bootstrap_ready') {
-        updatePinSyncStatusPill('جاري التحقق من أمان الجهاز والرموز...', 'loading');
+      let devId = '';
+      if (window.DeviceIdentity && window.DeviceIdentity.isSupported()) {
+        try {
+          const pub = await window.DeviceIdentity.getPublicIdentity();
+          devId = pub.deviceId;
+        } catch (idErr) {
+          console.warn('DeviceIdentity init warn:', idErr.message);
+        }
       }
-      const devId = encodeURIComponent(getClientDeviceId());
-      const notifyQ = notifyIfPending ? ('&notify=1' + (forceResend ? '&resend=1' : '')) : '';
-      const res = await fetch(`/api/auth/device-status?deviceId=${devId}${notifyQ}`, { cache: 'no-store' });
+
+      const res = await fetch(`/api/auth/device-status${devId ? '?deviceId=' + encodeURIComponent(devId) : ''}`, { cache: 'no-store' });
       const data = res.ok ? await res.json() : null;
 
       if (data && data.success) {
-        const canonicalId = data.canonicalDeviceId || (data.device && data.device.deviceId);
-        if (canonicalId) setClientDeviceId(canonicalId);
         isPinLockActive = Boolean(data.pinLockEnabled);
         isDeviceLockActive = Boolean(data.deviceLockEnabled);
         hideCostsForCashier = Boolean(data.hideCostsFromCashier);
         appPinLengths = Array.isArray(data.pinLengths) && data.pinLengths.length > 0 ? data.pinLengths : [4];
-        currentDeviceStatus = data.deviceStatus || 'approved';
+        currentDeviceStatus = data.deviceStatus || 'unregistered';
         currentDeviceInfo = data.device || null;
+        currentActiveRequest = data.activeRequest || null;
         securitySettingsLoaded = true;
 
-        if (currentDeviceStatus === 'blocked') {
-          showDeviceBlockedState('blocked', currentDeviceInfo);
+        // 1) حالات المنع/الانتظار المركزية من الخادم عند Refresh
+        if (currentDeviceStatus === 'rejected') {
+          showDeviceBlockedState('rejected', currentDeviceInfo);
+          return;
+        }
+        if (currentDeviceStatus === 'expired') {
+          showDeviceBlockedState('expired', currentDeviceInfo);
+          return;
+        }
+        if (currentDeviceStatus === 'revoked') {
+          showDeviceBlockedState('revoked', currentDeviceInfo, true);
           return;
         }
         if (isDeviceLockActive && currentDeviceStatus === 'pending') {
-          showDeviceBlockedState('pending', currentDeviceInfo, false, {
-            telegramAlertSent: Boolean(data.telegramAlertSent),
-            telegramAlertError: data.telegramAlertError || null
-          });
+          showDeviceBlockedState('pending', currentDeviceInfo, false, currentActiveRequest);
           return;
+        }
+
+        // 2) إذا تحوّل الطلب المعلّق إلى approved: إثبات امتلاك المفتاح الخاص قبل الدخول!
+        if (!data.sessionValid && currentActiveRequest && currentActiveRequest.status === 'approved' && currentDeviceStatus === 'approved') {
+          const completed = await tryCompleteApprovedLogin(currentActiveRequest.requestId);
+          if (completed) return;
         }
 
         showDeviceKeypadState();
         updatePinSyncStatusPill('أدخل رمز الدخول المعتمد (أو استخدم لوحة المفاتيح)', 'ready');
 
-        // استعادة الجلسة الصالحة تلقائياً أو تخطي القفل عند تعطيله
         if (!isPinLockActive && (!isDeviceLockActive || currentDeviceStatus === 'approved')) {
           applyUserRole({ id: 'u-admin', name: 'المدير العام', role: 'admin', hideCosts: false }, true);
           return;
@@ -417,10 +515,6 @@ async function loadSecuritySettings(force = false, notifyIfPending = true, force
         if (data.sessionValid && data.currentUser) {
           applyUserRole(data.currentUser, true);
           return;
-        }
-
-        if (pinBuffer.length > 0 && document.body.classList.contains('auth-locked')) {
-          evaluateCurrentPinBuffer();
         }
       } else {
         updatePinSyncStatusPill('تعذر الاتصال بالخادم — أعد المحاولة', 'error');
@@ -435,7 +529,7 @@ async function loadSecuritySettings(force = false, notifyIfPending = true, force
   return securitySettingsPromise;
 }
 
-// تطبيق صلاحيات المستخدم على كامل واجهة الموقع
+// تطبيق صلاحيات المستخدم على واجهة الموقع (متحقق منها من الخادم عبر HttpOnly Cookie)
 function applyUserRole(user, silentRestore = false) {
   try {
     stopPendingApprovalPolling();
@@ -444,10 +538,6 @@ function applyUserRole(user, silentRestore = false) {
   } catch (e) {}
 
   window.currentUser = user;
-
-  try {
-    localStorage.setItem(PIN_SESSION_KEY, JSON.stringify({ user, timestamp: Date.now() }));
-  } catch (e) {}
 
   const normRole = user.role === 'admin' ? 'admin' : 'cashier';
   document.body.classList.remove('role-admin', 'role-cashier', 'role-inventory');
@@ -470,7 +560,6 @@ function applyUserRole(user, silentRestore = false) {
     if (typeof state !== 'undefined') state.settingsUnlocked = false;
   }
 
-  // ربط اسم الموظف تلقائياً في الفواتير والسندات والجرد ومنع التعديل على الكاشير
   ['invEmployeeName', 'rcpEmployeeName', 'invAuditEmployeeName', 'floatingInvAuditEmployeeName'].forEach(elId => {
     const inp = document.getElementById(elId);
     if (!inp) return;
@@ -551,12 +640,10 @@ async function lockAppScreen() {
   try {
     await fetch('/api/auth/logout', { method: 'POST' });
   } catch (_) {}
-  setSessionToken('');
-  try { localStorage.removeItem(PIN_SESSION_KEY); } catch (e) {}
   showPinLockScreen();
-  loadSecuritySettings(true, false);
+  loadSecuritySettings(true);
   if (typeof showToast === 'function') {
-    showToast('تم قفل الشاشة 🔒 أدخل رمز PIN للدخول', 'info');
+    showToast('تم قفل الشاشة وإنهاء الجلسة على الخادم 🔒', 'info');
   }
 }
 
@@ -605,7 +692,7 @@ let lastPinPressDigit = null;
 
 function evaluateCurrentPinBuffer() {
   if (isVerifyingPin || !pinBuffer) return;
-  if (currentDeviceStatus === 'blocked' || (isDeviceLockActive && currentDeviceStatus === 'pending')) return;
+  if (['pending', 'rejected', 'revoked', 'expired'].includes(currentDeviceStatus) && isDeviceLockActive) return;
 
   if (pendingPinVerifyTimer) {
     clearTimeout(pendingPinVerifyTimer);
@@ -625,7 +712,7 @@ function evaluateCurrentPinBuffer() {
 
 function pinKeyPress(digit) {
   if (isVerifyingPin) return;
-  if (currentDeviceStatus === 'blocked' || (isDeviceLockActive && currentDeviceStatus === 'pending')) return;
+  if (['pending', 'rejected', 'revoked', 'expired'].includes(currentDeviceStatus) && isDeviceLockActive) return;
   const normalizedDigit = normalizePinDigits(digit);
   if (!/^\d$/.test(normalizedDigit)) return;
 
@@ -682,23 +769,35 @@ async function verifyEnteredPin() {
   const hintText = document.getElementById('pinRoleHintText');
   const hintIcon = document.getElementById('pinRoleHintIcon');
   if (hintBox) { hintBox.classList.remove('is-error', 'is-success'); hintBox.classList.add('is-loading'); }
-  if (hintText) { hintText.textContent = 'جاري التحقق مع الخادم...'; hintText.style.color = ''; }
-  if (hintIcon) hintIcon.textContent = '⏳';
+  if (hintText) { hintText.textContent = 'جاري توقيع تحدّي الجهاز والتحقق مع الخادم...'; hintText.style.color = ''; }
+  if (hintIcon) hintIcon.textContent = '🔐';
 
   try {
+    let payload = { pin: pinBuffer };
+    if (isDeviceLockActive && window.DeviceIdentity && window.DeviceIdentity.isSupported()) {
+      const proof = await window.DeviceIdentity.requestAndSignChallenge('login');
+      payload = {
+        pin: pinBuffer,
+        deviceId: proof.deviceId,
+        publicKeyJwk: proof.publicKeyJwk,
+        challengeId: proof.challengeId,
+        nonce: proof.nonce,
+        signature: proof.signature
+      };
+    } else if (isDeviceLockActive) {
+      throw new Error('المتصفح لا يدعم Web Crypto API أو IndexedDB المطلوبين لتسجيل الدخول الآمن (استخدم HTTPS).');
+    }
+
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: pinBuffer, deviceId: getClientDeviceId() })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
 
-    if (data && data.success && data.user) {
-      setSessionToken(data.token || '');
-      if (data.device) {
-        currentDeviceInfo = data.device;
-        if (data.device.deviceId) setClientDeviceId(data.device.deviceId);
-      }
+    if (res.ok && data && data.success && data.user) {
+      currentActiveRequest = null;
+      if (data.device) currentDeviceInfo = data.device;
       currentDeviceStatus = 'approved';
 
       playSuccessChime();
@@ -723,7 +822,7 @@ async function verifyEnteredPin() {
         if (typeof showToast === 'function') {
           showToast(
             data.bootstrapped
-              ? `تم اعتماد هذا الجهاز كأول جهاز مدير ودخولك كـ (${data.user.name}) 🛡️`
+              ? `تم اعتماد هذا الجهاز التشفيري كأول جهاز مدير (${data.user.name}) 🛡️`
               : `أهلاً بك، تم تسجيل الدخول كـ (${data.user.name})`,
             'success'
           );
@@ -732,15 +831,26 @@ async function verifyEnteredPin() {
       return;
     }
 
-    if (data && (data.code === 'DEVICE_PENDING' || data.code === 'DEVICE_BLOCKED')) {
+    if (data && ['DEVICE_PENDING', 'DEVICE_REJECTED', 'DEVICE_REVOKED', 'REQUEST_EXPIRED'].includes(data.code)) {
       isVerifyingPin = false;
       resetPinBuffer();
       if (data.device) currentDeviceInfo = data.device;
-      showDeviceBlockedState(data.code === 'DEVICE_BLOCKED' ? 'blocked' : 'pending', data.device);
+      if (data.requestId) {
+        currentActiveRequest = {
+          requestId: data.requestId,
+          expiresAt: data.expiresAt || null,
+          status: data.deviceStatus || 'pending'
+        };
+      }
+      const mappedStatus = data.code === 'DEVICE_REJECTED' ? 'rejected'
+        : data.code === 'DEVICE_REVOKED' ? 'revoked'
+        : data.code === 'REQUEST_EXPIRED' ? 'expired'
+        : 'pending';
+      showDeviceBlockedState(mappedStatus, data.device, data.code === 'DEVICE_REVOKED', data);
       return;
     }
 
-    // رمز خاطئ
+    // رمز خاطئ أو خطأ تحقق
     playErrorBuzz();
     if (navigator.vibrate) navigator.vibrate([80, 50, 90]);
     if (hintBox) { hintBox.classList.remove('is-success', 'is-loading'); hintBox.classList.add('is-error'); }
@@ -763,7 +873,7 @@ async function verifyEnteredPin() {
   } catch (err) {
     playErrorBuzz();
     if (hintBox) { hintBox.classList.remove('is-success', 'is-loading'); hintBox.classList.add('is-error'); }
-    if (hintText) { hintText.textContent = 'تعذر الاتصال بالخادم — حاول مجدداً'; hintText.style.color = ''; }
+    if (hintText) { hintText.textContent = err && err.message ? err.message : 'تعذر الاتصال بالخادم — حاول مجدداً'; hintText.style.color = ''; }
     if (hintIcon) hintIcon.textContent = '⚠️';
     isVerifyingPin = false;
     resetPinBuffer();
@@ -774,12 +884,14 @@ window.pinKeyPress             = pinKeyPress;
 window.pinKeyDelete            = pinKeyDelete;
 window.quickFillPin            = quickFillPin;
 window.showPinLockScreen       = showPinLockScreen;
+window.showDeviceBlockedState  = showDeviceBlockedState;
 window.lockAppScreen           = lockAppScreen;
 window.selectPinTargetUser     = selectPinTargetUser;
 window.resetPinBuffer          = resetPinBuffer;
 window.verifyEnteredPin        = verifyEnteredPin;
 window.applyUserRole           = applyUserRole;
 window.checkDeviceApprovalNow  = checkDeviceApprovalNow;
+window.startDeviceReEnrollment = startDeviceReEnrollment;
 window.getClientDeviceId       = getClientDeviceId;
 window.setClientDeviceId       = setClientDeviceId;
 window.setSessionToken         = setSessionToken;
@@ -810,12 +922,10 @@ function initSecuritySystem() {
   try {
     showPinLockScreen();
     document.addEventListener('keydown', handlePinKeyboardInput);
-    loadSecuritySettings(true, true).catch(e => {
-      console.warn('loadSecuritySettings error:', e);
-    });
-    console.log('[PIN] Server-backed Security & Device Lock initialized');
+    loadSecuritySettings(true).catch(e => console.warn('loadSecuritySettings error:', e));
+    console.log('[Security] Web Crypto ECDSA P-256 + Server Approval Workflow initialized');
   } catch (e) {
-    console.error('[PIN] initSecuritySystem failed:', e);
+    console.error('[Security] initSecuritySystem failed:', e);
   }
 }
 
@@ -826,7 +936,7 @@ if (document.readyState === 'loading') {
 }
 
 // ─────────────────────────────────────────────
-//  [5] إدارة حسابات الموظفين، الأجهزة المعتمدة، مراقبة المزامنة، وسجل التدقيق
+//  [5] مركز الأمان (Security Center)، إدارة الموظفين، مراقبة المزامنة، وسجل التدقيق
 // ─────────────────────────────────────────────
 let _editableSecurityUsers = [];
 
@@ -836,7 +946,7 @@ async function loadSecuritySettingsTab() {
     const data = await res.json();
     if (data && data.success) {
       _editableSecurityUsers = Array.isArray(data.users) && data.users.length > 0
-        ? data.users.map(u => ({ ...u }))
+        ? data.users.map(u => ({ ...u, pin: '' })) // لا يُعرض الهاش أو الرمز القديم أبداً
         : DEFAULT_SECURITY_USERS.map(u => ({ ...u }));
       isPinLockActive = Boolean(data.pinLockEnabled);
       isDeviceLockActive = Boolean(data.deviceLockEnabled);
@@ -848,6 +958,15 @@ async function loadSecuritySettingsTab() {
       if (lockCb) lockCb.checked = isPinLockActive;
       if (devCb)  devCb.checked  = isDeviceLockActive;
       if (hideCb) hideCb.checked = hideCostsForCashier;
+
+      const tgIdsEl = document.getElementById('secTelegramAllowedUserIds');
+      const idleEl = document.getElementById('secSessionIdleMinutes');
+      const absEl = document.getElementById('secSessionAbsHours');
+      const expEl = document.getElementById('secApprovalExpiryMinutes');
+      if (tgIdsEl) tgIdsEl.value = data.telegramAllowedUserIds || '';
+      if (idleEl && data.sessionIdleTimeoutMinutes) idleEl.value = data.sessionIdleTimeoutMinutes;
+      if (absEl && data.sessionAbsoluteTimeoutHours) absEl.value = data.sessionAbsoluteTimeoutHours;
+      if (expEl && data.approvalExpiryMinutes) expEl.value = data.approvalExpiryMinutes;
 
       renderSecurityUsersEditor();
     }
@@ -870,8 +989,9 @@ function renderSecurityUsersEditor() {
 
   container.innerHTML = _editableSecurityUsers.map((u, idx) => {
     const roleBorder = u.role === 'admin' ? '#2563eb' : (u.role === 'inventory' ? '#d97706' : '#059669');
+    const pinPlaceholder = u.pinSet ? 'اتركه فارغاً للإبقاء على الحالي' : '4-6 أرقام';
     return `
-      <div class="sec-user-row" data-idx="${idx}" style="display:grid; grid-template-columns: 1.4fr 1fr 1fr auto auto; gap:0.55rem; align-items:center; background:#f8fafc; border:1.5px solid ${roleBorder}; border-radius:10px; padding:0.75rem;">
+      <div class="sec-user-row" data-idx="${idx}" style="display:grid; grid-template-columns: 1.4fr 1fr 1.1fr auto auto; gap:0.55rem; align-items:center; background:#f8fafc; border:1.5px solid ${roleBorder}; border-radius:10px; padding:0.75rem;">
         <div>
           <label style="font-size:0.72rem; color:#64748b; display:block;">اسم الموظف</label>
           <input type="text" class="form-control form-control-sm" value="${escSecHtml(u.name || '')}" onchange="updateEditableUserField(${idx}, 'name', this.value)" placeholder="اسم الموظف">
@@ -885,8 +1005,8 @@ function renderSecurityUsersEditor() {
           </select>
         </div>
         <div>
-          <label style="font-size:0.72rem; color:#64748b; display:block;">رمز PIN (4-6 أرقام)</label>
-          <input type="text" inputmode="numeric" maxlength="6" class="form-control form-control-sm" value="${escSecHtml(u.pin || '')}" onchange="updateEditableUserField(${idx}, 'pin', this.value)" style="font-weight:800; letter-spacing:2px; text-align:center;">
+          <label style="font-size:0.72rem; color:#64748b; display:block;">رمز PIN ${u.pinIsHashed ? '🔒 (مشفّر)' : ''}</label>
+          <input type="password" inputmode="numeric" maxlength="6" class="form-control form-control-sm" value="${escSecHtml(u.pin || '')}" onchange="updateEditableUserField(${idx}, 'pin', this.value)" placeholder="${pinPlaceholder}" style="font-weight:800; letter-spacing:2px; text-align:center;">
         </div>
         <label style="display:flex; align-items:center; gap:0.3rem; font-size:0.78rem; font-weight:700; cursor:pointer; padding-top:1rem;">
           <input type="checkbox" ${u.active !== false ? 'checked' : ''} onchange="updateEditableUserField(${idx}, 'active', this.checked)">
@@ -911,6 +1031,7 @@ function addSecurityUserRow() {
     id: 'u-emp-' + Date.now(),
     name: 'موظف جديد',
     pin: '',
+    pinSet: false,
     role: 'cashier',
     active: true,
     hideCosts: true
@@ -931,6 +1052,10 @@ async function saveUserSecuritySettings() {
   const lockActive = document.getElementById('chkPinLockEnabled')?.checked ?? true;
   const devLock    = document.getElementById('chkDeviceLockEnabled')?.checked ?? true;
   const hideCosts  = document.getElementById('chkHideCostsFromCashier')?.checked ?? true;
+  const telegramAllowedUserIds = document.getElementById('secTelegramAllowedUserIds')?.value?.trim() || '';
+  const sessionIdleTimeoutMinutes = parseInt(document.getElementById('secSessionIdleMinutes')?.value) || 30;
+  const sessionAbsoluteTimeoutHours = parseInt(document.getElementById('secSessionAbsHours')?.value) || 12;
+  const approvalExpiryMinutes = parseInt(document.getElementById('secApprovalExpiryMinutes')?.value) || 15;
   const alertMsg   = document.getElementById('pinSettingsAlertMsg');
 
   function showMsg(text, isError = false) {
@@ -950,25 +1075,135 @@ async function saveUserSecuritySettings() {
         users: _editableSecurityUsers,
         pinLockEnabled: lockActive,
         deviceLockEnabled: devLock,
-        hideCostsFromCashier: hideCosts
+        hideCostsFromCashier: hideCosts,
+        telegramAllowedUserIds,
+        sessionIdleTimeoutMinutes,
+        sessionAbsoluteTimeoutHours,
+        approvalExpiryMinutes
       })
     });
     const data = await res.json();
     if (data && data.success) {
-      _editableSecurityUsers = data.users;
+      _editableSecurityUsers = data.users.map(u => ({ ...u, pin: '' }));
       isPinLockActive = Boolean(data.pinLockEnabled);
       isDeviceLockActive = Boolean(data.deviceLockEnabled);
       hideCostsForCashier = Boolean(data.hideCostsFromCashier);
-      appPinLengths = [...new Set(data.users.filter(u => u.active).map(u => String(u.pin).length))];
+      appPinLengths = [...new Set(data.users.filter(u => u.active).map(u => Number(u.pinLength) || 4))];
       renderSecurityUsersEditor();
-      showMsg('✅ تم حفظ حسابات الموظفين وإعدادات الأمان بنجاح!', false);
-      if (typeof showToast === 'function') showToast('تم حفظ حسابات الموظفين وإعدادات الأجهزة بنجاح ✅', 'success');
+      showMsg('✅ تم حفظ حسابات الموظفين وتشفير رموز PIN وسياسات الأمان بنجاح!', false);
+      if (typeof showToast === 'function') showToast('تم حفظ إعدادات الأمان بنجاح ✅', 'success');
     } else {
       showMsg('❌ ' + (data?.error || 'تعذر حفظ التعديلات'), true);
     }
   } catch (err) {
     showMsg('❌ خطأ في الاتصال بالخادم: ' + err.message, true);
   }
+}
+
+function setSecurityDeviceFilter(filter) {
+  _securityDeviceFilter = filter || 'all';
+  document.querySelectorAll('#securityCenterFilters [data-dev-filter]').forEach(btn => {
+    const active = btn.getAttribute('data-dev-filter') === _securityDeviceFilter;
+    btn.classList.toggle('btn-primary', active);
+    btn.classList.toggle('btn-secondary', !active);
+  });
+  if (_lastDevicesPayload) renderSecurityCenterDevices(_lastDevicesPayload);
+}
+
+function renderSecurityCenterDevices(data) {
+  const box = document.getElementById('trustedDevicesListContainer');
+  const sumEl = document.getElementById('securityCenterSummary');
+  const modeEl = document.getElementById('securityStorageModeBadge');
+  if (!box) return;
+
+  const s = data.summary || {};
+  if (sumEl) {
+    const tiles = [
+      { label: 'موثوقة', val: s.approved || 0, color: '#059669', bg: '#ecfdf5' },
+      { label: 'معلّقة', val: s.pending || 0, color: '#d97706', bg: '#fffbeb' },
+      { label: 'مرفوضة', val: s.rejected || 0, color: '#dc2626', bg: '#fef2f2' },
+      { label: 'ملغاة', val: s.revoked || 0, color: '#ea580c', bg: '#fff7ed' },
+      { label: 'منتهية', val: s.expired || 0, color: '#64748b', bg: '#f8fafc' },
+      { label: 'جلسات نشطة', val: s.activeSessions || 0, color: '#2563eb', bg: '#eff6ff' }
+    ];
+    sumEl.innerHTML = tiles.map(t => `
+      <div style="background:${t.bg}; border:1px solid ${t.color}33; border-radius:10px; padding:0.55rem 0.7rem; text-align:center;">
+        <div style="font-size:1.2rem; font-weight:900; color:${t.color};">${t.val}</div>
+        <div style="font-size:0.72rem; color:#475569; font-weight:700;">${t.label}</div>
+      </div>
+    `).join('');
+  }
+
+  if (modeEl && data.storageModes) {
+    const vals = Object.values(data.storageModes);
+    const allNormalized = vals.every(v => v === 'table');
+    const wh = data.policy && data.policy.telegramWebhookConfigured ? '🟢 مفعّل' : '🟡 غير مفعّل (اضغط زر تفعيل Webhook)';
+    modeEl.innerHTML = `تخزين الأمان: <strong>${allNormalized ? '🟢 جداول SQL المعيارية' : '🟡 وضع احتياطي آمن (شغّل migration 004 للجداول المعيارية)'}</strong> | Telegram Webhook: <strong>${wh}</strong>`;
+  }
+
+  const allDevices = data.devices || [];
+  const filtered = _securityDeviceFilter === 'all'
+    ? allDevices
+    : allDevices.filter(d => d.status === _securityDeviceFilter);
+
+  if (filtered.length === 0) {
+    box.innerHTML = `<div style="text-align:center; padding:1.25rem; color:#64748b;">لا توجد أجهزة ضمن هذا الفلتر حالياً.</div>`;
+    return;
+  }
+
+  const rank = { pending: 0, approved: 1, revoked: 2, rejected: 3, expired: 4 };
+  const sorted = [...filtered].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
+
+  box.innerHTML = sorted.map(d => {
+    let badge = '<span class="badge badge-success">✅ موثوق</span>';
+    let border = '#bbf7d0';
+    let bg = '#f0fdf4';
+    if (d.status === 'pending') {
+      badge = '<span class="badge badge-warning" style="background:#fef3c7;color:#92400e;">⏳ معلّق</span>';
+      border = '#fcd34d'; bg = '#fffbeb';
+    } else if (d.status === 'rejected') {
+      badge = '<span class="badge badge-danger" style="background:#fee2e2;color:#991b1b;">⛔ مرفوض</span>';
+      border = '#fca5a5'; bg = '#fef2f2';
+    } else if (d.status === 'revoked') {
+      badge = '<span class="badge" style="background:#ffedd5;color:#9a3412;">🚫 ملغى الثقة</span>';
+      border = '#fdba74'; bg = '#fff7ed';
+    } else if (d.status === 'expired') {
+      badge = '<span class="badge" style="background:#e2e8f0;color:#475569;">⏱️ منتهي</span>';
+      border = '#cbd5e1'; bg = '#f8fafc';
+    }
+
+    const firstSeen = d.firstSeenAt ? new Date(d.firstSeenAt).toLocaleString('ar-EG', { hour12: true }) : '—';
+    const lastSeen = d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('ar-EG', { hour12: true }) : '—';
+    return `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; background:${bg}; border:1.5px solid ${border}; border-radius:10px; padding:0.85rem 1rem; margin-bottom:0.65rem;">
+        <div>
+          <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+            <strong style="font-size:0.95rem;">${escSecHtml(d.shortCode || d.id)}</strong>
+            ${badge}
+            ${d.isCurrentDevice ? '<span class="badge badge-primary">جهازك الحالي</span>' : ''}
+            ${d.activeSessionsCount > 0 ? `<span class="badge" style="background:#dbeafe;color:#1e40af;">${d.activeSessionsCount} جلسة نشطة</span>` : ''}
+            ${d.reEnrollRequired ? '<span class="badge" style="background:#fef9c3;color:#854d0e;">يتطلب إعادة تسجيل</span>' : ''}
+          </div>
+          <div style="font-size:0.82rem; color:#334155; margin-top:0.25rem;">
+            📱 ${escSecHtml(d.deviceType || '')} | 💻 ${escSecHtml(d.browser || '')} — ${escSecHtml(d.os || '')}
+            ${d.thumbprintShort ? ` | 🔐 <code>${escSecHtml(d.keyAlgorithm || 'ECDSA-P256')}:${escSecHtml(d.thumbprintShort)}…</code>` : ''}
+          </div>
+          <div style="font-size:0.74rem; color:#64748b; margin-top:0.15rem;">
+            أول استخدام: ${escSecHtml(firstSeen)} | آخر استخدام: ${escSecHtml(lastSeen)}
+            ${d.latestRequestId ? ` | الطلب: <code>${escSecHtml(d.latestRequestId)}</code>` : ''}
+            ${d.lastUserName ? ` | آخر مستخدم: <strong>${escSecHtml(d.lastUserName)}</strong>` : (d.lastAttemptUser ? ` | محاولة باسم: <strong>${escSecHtml(d.lastAttemptUser)}</strong>` : '')}
+          </div>
+        </div>
+        <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+          ${d.status !== 'approved' ? `<button type="button" class="btn btn-xs btn-success" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 'approve')">✅ اعتماد</button>` : ''}
+          ${!d.isCurrentDevice && d.status === 'pending' ? `<button type="button" class="btn btn-xs btn-danger" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 'reject')">⛔ رفض</button>` : ''}
+          ${!d.isCurrentDevice && d.status === 'approved' ? `<button type="button" class="btn btn-xs btn-warning" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 'revoke')">🚫 إلغاء الثقة</button>` : ''}
+          ${!d.isCurrentDevice ? `<button type="button" class="btn btn-xs" style="background:#0f172a;color:#fff;" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 're-enroll')" title="إلغاء الثقة وإلزام الجهاز بإعادة التسجيل وموافقة Telegram">🔁 إعادة تسجيل</button>` : ''}
+          ${!d.isCurrentDevice ? `<button type="button" class="btn btn-xs btn-secondary" onclick="deleteTrustedDevice('${escSecHtml(d.deviceId)}')" title="حذف السجل">🗑️</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 async function loadTrustedDevices(force = false) {
@@ -981,58 +1216,8 @@ async function loadTrustedDevices(force = false) {
       box.innerHTML = `<div style="text-align:center; padding:1rem; color:#dc2626;">${escSecHtml(data?.error || 'تعذر تحميل الأجهزة')}</div>`;
       return;
     }
-
-    const devices = data.devices || [];
-    if (devices.length === 0) {
-      box.innerHTML = `<div style="text-align:center; padding:1.25rem; color:#64748b;">لا توجد أجهزة مسجلة بعد. سيظهر كل جهاز يسجل الدخول هنا مع حالة موافقته.</div>`;
-      return;
-    }
-
-    const sorted = [...devices].sort((a, b) => {
-      const rank = { pending: 0, approved: 1, blocked: 2 };
-      return (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
-    });
-
-    box.innerHTML = sorted.map(d => {
-      let badge = '<span class="badge badge-success">✅ معتمد</span>';
-      let border = '#bbf7d0';
-      let bg = '#f0fdf4';
-      if (d.status === 'pending') {
-        badge = '<span class="badge badge-warning" style="background:#fef3c7;color:#92400e;">⏳ بانتظار الموافقة</span>';
-        border = '#fcd34d';
-        bg = '#fffbeb';
-      } else if (d.status === 'blocked') {
-        badge = '<span class="badge badge-danger" style="background:#fee2e2;color:#991b1b;">⛔ محظور</span>';
-        border = '#fca5a5';
-        bg = '#fef2f2';
-      }
-
-      const lastSeen = d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString('ar-EG', { hour12: true }) : '—';
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; background:${bg}; border:1.5px solid ${border}; border-radius:10px; padding:0.85rem 1rem; margin-bottom:0.65rem;">
-          <div>
-            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-              <strong style="font-size:0.95rem;">${escSecHtml(d.shortCode || d.id)}</strong>
-              ${badge}
-              ${d.isCurrentDevice ? '<span class="badge badge-primary">جهازك الحالي</span>' : ''}
-              ${d.hasActiveSession ? '<span class="badge" style="background:#dbeafe;color:#1e40af;">جلسة نشطة</span>' : ''}
-            </div>
-            <div style="font-size:0.82rem; color:#334155; margin-top:0.25rem;">
-              💻 ${escSecHtml(d.browser || '')} — ${escSecHtml(d.os || '')} | 🌐 IP: <code>${escSecHtml(d.ip || '—')}</code>
-            </div>
-            <div style="font-size:0.76rem; color:#64748b; margin-top:0.15rem;">
-              آخر ظهور: ${escSecHtml(lastSeen)} ${d.lastUserName ? `| آخر مستخدم: <strong>${escSecHtml(d.lastUserName)}</strong>` : (d.lastAttemptUser ? `| حاول باسم: <strong>${escSecHtml(d.lastAttemptUser)}</strong>` : '')}
-            </div>
-          </div>
-          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-            ${d.status !== 'approved' ? `<button type="button" class="btn btn-xs btn-success" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 'approve')">✅ اعتماد الجهاز</button>` : ''}
-            ${!d.isCurrentDevice && d.status === 'approved' ? `<button type="button" class="btn btn-xs btn-warning" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 'revoke')">🚫 طرد / إلغاء الاعتماد</button>` : ''}
-            ${!d.isCurrentDevice && d.status !== 'blocked' ? `<button type="button" class="btn btn-xs btn-danger" onclick="deviceAdminAction('${escSecHtml(d.deviceId)}', 'block')">⛔ حظر</button>` : ''}
-            ${!d.isCurrentDevice ? `<button type="button" class="btn btn-xs btn-secondary" onclick="deleteTrustedDevice('${escSecHtml(d.deviceId)}')" title="حذف من السجل">🗑️</button>` : ''}
-          </div>
-        </div>
-      `;
-    }).join('');
+    _lastDevicesPayload = data;
+    renderSecurityCenterDevices(data);
   } catch (e) {
     box.innerHTML = `<div style="text-align:center; padding:1rem; color:#dc2626;">تعذر تحميل الأجهزة: ${escSecHtml(e.message)}</div>`;
   }
@@ -1040,7 +1225,10 @@ async function loadTrustedDevices(force = false) {
 
 async function deviceAdminAction(deviceId, action) {
   try {
-    const res = await fetch(`/api/admin/devices/${encodeURIComponent(deviceId)}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    const res = await fetch(`/api/admin/devices/${encodeURIComponent(deviceId)}/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
     const data = await res.json();
     if (data && data.success) {
       if (typeof showToast === 'function') showToast(data.message || 'تم تحديث حالة الجهاز', 'success');
@@ -1070,9 +1258,58 @@ async function kickAllOtherDevicesNow() {
     const res = await fetch('/api/admin/devices/kick-others', { method: 'POST' });
     const data = await res.json();
     if (data && data.success) {
-      if (typeof showToast === 'function') showToast(data.message || 'تم طرد جميع الأجهزة الأخرى', 'success');
+      if (typeof showToast === 'function') showToast(data.message || 'تم إنهاء جلسات الأجهزة الأخرى', 'success');
       loadTrustedDevices(true);
       loadAuditLogs(false);
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('خطأ: ' + e.message, 'error');
+  }
+}
+
+async function revokeAllDevicesNow(includeCurrent = false) {
+  const confirmed = window.confirm(
+    includeCurrent
+      ? 'سيتم إلغاء الثقة بجميع الأجهزة بما فيها جهازك الحالي وإنهاء كل الجلسات! هل أنت متأكد؟'
+      : 'سيتم إلغاء الثقة بجميع الأجهزة الأخرى وإنهاء جلساتها فوراً وإلزامها بموافقة Telegram جديدة. هل تريد المتابعة؟'
+  );
+  if (!confirmed) return;
+  try {
+    const res = await fetch('/api/admin/devices/revoke-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ includeCurrent })
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      if (typeof showToast === 'function') showToast(data.message || 'تم إلغاء الثقة بالأجهزة', 'success');
+      if (data.loggedOutCurrent) {
+        handleForcedLockout('DEVICE_REVOKED', 'revoked', 'تم إلغاء جميع الأجهزة');
+      } else {
+        loadTrustedDevices(true);
+        loadAuditLogs(false);
+      }
+    } else if (typeof showToast === 'function') {
+      showToast(data?.error || 'تعذر تنفيذ الإجراء', 'error');
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('خطأ: ' + e.message, 'error');
+  }
+}
+
+async function setupTelegramWebhookNow() {
+  try {
+    const res = await fetch('/api/admin/telegram/setup-webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      if (typeof showToast === 'function') showToast(data.message || 'تم تفعيل Webhook بنجاح', 'success');
+      loadTrustedDevices(true);
+    } else {
+      if (typeof showToast === 'function') showToast(data?.error || 'تعذر تفعيل Webhook', 'error');
     }
   } catch (e) {
     if (typeof showToast === 'function') showToast('خطأ: ' + e.message, 'error');
@@ -1151,7 +1388,7 @@ async function loadAuditLogs(force = false) {
         <tr>
           <td style="white-space:nowrap;">${escSecHtml(dt)}</td>
           <td><strong>${escSecHtml(l.actorName || '')}</strong> <span style="font-size:0.72rem;color:#64748b;">(${escSecHtml(l.actorRole || '')})</span></td>
-          <td style="font-family:monospace; font-size:0.75rem;">${escSecHtml(l.deviceCode || '—')}<br>${escSecHtml(l.ip || '')}</td>
+          <td style="font-family:monospace; font-size:0.75rem;">${escSecHtml(l.deviceCode || '—')}${l.requestId ? `<br>${escSecHtml(l.requestId)}` : ''}</td>
           <td><span class="badge badge-primary">${escSecHtml(l.action || '')}</span> ${l.targetLabel ? `<div style="font-size:0.76rem;margin-top:2px;">${escSecHtml(l.targetLabel)}</div>` : ''}</td>
           <td style="font-size:0.75rem; color:#475569; max-width:260px; word-break:break-word;">${escSecHtml(detStr)}</td>
         </tr>
@@ -1168,9 +1405,12 @@ window.removeSecurityUserRow     = removeSecurityUserRow;
 window.updateEditableUserField   = updateEditableUserField;
 window.saveUserSecuritySettings  = saveUserSecuritySettings;
 window.loadTrustedDevices        = loadTrustedDevices;
+window.setSecurityDeviceFilter   = setSecurityDeviceFilter;
 window.deviceAdminAction         = deviceAdminAction;
 window.deleteTrustedDevice       = deleteTrustedDevice;
 window.kickAllOtherDevicesNow    = kickAllOtherDevicesNow;
+window.revokeAllDevicesNow       = revokeAllDevicesNow;
+window.setupTelegramWebhookNow   = setupTelegramWebhookNow;
 window.loadSyncMonitor           = loadSyncMonitor;
 window.loadAuditLogs             = loadAuditLogs;
 
