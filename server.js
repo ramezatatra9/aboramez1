@@ -14,10 +14,15 @@ const systemMode = require('./systemMode');
 const authSecurity = require('./authSecurity');
 const deviceCrypto = require('./deviceCrypto');
 const securityStore = require('./securityStore');
+const rbacService = require('./rbacService');
+const totpSecurity = require('./totpSecurity');
+const telegramOtpService = require('./telegramOtpService');
 let sharp = null;
 try { sharp = require('sharp'); } catch (_) {}
 const requireAuth = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: false }, req, res, next);
 const requireAdmin = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: true }, req, res, next);
+const requirePermission = (perm) => (req, res, next) => authSecurity.requireTrustedSession({ requiredPermission: perm }, req, res, next);
+const requireAnyPermission = (perms) => (req, res, next) => authSecurity.requireTrustedSession({ anyPermissions: perms }, req, res, next);
 const { computeDashboardStats } = require('./dashboardStats');
 const { getDefaultBrandLogo } = require('./brandLogos');
 const {
@@ -360,6 +365,24 @@ app.get('/api/auth/device-status', async (req, res) => {
     const queryDeviceId = req.query.deviceId ? String(req.query.deviceId).trim().slice(0, 128) : null;
     const info = await authSecurity.inspectClientDeviceStatus(req, queryDeviceId);
     const safeSettings = authSecurity.sanitizeSettingsForCaller(info.settings, false);
+    let currentUser = null;
+    if (info.auth.valid) {
+      const liveAuth = authSecurity.resolveFreshSessionPermissions(info.auth.session, info.settings);
+      const users = authSecurity.getConfiguredSecurityUsers(info.settings);
+      const liveUser = users.find(u => u.id === info.auth.session.userId);
+      currentUser = liveUser
+        ? authSecurity.buildSafeUserForClient(liveUser, info.settings, users)
+        : {
+            id: info.auth.session.userId,
+            name: info.auth.session.userName,
+            role: liveAuth.role,
+            isSuperAdmin: liveAuth.isSuperAdmin,
+            hideCosts: info.auth.session.hideCosts,
+            permissions: liveAuth.permissions,
+            totpEnabled: false,
+            twoFactorSetupRequired: false
+          };
+    }
 
     res.json({
       success: true,
@@ -376,12 +399,7 @@ app.get('/api/auth/device-status', async (req, res) => {
       sessionValid: Boolean(info.auth.valid),
       revoked: Boolean(info.auth.revoked),
       authReason: info.auth.reason || null,
-      currentUser: info.auth.valid ? {
-        id: info.auth.session.userId,
-        name: info.auth.session.userName,
-        role: info.auth.session.role,
-        hideCosts: info.auth.session.hideCosts
-      } : null
+      currentUser
     });
   } catch (err) {
     console.error('device-status error:', err);
@@ -403,6 +421,18 @@ app.post('/api/auth/login', async (req, res) => {
       nonce,
       signature
     });
+    if (result.requires2FA) {
+      return res.status(200).json({
+        success: false,
+        requires2FA: true,
+        code: result.code,
+        twoFactorToken: result.twoFactorToken,
+        expiresAt: result.expiresAt,
+        hasRecoveryCodes: Boolean(result.hasRecoveryCodes),
+        userHint: result.userHint,
+        error: result.error
+      });
+    }
     if (!result.ok) {
       return res.status(result.status || 401).json({
         success: false,
@@ -426,6 +456,86 @@ app.post('/api/auth/login', async (req, res) => {
   } catch (err) {
     console.error('Login error:', err);
     res.status(503).json({ success: false, error: 'تعذر إتمام تسجيل الدخول حالياً' });
+  }
+});
+
+// 3b) التحقق الثنائي (Google Authenticator TOTP / Recovery Code) لإكمال تسجيل الدخول
+app.post('/api/auth/verify-2fa', async (req, res) => {
+  try {
+    const { twoFactorToken, code, isRecoveryCode } = req.body || {};
+    const result = await authSecurity.verifyTwoFactorLogin({
+      req,
+      res,
+      twoFactorToken,
+      code,
+      isRecoveryCode: Boolean(isRecoveryCode)
+    });
+    if (!result.ok) {
+      return res.status(result.status || 401).json({
+        success: false,
+        code: result.code,
+        error: result.error
+      });
+    }
+    res.json({
+      success: true,
+      usedRecoveryCode: Boolean(result.usedRecoveryCode),
+      user: result.user,
+      device: result.device
+    });
+  } catch (err) {
+    console.error('verify-2fa error:', err);
+    res.status(503).json({ success: false, error: 'تعذر إتمام التحقق الثنائي حالياً' });
+  }
+});
+
+// 3c) رابط التحقق المؤقت لمرة واحدة عبر Telegram (GET يعرض صفحة تأكيد صريحة فقط ولا ينفذ العملية!)
+app.get('/api/auth/telegram-otp/verify', async (req, res) => {
+  try {
+    const otpId = String(req.query.id || '').trim();
+    const rawToken = String(req.query.t || '').trim();
+    if (!otpId || !rawToken) {
+      return res.status(400).send(telegramOtpService.renderOtpConfirmationPageHtml({ errorMsg: 'رابط التحقق غير مكتمل.' }));
+    }
+    const check = await telegramOtpService.verifyTokenHashMatch(otpId, rawToken);
+    if (!check.ok) {
+      return res.status(400).send(telegramOtpService.renderOtpConfirmationPageHtml({ errorMsg: check.error }));
+    }
+    const nonce = telegramOtpService.createConfirmNonce(otpId);
+    return res.status(200).send(telegramOtpService.renderOtpConfirmationPageHtml({
+      record: check.record,
+      rawToken,
+      nonce
+    }));
+  } catch (err) {
+    return res.status(500).send(telegramOtpService.renderOtpConfirmationPageHtml({ errorMsg: 'حدث خطأ أثناء التحقق من الرابط.' }));
+  }
+});
+
+// 3d) تأكيد واستهلاك رمز التحقق لمرة واحدة عبر Telegram (POST ذري يمنع إعادة الاستخدام)
+app.post('/api/auth/telegram-otp/verify', async (req, res) => {
+  try {
+    const otpId = String(req.body?.id || '').trim();
+    const rawToken = String(req.body?.t || '').trim();
+    const nonce = String(req.body?.nonce || '').trim();
+    const { settings, botToken } = await authSecurity.resolveAuthTelegramSettings();
+    const result = await telegramOtpService.confirmAndConsumeToken({
+      otpId,
+      rawToken,
+      nonce,
+      requestIp: authSecurity.getClientIp(req),
+      settings,
+      botToken
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).send(telegramOtpService.renderOtpConfirmationPageHtml({ errorMsg: result.error }));
+    }
+    const msgNote = result.messageDeleted
+      ? `تم تأكيد العملية "${result.record.actionLabel}" بنجاح وتم حذف رسالة Telegram التي تحتوي على الرابط.`
+      : `تم تأكيد العملية "${result.record.actionLabel}" بنجاح وإبطال الرابط نهائياً.`;
+    return res.status(200).send(telegramOtpService.renderOtpConfirmationPageHtml({ doneMsg: msgNote }));
+  } catch (err) {
+    return res.status(500).send(telegramOtpService.renderOtpConfirmationPageHtml({ errorMsg: 'تعذر إتمام عملية التحقق حالياً.' }));
   }
 });
 
@@ -623,7 +733,7 @@ app.post('/api/admin/telegram/setup-webhook', requireAdmin, async (req, res) => 
 });
 
 // 13) Security Center: قائمة الأجهزة + الطلبات + الجلسات النشطة + حالة التخزين
-app.get('/api/admin/devices', requireAdmin, async (req, res) => {
+app.get('/api/admin/devices', requireAnyPermission(['security.view', 'security.manage_devices']), async (req, res) => {
   try {
     const [devices, requests, sessions] = await Promise.all([
       securityStore.listDevices(),
@@ -718,7 +828,7 @@ app.get('/api/admin/devices', requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/admin/devices/:deviceId/approve', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/:deviceId/approve', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
     const dev = await securityStore.getDeviceById(targetId);
@@ -767,7 +877,7 @@ app.post('/api/admin/devices/:deviceId/approve', requireAdmin, async (req, res) 
   }
 });
 
-app.post('/api/admin/devices/:deviceId/reject', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/:deviceId/reject', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
     const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
@@ -815,7 +925,7 @@ app.post('/api/admin/devices/:deviceId/reject', requireAdmin, async (req, res) =
 });
 
 // توافق عكسي: block = reject
-app.post('/api/admin/devices/:deviceId/block', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/:deviceId/block', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
     const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
@@ -846,7 +956,7 @@ app.post('/api/admin/devices/:deviceId/block', requireAdmin, async (req, res) =>
   }
 });
 
-app.post('/api/admin/devices/:deviceId/revoke', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/:deviceId/revoke', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
     const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
@@ -879,7 +989,7 @@ app.post('/api/admin/devices/:deviceId/revoke', requireAdmin, async (req, res) =
   }
 });
 
-app.post('/api/admin/devices/:deviceId/re-enroll', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/:deviceId/re-enroll', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
     const dev = await securityStore.getDeviceById(targetId);
@@ -907,7 +1017,7 @@ app.post('/api/admin/devices/:deviceId/re-enroll', requireAdmin, async (req, res
   }
 });
 
-app.post('/api/admin/devices/revoke-all', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/revoke-all', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const includeCurrent = Boolean(req.body && req.body.includeCurrent);
     const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
@@ -953,7 +1063,7 @@ app.post('/api/admin/devices/revoke-all', requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/admin/devices/kick-others', requireAdmin, async (req, res) => {
+app.post('/api/admin/devices/kick-others', requirePermission('security.manage_sessions'), async (req, res) => {
   try {
     const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
     const { token } = authSecurity.getRequestSessionToken(req);
@@ -976,7 +1086,7 @@ app.post('/api/admin/devices/kick-others', requireAdmin, async (req, res) => {
   }
 });
 
-app.delete('/api/admin/devices/:deviceId', requireAdmin, async (req, res) => {
+app.delete('/api/admin/devices/:deviceId', requirePermission('security.manage_devices'), async (req, res) => {
   try {
     const targetId = String(req.params.deviceId || '').trim();
     const currentDeviceId = req.authSession ? req.authSession.deviceId : null;
@@ -1001,136 +1111,186 @@ app.delete('/api/admin/devices/:deviceId', requireAdmin, async (req, res) => {
   }
 });
 
-app.get('/api/admin/users', requireAdmin, async (req, res) => {
+app.get('/api/admin/users', requireAnyPermission(['users.view', 'security.view', 'security.manage_policies']), async (req, res) => {
   try {
     const settings = await dataStore.getSettingsAsync();
     const timeouts = authSecurity.getSessionTimeouts(settings);
-    const safeUsers = authSecurity.getConfiguredSecurityUsers(settings).map(u => ({
-      id: u.id,
-      name: u.name,
-      role: u.role,
-      active: u.active,
-      hideCosts: u.hideCosts,
-      pinSet: Boolean(u.pin),
-      pinIsHashed: deviceCrypto.isHashedPin(u.pin),
-      pinLength: Number(u.pinLength) || (deviceCrypto.isHashedPin(u.pin) ? 4 : (u.pin.length || 4)),
-      createdAt: u.createdAt || null
-    }));
+    const lockout = authSecurity.getPinLockoutPolicy(settings);
+    const allUsers = authSecurity.getConfiguredSecurityUsers(settings);
+    const customRoles = Array.isArray(settings.customRoles) ? settings.customRoles : [];
+    const safeUsers = allUsers.map(u => authSecurity.sanitizeUserForAdminList(u, settings, allUsers));
     res.json({
       success: true,
       users: safeUsers,
+      roles: rbacService.getAllRoles(customRoles),
+      permissionGroups: rbacService.PERMISSION_GROUPS,
       pinLockEnabled: settings.pinLockEnabled !== false,
       deviceLockEnabled: settings.deviceLockEnabled !== false,
       hideCostsFromCashier: settings.hideCostsFromCashier !== false,
+      require2FAForAll: Boolean(settings.require2FAForAll),
+      require2FAForAdmins: Boolean(settings.require2FAForAdmins),
+      pinMinLength: lockout.pinMinLength,
+      maxLoginAttempts: lockout.maxAttempts,
+      lockoutMinutes: lockout.lockoutMinutes,
+      telegramOtpEnabled: settings.telegramOtpEnabled !== false,
+      telegramOtpTtlMinutes: Math.min(15, Math.max(2, parseInt(settings.telegramOtpTtlMinutes) || 5)),
+      telegramOtpDeleteMessage: settings.telegramOtpDeleteMessage !== false,
       telegramAllowedUserIds: settings.telegramAllowedUserIds || '',
       sessionIdleTimeoutMinutes: timeouts.idleMinutes,
       sessionAbsoluteTimeoutHours: timeouts.absoluteHours,
-      approvalExpiryMinutes: Math.round(authSecurity.getApprovalTtlMs(settings) / 60000)
+      approvalExpiryMinutes: Math.round(authSecurity.getApprovalTtlMs(settings) / 60000),
+      settingsUpdatedAt: settings.settingsUpdatedAt || null,
+      settingsUpdatedBy: settings.settingsUpdatedBy || null
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/admin/users', requireAdmin, async (req, res) => {
+app.post('/api/admin/users', requireAnyPermission(['users.edit', 'users.manage_roles', 'security.manage_policies']), async (req, res) => {
   try {
     const {
       users, pinLockEnabled, deviceLockEnabled, hideCostsFromCashier,
-      telegramAllowedUserIds, sessionIdleTimeoutMinutes, sessionAbsoluteTimeoutHours, approvalExpiryMinutes
+      telegramAllowedUserIds, sessionIdleTimeoutMinutes, sessionAbsoluteTimeoutHours, approvalExpiryMinutes,
+      require2FAForAll, require2FAForAdmins, pinMinLength, maxLoginAttempts, lockoutMinutes,
+      telegramOtpEnabled, telegramOtpTtlMinutes, telegramOtpDeleteMessage
     } = req.body || {};
-    if (!Array.isArray(users) || users.length === 0) {
-      return res.status(400).json({ success: false, error: 'يرجى تحديد مستخدم واحد على الأقل' });
-    }
-    const currentSettings = (await dataStore.getSettingsAsync()) || {};
+
+    const currentSettings = (await dataStore.getSettingsAsync(true)) || {};
+    const customRoles = Array.isArray(currentSettings.customRoles) ? currentSettings.customRoles : [];
+    const validRoleIds = new Set(rbacService.getAllRoles(customRoles).map(r => r.id));
     const existingUsers = authSecurity.getConfiguredSecurityUsers(currentSettings);
+    const existingRawList = Array.isArray(currentSettings.securityUsers) ? currentSettings.securityUsers : [];
     const existingById = new Map(existingUsers.map(u => [u.id, u]));
+    const existingRawById = new Map(existingRawList.filter(Boolean).map(u => [u.id, u]));
+    const actorPerms = Array.isArray(req.authSession?.permissions) ? req.authSession.permissions : [];
+    const actorSuper = Boolean(req.authSession?.isSuperAdmin || req.authSession?.role === 'super_admin');
 
-    const plainPinsSeen = new Set();
-    const normalized = [];
-    for (let i = 0; i < users.length; i++) {
-      const u = users[i];
-      const name = String(u.name || '').trim();
-      const rawPin = authSecurity.normalizePinDigits(u.pin || '');
-      const role = ['admin', 'cashier', 'inventory'].includes(u.role) ? u.role : 'cashier';
-      const active = u.active !== false;
-      const uid = String(u.id || `u-${role}-${Date.now()}-${i}`);
-      const prev = existingById.get(uid);
+    const patch = {};
+    if (Array.isArray(users) && users.length > 0) {
+      const plainPinsSeen = new Set();
+      const normalized = [];
+      for (let i = 0; i < users.length; i++) {
+        const u = users[i];
+        const name = String(u.name || '').trim();
+        const rawPin = authSecurity.normalizePinDigits(u.pin || '');
+        const desiredRole = validRoleIds.has(String(u.role || '')) ? String(u.role) : 'cashier';
+        const active = u.active !== false;
+        const uid = String(u.id || `u-${desiredRole}-${Date.now()}-${i}`);
+        const prev = existingById.get(uid);
+        const prevRaw = existingRawById.get(uid) || {};
 
-      if (!name) return res.status(400).json({ success: false, error: `يرجى كتابة اسم الموظف في السطر ${i + 1}` });
+        if (!name) return res.status(400).json({ success: false, error: `يرجى كتابة اسم الموظف في السطر ${i + 1}` });
 
-      let finalPinHash = '';
-      let finalPinLen = 4;
-
-      if (rawPin) {
-        if (!/^\d{4,6}$/.test(rawPin)) {
-          return res.status(400).json({ success: false, error: `رمز PIN للموظف "${name}" يجب أن يتكون من 4 إلى 6 أرقام` });
+        const priv = rbacService.validatePrivilegeBoundaries({
+          actor: req.authSession,
+          actorPermissions: actorPerms,
+          actorIsSuperAdmin: actorSuper,
+          targetExisting: prev || null,
+          desiredRole,
+          customRoles
+        });
+        if (!priv.ok && !(prev && prev.id === req.authSession?.userId && prev.role === desiredRole)) {
+          return res.status(priv.status || 403).json({ success: false, error: priv.error });
         }
-        if (plainPinsSeen.has(rawPin)) {
-          return res.status(400).json({ success: false, error: `الرمز مكرر — يجب أن يكون لكل موظف رمز PIN مختلف` });
+
+        let finalPinHash = '';
+        let finalPinLen = 4;
+
+        if (rawPin) {
+          if (!/^\d{4,6}$/.test(rawPin)) {
+            return res.status(400).json({ success: false, error: `رمز PIN للموظف "${name}" يجب أن يتكون من 4 إلى 6 أرقام` });
+          }
+          if (plainPinsSeen.has(rawPin)) {
+            return res.status(400).json({ success: false, error: `الرمز مكرر — يجب أن يكون لكل موظف رمز PIN مختلف` });
+          }
+          plainPinsSeen.add(rawPin);
+          finalPinHash = deviceCrypto.hashPin(rawPin);
+          finalPinLen = rawPin.length;
+        } else if (prev && prev.pin) {
+          finalPinHash = deviceCrypto.isHashedPin(prev.pin) ? prev.pin : deviceCrypto.hashPin(prev.pin);
+          finalPinLen = Number(prev.pinLength) || (deviceCrypto.isHashedPin(prev.pin) ? 4 : prev.pin.length);
+        } else {
+          return res.status(400).json({ success: false, error: `يرجى إدخال رمز PIN (4-6 أرقام) للموظف "${name}"` });
         }
-        plainPinsSeen.add(rawPin);
-        finalPinHash = deviceCrypto.hashPin(rawPin);
-        finalPinLen = rawPin.length;
-      } else if (prev && prev.pin) {
-        // الإبقاء على رمز الموظف السابق دون تغييره (تشفيره تلقائياً إن كان نصاً صريحاً)
-        finalPinHash = deviceCrypto.isHashedPin(prev.pin) ? prev.pin : deviceCrypto.hashPin(prev.pin);
-        finalPinLen = Number(prev.pinLength) || (deviceCrypto.isHashedPin(prev.pin) ? 4 : prev.pin.length);
-      } else {
-        return res.status(400).json({ success: false, error: `يرجى إدخال رمز PIN (4-6 أرقام) للموظف "${name}"` });
+
+        normalized.push({
+          ...prevRaw,
+          id: uid,
+          name,
+          pin: finalPinHash,
+          pinLength: finalPinLen,
+          role: desiredRole,
+          active,
+          hideCosts: rbacService.isAdminTierRole(desiredRole) ? false : (u.hideCosts !== false),
+          telegramChatId: u.telegramChatId !== undefined ? String(u.telegramChatId || '').trim() : (prevRaw.telegramChatId || ''),
+          phone: u.phone !== undefined ? String(u.phone || '').trim() : (prevRaw.phone || ''),
+          jobTitle: u.jobTitle !== undefined ? String(u.jobTitle || '').trim() : (prevRaw.jobTitle || ''),
+          createdAt: u.createdAt || (prev && prev.createdAt) || new Date().toISOString()
+        });
       }
 
-      normalized.push({
-        id: uid,
-        name,
-        pin: finalPinHash,
-        pinLength: finalPinLen,
-        role,
-        active,
-        hideCosts: role === 'admin' ? false : (u.hideCosts !== false),
-        createdAt: u.createdAt || (prev && prev.createdAt) || new Date().toISOString()
-      });
+      if (!normalized.some(u => rbacService.isAdminTierRole(u.role) && u.active)) {
+        return res.status(400).json({ success: false, error: 'يجب وجود حساب مدير عام (admin) نشط واحد على الأقل' });
+      }
+      patch.securityUsers = normalized;
     }
 
-    if (!normalized.some(u => u.role === 'admin' && u.active)) {
-      return res.status(400).json({ success: false, error: 'يجب وجود حساب مدير عام (admin) نشط واحد على الأقل' });
-    }
-
-    const patch = {
-      securityUsers: normalized,
-      pinLockEnabled: pinLockEnabled !== undefined ? Boolean(pinLockEnabled) : true,
-      deviceLockEnabled: deviceLockEnabled !== undefined ? Boolean(deviceLockEnabled) : true,
-      hideCostsFromCashier: hideCostsFromCashier !== undefined ? Boolean(hideCostsFromCashier) : true
-    };
+    if (pinLockEnabled !== undefined) patch.pinLockEnabled = Boolean(pinLockEnabled);
+    if (deviceLockEnabled !== undefined) patch.deviceLockEnabled = Boolean(deviceLockEnabled);
+    if (hideCostsFromCashier !== undefined) patch.hideCostsFromCashier = Boolean(hideCostsFromCashier);
     if (telegramAllowedUserIds !== undefined) patch.telegramAllowedUserIds = String(telegramAllowedUserIds || '').trim();
     if (sessionIdleTimeoutMinutes !== undefined) patch.sessionIdleTimeoutMinutes = Math.min(240, Math.max(5, parseInt(sessionIdleTimeoutMinutes) || 30));
     if (sessionAbsoluteTimeoutHours !== undefined) patch.sessionAbsoluteTimeoutHours = Math.min(72, Math.max(1, parseInt(sessionAbsoluteTimeoutHours) || 12));
     if (approvalExpiryMinutes !== undefined) patch.approvalExpiryMinutes = Math.min(120, Math.max(2, parseInt(approvalExpiryMinutes) || 15));
+    if (require2FAForAll !== undefined) patch.require2FAForAll = Boolean(require2FAForAll);
+    if (require2FAForAdmins !== undefined) patch.require2FAForAdmins = Boolean(require2FAForAdmins);
+    if (pinMinLength !== undefined) patch.pinMinLength = Math.min(6, Math.max(4, parseInt(pinMinLength) || 4));
+    if (maxLoginAttempts !== undefined) patch.maxLoginAttempts = Math.min(10, Math.max(3, parseInt(maxLoginAttempts) || 5));
+    if (lockoutMinutes !== undefined) patch.lockoutMinutes = Math.min(60, Math.max(5, parseInt(lockoutMinutes) || 10));
+    if (telegramOtpEnabled !== undefined) patch.telegramOtpEnabled = Boolean(telegramOtpEnabled);
+    if (telegramOtpTtlMinutes !== undefined) patch.telegramOtpTtlMinutes = Math.min(15, Math.max(2, parseInt(telegramOtpTtlMinutes) || 5));
+    if (telegramOtpDeleteMessage !== undefined) patch.telegramOtpDeleteMessage = Boolean(telegramOtpDeleteMessage);
+
+    const actor = authSecurity.getAuditActor(req);
+    patch.settingsUpdatedAt = new Date().toISOString();
+    patch.settingsUpdatedBy = actor.actorName;
 
     const updated = await dataStore.saveSettings(patch);
-    const actor = authSecurity.getAuditActor(req);
     await securityStore.appendAuditLog({
       ...actor,
       action: 'USERS_AND_POLICY_UPDATE',
       category: 'security',
-      details: { usersCount: normalized.length, activeCount: normalized.filter(u => u.active).length, deviceLockEnabled: updated.deviceLockEnabled }
+      details: {
+        updatedKeys: Object.keys(patch).filter(k => k !== 'securityUsers'),
+        usersUpdated: Boolean(patch.securityUsers),
+        deviceLockEnabled: updated.deviceLockEnabled
+      }
     });
 
+    const refreshedUsers = authSecurity.getConfiguredSecurityUsers(updated);
     res.json({
       success: true,
-      users: normalized.map(u => ({
-        id: u.id, name: u.name, role: u.role, active: u.active, hideCosts: u.hideCosts,
-        pinSet: true, pinIsHashed: true, pinLength: u.pinLength, createdAt: u.createdAt
-      })),
-      pinLockEnabled: updated.pinLockEnabled,
-      deviceLockEnabled: updated.deviceLockEnabled,
-      hideCostsFromCashier: updated.hideCostsFromCashier
+      users: refreshedUsers.map(u => authSecurity.sanitizeUserForAdminList(u, updated, refreshedUsers)),
+      pinLockEnabled: updated.pinLockEnabled !== false,
+      deviceLockEnabled: updated.deviceLockEnabled !== false,
+      hideCostsFromCashier: updated.hideCostsFromCashier !== false,
+      settingsUpdatedAt: updated.settingsUpdatedAt,
+      settingsUpdatedBy: updated.settingsUpdatedBy
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.get('/api/admin/audit-logs', requireAdmin, async (req, res) => {
+// تسجيل مسارات RBAC والأمان المتقدم والمصادقة الثنائية ورموز Telegram OTP والجلسات
+require('./adminSecurityRoutes').registerAdminSecurityRoutes(app, {
+  requireAuth,
+  requirePermission,
+  requireAnyPermission
+});
+
+app.get('/api/admin/audit-logs', requirePermission('audit.view'), async (req, res) => {
   try {
     const [secLogs, legacyLogs] = await Promise.all([
       securityStore.listAuditLogs(400).catch(() => []),
@@ -1148,7 +1308,13 @@ app.get('/api/admin/audit-logs', requireAdmin, async (req, res) => {
     const limit = Math.min(500, Math.max(10, parseInt(req.query.limit) || 150));
 
     let filtered = logs;
-    if (cat && cat !== 'all') {
+    if (cat === 'auth_attempts') {
+      const authActs = new Set(['AUTH_LOGIN', 'AUTH_LOGIN_FAILED', 'AUTH_2FA_FAILED', 'AUTH_LOGIN_2FA_SUCCESS', 'AUTH_LOGIN_2FA_RECOVERY', 'DEVICE_CRYPTO_PROOF_FAILED', 'AUTH_RECOVERY_FAILED']);
+      filtered = filtered.filter(l => authActs.has(String(l.action || '')));
+    } else if (cat === 'failed_logins') {
+      const failActs = new Set(['AUTH_LOGIN_FAILED', 'AUTH_2FA_FAILED', 'DEVICE_CRYPTO_PROOF_FAILED', 'AUTH_RECOVERY_FAILED']);
+      filtered = filtered.filter(l => failActs.has(String(l.action || '')));
+    } else if (cat && cat !== 'all') {
       filtered = filtered.filter(l => String(l.category || '').toLowerCase() === cat);
     }
     if (q) {
@@ -1167,7 +1333,7 @@ app.get('/api/admin/audit-logs', requireAdmin, async (req, res) => {
   }
 });
 
-app.get('/api/admin/sync-monitor', requireAdmin, async (req, res) => {
+app.get('/api/admin/sync-monitor', requireAnyPermission(['integrations.sync_view', 'integrations.view']), async (req, res) => {
   try {
     if (req.query.force === '1' && typeof dataStore.refreshFromCloud === 'function') {
       await dataStore.refreshFromCloud();
@@ -1767,7 +1933,7 @@ app.get('/api/public/orders/track', async (req, res) => {
 // ================================================================
 // تقارير تيليجرام الإدارية الفورية (الملخص اليومي + استحقاق الشيكات)
 // ================================================================
-app.post('/api/admin/reports/send-daily-summary-telegram', requireAdmin, async (req, res) => {
+app.post('/api/admin/reports/send-daily-summary-telegram', requirePermission('notifications.send'), async (req, res) => {
   try {
     const settings = (typeof dataStore.getSettingsAsync === 'function'
       ? await dataStore.getSettingsAsync()
@@ -1812,7 +1978,7 @@ app.post('/api/admin/reports/send-daily-summary-telegram', requireAdmin, async (
   }
 });
 
-app.post('/api/admin/reports/send-checks-due-telegram', requireAdmin, async (req, res) => {
+app.post('/api/admin/reports/send-checks-due-telegram', requirePermission('notifications.send'), async (req, res) => {
   try {
     const settings = (typeof dataStore.getSettingsAsync === 'function'
       ? await dataStore.getSettingsAsync()
@@ -4001,32 +4167,74 @@ app.get('/api/settings', async (req, res) => {
       ? await dataStore.getSettingsAsync(force)
       : dataStore.getSettings();
     const auth = await authSecurity.resolveRequestAuth(req);
-    const isAdmin = Boolean(auth.valid && auth.session && auth.session.role === 'admin');
-    res.json({ success: true, settings: authSecurity.sanitizeSettingsForCaller(settings, isAdmin) });
+    let canViewSettings = false;
+    let callerPerms = null;
+    if (auth.valid && auth.session) {
+      const live = authSecurity.resolveFreshSessionPermissions(auth.session, settings);
+      callerPerms = live.permissions;
+      canViewSettings = rbacService.isAdminTierRole(live.role) ||
+        rbacService.hasAnyPermission(live.permissions, ['settings.view', 'telegram.view', 'notifications.view', 'automation.view', 'integrations.view', 'security.view']);
+    }
+    res.json({ success: true, settings: authSecurity.sanitizeSettingsForCaller(settings, canViewSettings, callerPerms) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// حفظ الإعدادات
-app.post('/api/settings', requireAdmin, async (req, res) => {
+// حفظ الإعدادات (مع تحقق دقيق من الصلاحيات حسب كل قسم وعدم كشف الأسرار في السجل)
+app.post('/api/settings', requireAnyPermission([
+  'settings.edit', 'settings.system_admin', 'telegram.edit',
+  'notifications.edit', 'automation.edit', 'integrations.edit', 'security.manage_policies'
+]), async (req, res) => {
   try {
-    const updated = await dataStore.saveSettings(req.body);
+    const incoming = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    // منع تعديل حقول الأمان الحساسة مباشرة من هذا المسار
+    delete incoming.securityUsers;
+    delete incoming.customRoles;
+    delete incoming.telegramWebhookSecret;
+    delete incoming.sessionSigningSecret;
+    delete incoming.shareLinkSecret;
+
+    const perms = Array.isArray(req.authSession?.permissions) ? req.authSession.permissions : [];
+    const isSuper = Boolean(req.authSession?.isSuperAdmin || req.authSession?.role === 'super_admin');
+    const requirePermForKeys = (keys, perm, label) => {
+      if (!isSuper && keys.some(k => incoming[k] !== undefined) && !rbacService.hasPermission(perms, perm)) {
+        return `ليس لديك صلاحية تعديل ${label}.`;
+      }
+      return null;
+    };
+    const errMsg =
+      requirePermForKeys(['telegramBotToken', 'telegramChatId', 'telegramAllowedUserIds', 'clearTelegram'], 'telegram.edit', 'إعدادات Telegram Bot') ||
+      requirePermForKeys(['companyName', 'companyPhone', 'companyAddress', 'currency', 'invoiceFooterText', 'companyLogo'], 'settings.edit', 'بيانات الشركة العامة') ||
+      requirePermForKeys(['previewBaseUrl'], 'integrations.edit', 'إعدادات التكاملات الخارجية') ||
+      requirePermForKeys(['notifyOnNewOrder', 'notifyOnLowStock'], 'notifications.edit', 'إعدادات الإشعارات') ||
+      requirePermForKeys(['autoBackupEnabled', 'autoBackupSendTelegram'], 'automation.edit', 'إعدادات الأتمتة والنسخ التلقائي') ||
+      requirePermForKeys(['pinLockEnabled', 'deviceLockEnabled', 'hideCostsFromCashier', 'require2FAForAll', 'require2FAForAdmins', 'pinMinLength', 'maxLoginAttempts', 'lockoutMinutes', 'telegramOtpEnabled', 'telegramOtpTtlMinutes', 'telegramOtpDeleteMessage', 'sessionIdleTimeoutMinutes', 'sessionAbsoluteTimeoutHours', 'approvalExpiryMinutes'], 'security.manage_policies', 'سياسات الأمان');
+    if (errMsg) {
+      return res.status(403).json({ success: false, code: 'PERMISSION_DENIED', error: errMsg });
+    }
+
     const actor = authSecurity.getAuditActor(req);
-    await dataStore.appendAuditLog({
+    incoming.settingsUpdatedAt = new Date().toISOString();
+    incoming.settingsUpdatedBy = actor.actorName;
+
+    const updated = await dataStore.saveSettings(incoming);
+    const safeKeys = Object.keys(req.body || {}).filter(k => !['securityUsers', 'telegramBotToken', 'telegramWebhookSecret', 'sessionSigningSecret', 'shareLinkSecret'].includes(k));
+    if (req.body?.telegramBotToken) safeKeys.push('telegramBotToken (masked)');
+    await securityStore.appendAuditLog({
       ...actor,
       action: 'SETTINGS_UPDATE',
       category: 'settings',
-      details: { keys: Object.keys(req.body || {}) }
+      details: { keys: safeKeys }
     });
-    res.json({ success: true, settings: authSecurity.sanitizeSettingsForCaller(updated, true) });
+    res.json({ success: true, settings: authSecurity.sanitizeSettingsForCaller(updated, true, perms) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // فحص الاتصال مع تيليجرام
-app.post('/api/telegram/test', requireAdmin, async (req, res) => {
+app.post('/api/telegram/test', requirePermission('telegram.test'), async (req, res) => {
   try {
     const body = req.body || {};
     let telegramBotToken = typeof body.telegramBotToken === 'string' ? body.telegramBotToken.trim() : '';
@@ -5142,7 +5350,7 @@ app.delete('/api/receipts/:id', requireAdmin, async (req, res) => {
 // -------------------------------------------------------------
 
 // إعادة تعيين جميع الفواتير وسندات القبض (مع الاحتفاظ بالمنتجات والإعدادات)
-app.post('/api/reset-sales', requireAdmin, async (req, res) => {
+app.post('/api/reset-sales', requirePermission('data.reset_sales'), async (req, res) => {
   try {
     const { confirmPhrase } = req.body;
     if (confirmPhrase !== '\u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062d\u0630\u0641') {
@@ -5212,7 +5420,7 @@ app.post('/api/reset-sales', requireAdmin, async (req, res) => {
 // -------------------------------------------------------------
 
 // جلب قائمة ملفات النسخ الاحتياطي
-app.get('/api/backups', requireAdmin, (req, res) => {
+app.get('/api/backups', requirePermission('backups.view'), (req, res) => {
   try {
     const list = dataStore.getBackupList();
     res.json({ success: true, backups: list });
@@ -5222,7 +5430,7 @@ app.get('/api/backups', requireAdmin, (req, res) => {
 });
 
 // إنشاء نسخة احتياطية جديدة
-app.post('/api/backups/create', requireAdmin, (req, res) => {
+app.post('/api/backups/create', requirePermission('backups.create'), (req, res) => {
   try {
     const label = req.body?.label || req.query?.label || 'manual';
     const result = dataStore.createBackup(label);
@@ -5234,7 +5442,7 @@ app.post('/api/backups/create', requireAdmin, (req, res) => {
 });
 
 // تحميل ملف النسخة الاحتياطية
-app.get('/api/backups/download/:filename', requireAdmin, (req, res) => {
+app.get('/api/backups/download/:filename', requirePermission('backups.create'), (req, res) => {
   try {
     const filePath = dataStore.getBackupFilePath(req.params.filename);
     if (!filePath) {
@@ -5247,7 +5455,7 @@ app.get('/api/backups/download/:filename', requireAdmin, (req, res) => {
 });
 
 // إرسال النسخة الاحتياطية فوراً لتيليجرام
-app.post('/api/backups/send-telegram', requireAdmin, async (req, res) => {
+app.post('/api/backups/send-telegram', requirePermission('backups.send_telegram'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -5290,7 +5498,7 @@ app.post('/api/backups/send-telegram', requireAdmin, async (req, res) => {
 });
 
 // استعادة نسخة احتياطية
-app.post('/api/backups/restore', requireAdmin, pdfUpload.single('backupFile'), async (req, res) => {
+app.post('/api/backups/restore', requirePermission('backups.restore'), pdfUpload.single('backupFile'), async (req, res) => {
   try {
     let payload = null;
 
@@ -5469,13 +5677,18 @@ function startAutoBackupSchedule() {
   const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
   setInterval(async () => {
     try {
+      const settings = (typeof dataStore.getSettingsAsync === 'function'
+        ? await dataStore.getSettingsAsync().catch(() => dataStore.getSettings())
+        : dataStore.getSettings()) || {};
+      if (settings.autoBackupEnabled === false) {
+        return;
+      }
       console.log('⏰ بدء إنشاء النسخة الاحتياطية التلقائية اليومية...');
       const backup = dataStore.createBackup('auto_daily');
       console.log(`✅ تم إنشاء النسخة الاحتياطية التلقائية: ${backup.filename}`);
 
-      // إرسال لتيليجرام إذا كان البوت مهيأ
-      const settings = dataStore.getSettings();
-      if (settings.telegramBotToken && settings.telegramChatId) {
+      // إرسال لتيليجرام إذا كان البوت مهيأ وإرسال النسخة التلقائية مفعّل
+      if (settings.autoBackupSendTelegram !== false && settings.telegramBotToken && settings.telegramChatId) {
         const buffer = fs.readFileSync(backup.filePath);
         const caption = 
 `🌙 <b>النسخة الاحتياطية التلقائية اليومية (إغلاق اليوم)</b>

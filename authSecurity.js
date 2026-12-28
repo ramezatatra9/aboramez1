@@ -5,6 +5,8 @@ const dataStore = require('./dataStore');
 const telegramService = require('./telegramService');
 const deviceCrypto = require('./deviceCrypto');
 const securityStore = require('./securityStore');
+const rbacService = require('./rbacService');
+const totpSecurity = require('./totpSecurity');
 
 // ── Timeouts & Policy Defaults ──
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;      // 30 دقيقة خمول
@@ -12,6 +14,7 @@ const DEFAULT_ABSOLUTE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 ساعة مطلق
 const SESSION_TTL_MS = DEFAULT_ABSOLUTE_TIMEOUT_MS;
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;              // دقيقتان للتحدي (Nonce)
 const DEFAULT_APPROVAL_TTL_MS = 15 * 60 * 1000;      // 15 دقيقة لطلب الموافقة
+const TWO_FACTOR_CHALLENGE_TTL_MS = 5 * 60 * 1000;   // 5 دقائق لتحدي المصادقة الثنائية
 const TELEGRAM_NOTIFY_COOLDOWN_MS = 2 * 60 * 1000;
 const TELEGRAM_RESEND_COOLDOWN_MS = 20 * 1000;
 
@@ -28,6 +31,9 @@ const PIN_LOCKOUT_MS = 10 * 60 * 1000; // 10 دقائق قفل مؤقت بعد 5
 // In-memory short-lived CSRF tokens for Telegram GET->POST confirmation pages
 const _confirmPageNonces = new Map();
 
+// In-memory pending 2FA challenges keyed by SHA-256(twoFactorToken)
+const _pending2FAChallenges = new Map();
+
 function pruneInMemoryMaps() {
   const now = Date.now();
   for (const [k, v] of _pinFailureTracker.entries()) {
@@ -39,6 +45,9 @@ function pruneInMemoryMaps() {
   }
   for (const [k, v] of _confirmPageNonces.entries()) {
     if (v.expiresAt < now) _confirmPageNonces.delete(k);
+  }
+  for (const [k, v] of _pending2FAChallenges.entries()) {
+    if (v.expiresAt < now) _pending2FAChallenges.delete(k);
   }
 }
 const _pruneTimer = setInterval(pruneInMemoryMaps, 60 * 1000);
@@ -288,25 +297,127 @@ function getRequestSessionToken(req) {
   return { token: null, source: null };
 }
 
-function getConfiguredSecurityUsers(settings) {
-  const raw = settings && Array.isArray(settings.securityUsers) ? settings.securityUsers : [];
-  return raw
-    .filter(u => u && typeof u === 'object')
-    .map((u, idx) => ({
-      id: String(u.id || `u-${u.role || 'cashier'}-${idx + 1}`),
-      name: String(u.name || (u.role === 'admin' ? 'المدير العام' : 'موظف مبيعات')).trim(),
-      pin: String(u.pin || '').trim(),
-      role: ['admin', 'cashier', 'inventory'].includes(u.role) ? u.role : 'cashier',
-      active: u.active !== false,
-      hideCosts: u.role === 'admin' ? false : (u.hideCosts !== false),
-      createdAt: u.createdAt || null
-    }));
+function getTotpMasterKey(settings = null) {
+  const envKey = String(process.env.TOTP_ENCRYPTION_KEY || '').trim();
+  if (envKey) return envKey;
+  return 'totp:' + getServerCookieSecret(settings);
 }
 
-function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false) {
+function getPinLockoutPolicy(settings = {}) {
+  const maxAttempts = Math.min(10, Math.max(3, parseInt(settings.maxLoginAttempts) || MAX_PIN_FAILURES));
+  const lockoutMinutes = Math.min(60, Math.max(5, parseInt(settings.lockoutMinutes) || Math.round(PIN_LOCKOUT_MS / 60000)));
+  const pinMinLength = Math.min(6, Math.max(4, parseInt(settings.pinMinLength) || 4));
+  return { maxAttempts, lockoutMinutes, lockoutMs: lockoutMinutes * 60 * 1000, pinMinLength };
+}
+
+function getConfiguredSecurityUsers(settings) {
+  const raw = settings && Array.isArray(settings.securityUsers) ? settings.securityUsers : [];
+  const customRoles = Array.isArray(settings?.customRoles) ? settings.customRoles : [];
+  const validRoleIds = new Set(rbacService.getAllRoles(customRoles).map(r => r.id));
+
+  return raw
+    .filter(u => u && typeof u === 'object')
+    .map((u, idx) => {
+      const rawRole = String(u.role || 'cashier').trim();
+      const role = validRoleIds.has(rawRole) ? rawRole : 'cashier';
+      const isAdminTier = rbacService.isAdminTierRole(role);
+      const disabledUntil = u.disabledUntil || null;
+      const isTempDisabled = disabledUntil && new Date(disabledUntil).getTime() > Date.now();
+      return {
+        id: String(u.id || `u-${role}-${idx + 1}`),
+        name: String(u.name || (isAdminTier ? 'المدير العام' : 'موظف مبيعات')).trim(),
+        pin: String(u.pin || '').trim(),
+        pinLength: Number(u.pinLength) || (deviceCrypto.isHashedPin(u.pin) ? 4 : (String(u.pin || '').length || 4)),
+        role,
+        active: u.active !== false && !isTempDisabled,
+        rawActive: u.active !== false,
+        disabledUntil,
+        hideCosts: isAdminTier ? false : (u.hideCosts !== false),
+        telegramChatId: String(u.telegramChatId || '').trim(),
+        phone: String(u.phone || '').trim(),
+        jobTitle: String(u.jobTitle || '').trim(),
+        customPermissions: u.customPermissions && typeof u.customPermissions === 'object' ? {
+          grant: rbacService.sanitizePermissionList(u.customPermissions.grant || []),
+          deny: rbacService.sanitizePermissionList(u.customPermissions.deny || [])
+        } : { grant: [], deny: [] },
+        useCustomPermissions: Boolean(u.useCustomPermissions),
+        permissions: Array.isArray(u.permissions) ? rbacService.sanitizePermissionList(u.permissions) : [],
+        totpEnabled: Boolean(u.totpEnabled && u.totpSecretEnc),
+        totpSecretEnc: u.totpSecretEnc ? String(u.totpSecretEnc) : '',
+        totpEnabledAt: u.totpEnabledAt || null,
+        totpRecoveryCodes: Array.isArray(u.totpRecoveryCodes) ? u.totpRecoveryCodes : [],
+        lastLoginAt: u.lastLoginAt || null,
+        lastLoginIp: u.lastLoginIp || null,
+        createdAt: u.createdAt || null,
+        updatedAt: u.updatedAt || null
+      };
+    });
+}
+
+function buildSafeUserForClient(user, settings = {}, allUsers = null) {
+  if (!user) return null;
+  const customRoles = Array.isArray(settings?.customRoles) ? settings.customRoles : [];
+  const usersList = allUsers || getConfiguredSecurityUsers(settings);
+  const effectivePermissions = rbacService.getUserEffectivePermissions(user, customRoles, usersList);
+  const isSuperAdmin = rbacService.isSuperAdminUser(user, usersList);
+  const isAdminTier = rbacService.isAdminTierRole(user.role);
+  const requireAll = Boolean(settings.require2FAForAll);
+  const requireAdmins = Boolean(settings.require2FAForAdmins);
+  const twoFactorSetupRequired = !user.totpEnabled && (requireAll || (requireAdmins && (isAdminTier || isSuperAdmin)));
+  return {
+    id: user.id,
+    name: user.name,
+    role: user.role,
+    isSuperAdmin,
+    hideCosts: isAdminTier ? false : (settings.hideCostsFromCashier !== false && user.hideCosts !== false),
+    permissions: effectivePermissions,
+    totpEnabled: Boolean(user.totpEnabled),
+    twoFactorSetupRequired,
+    telegramLinked: Boolean(user.telegramChatId)
+  };
+}
+
+function sanitizeUserForAdminList(u, settings = {}, allUsers = []) {
+  const customRoles = Array.isArray(settings?.customRoles) ? settings.customRoles : [];
+  const effectivePermissions = rbacService.getUserEffectivePermissions(u, customRoles, allUsers);
+  const roleDef = rbacService.getRoleDefinition(u.role, customRoles);
+  const recoveryCodesRemaining = Array.isArray(u.totpRecoveryCodes)
+    ? u.totpRecoveryCodes.filter(c => c && !c.usedAt).length
+    : 0;
+  return {
+    id: u.id,
+    name: u.name,
+    role: u.role,
+    roleName: roleDef.shortName || roleDef.name,
+    isSuperAdmin: rbacService.isSuperAdminUser(u, allUsers),
+    active: u.rawActive !== false,
+    effectiveActive: u.active,
+    disabledUntil: u.disabledUntil || null,
+    hideCosts: u.hideCosts,
+    pinSet: Boolean(u.pin),
+    pinIsHashed: deviceCrypto.isHashedPin(u.pin),
+    pinLength: u.pinLength || 4,
+    telegramChatId: u.telegramChatId || '',
+    phone: u.phone || '',
+    jobTitle: u.jobTitle || '',
+    customPermissions: u.customPermissions || { grant: [], deny: [] },
+    useCustomPermissions: Boolean(u.useCustomPermissions),
+    effectivePermissions,
+    totpEnabled: Boolean(u.totpEnabled),
+    totpEnabledAt: u.totpEnabledAt || null,
+    recoveryCodesRemaining,
+    lastLoginAt: u.lastLoginAt || null,
+    lastLoginIp: u.lastLoginIp || null,
+    createdAt: u.createdAt || null,
+    updatedAt: u.updatedAt || null
+  };
+}
+
+function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, callerPermissions = null) {
   const s = settings && typeof settings === 'object' ? { ...settings } : {};
   const users = getConfiguredSecurityUsers(s);
   const activeUsers = users.filter(u => u.active && u.pin.length > 0);
+  const canEditTelegram = isAdminAuthenticated && (!callerPermissions || callerPermissions.includes('telegram.edit'));
 
   const safeHints = users
     .filter(u => u.active)
@@ -322,29 +433,42 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false) {
   const uniqueLengths = lengths.length > 0 ? [...new Set(lengths)] : [4];
 
   if (isAdminAuthenticated) {
+    const safeBotToken = canEditTelegram
+      ? (s.telegramBotToken || '')
+      : '';
     return {
       ...s,
+      telegramBotToken: safeBotToken,
+      telegramBotTokenMasked: s.telegramBotToken ? `${String(s.telegramBotToken).slice(0, 6)}••••••${String(s.telegramBotToken).slice(-4)}` : '',
+      telegramConfigured: Boolean((s.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN) && (s.telegramChatId || process.env.TELEGRAM_CHAT_ID)),
       pinLockEnabled: s.pinLockEnabled !== false,
       deviceLockEnabled: s.deviceLockEnabled !== false,
       hideCostsFromCashier: s.hideCostsFromCashier !== false,
+      require2FAForAll: Boolean(s.require2FAForAll),
+      require2FAForAdmins: Boolean(s.require2FAForAdmins),
+      pinMinLength: Math.min(6, Math.max(4, parseInt(s.pinMinLength) || 4)),
+      maxLoginAttempts: Math.min(10, Math.max(3, parseInt(s.maxLoginAttempts) || MAX_PIN_FAILURES)),
+      lockoutMinutes: Math.min(60, Math.max(5, parseInt(s.lockoutMinutes) || 10)),
+      telegramOtpEnabled: s.telegramOtpEnabled !== false,
+      telegramOtpTtlMinutes: Math.min(15, Math.max(2, parseInt(s.telegramOtpTtlMinutes) || 5)),
+      telegramOtpDeleteMessage: s.telegramOtpDeleteMessage !== false,
+      autoBackupEnabled: s.autoBackupEnabled !== false,
+      autoBackupSendTelegram: s.autoBackupSendTelegram !== false,
+      notifyOnNewOrder: s.notifyOnNewOrder !== false,
+      notifyOnLowStock: s.notifyOnLowStock !== false,
+      telegramWebhookSecret: undefined,
+      shareLinkSecret: undefined,
+      sessionSigningSecret: undefined,
+      settingsPassword: undefined,
       telegramWebhookSecretConfigured: Boolean(s.telegramWebhookSecret || process.env.TELEGRAM_WEBHOOK_SECRET),
       telegramAllowedUserIds: s.telegramAllowedUserIds || '',
-      securityUsers: users.map(u => ({
-        id: u.id,
-        name: u.name,
-        role: u.role,
-        active: u.active,
-        hideCosts: u.hideCosts,
-        pinLength: Number(u.pinLength) || (deviceCrypto.isHashedPin(u.pin) ? 4 : (u.pin.length || 4)),
-        pinSet: Boolean(u.pin),
-        pinIsHashed: deviceCrypto.isHashedPin(u.pin),
-        createdAt: u.createdAt || null
-      })),
+      securityUsers: users.map(u => sanitizeUserForAdminList(u, s, users)),
+      customRoles: Array.isArray(s.customRoles) ? s.customRoles : [],
       securityUserHints: safeHints
     };
   }
 
-  // حجب كل الأسرار عن غير المدير العام
+  // حجب كل الأسرار عن غير المخوّلين
   const {
     telegramBotToken,
     telegramWebhookSecret,
@@ -353,12 +477,13 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false) {
     securityUsers,
     shareLinkSecret,
     sessionSigningSecret,
+    customRoles,
     ...publicSafe
   } = s;
 
   return {
     ...publicSafe,
-    telegramConfigured: Boolean(telegramBotToken && s.telegramChatId),
+    telegramConfigured: Boolean((telegramBotToken || process.env.TELEGRAM_BOT_TOKEN) && (s.telegramChatId || process.env.TELEGRAM_CHAT_ID)),
     pinLockEnabled: s.pinLockEnabled !== false,
     deviceLockEnabled: s.deviceLockEnabled !== false,
     hideCostsFromCashier: s.hideCostsFromCashier !== false,
@@ -677,13 +802,68 @@ async function sendApprovalRequestTelegramAlert({ req, request, rawApprovalToken
   }
 }
 
-// ── Create Server-Side Session (Rotated ID + Device Binding + CSRF) ──
-async function createServerSession({ req, res, user, device, requestId = null, settings = {} }) {
+async function recordUserLastLogin(userId, ip) {
+  try {
+    if (!userId || typeof dataStore.getSettingsAsync !== 'function' || typeof dataStore.saveSettings !== 'function') return;
+    const settings = (await dataStore.getSettingsAsync(true)) || {};
+    if (!Array.isArray(settings.securityUsers)) return;
+    const nowIso = new Date().toISOString();
+    let changed = false;
+    const updatedUsers = settings.securityUsers.map(u => {
+      if (u && u.id === userId) {
+        changed = true;
+        return { ...u, lastLoginAt: nowIso, lastLoginIp: String(ip || '').slice(0, 64) };
+      }
+      return u;
+    });
+    if (changed) {
+      await dataStore.saveSettings({ securityUsers: updatedUsers }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function issueTwoFactorChallenge({ user, device, settings, ip }) {
+  const rawToken = deviceCrypto.randomBase64Url(32);
+  const hash = deviceCrypto.sha256Hex(rawToken);
+  const expiresAt = Date.now() + TWO_FACTOR_CHALLENGE_TTL_MS;
+  _pending2FAChallenges.set(hash, {
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    deviceId: device ? device.deviceId : null,
+    ip: ip || '',
+    attempts: 0,
+    expiresAt
+  });
+  const recoveryRemaining = Array.isArray(user.totpRecoveryCodes)
+    ? user.totpRecoveryCodes.filter(c => c && !c.usedAt).length
+    : 0;
+  return {
+    ok: false,
+    status: 200,
+    requires2FA: true,
+    code: 'TWO_FACTOR_REQUIRED',
+    twoFactorToken: rawToken,
+    expiresAt: new Date(expiresAt).toISOString(),
+    hasRecoveryCodes: recoveryRemaining > 0,
+    userHint: { id: user.id, name: user.name, role: user.role },
+    error: 'يرجى إدخال رمز التحقق المكون من 6 أرقام من تطبيق Google Authenticator.'
+  };
+}
+
+// ── Create Server-Side Session (Rotated ID + Device Binding + CSRF + RBAC Permissions) ──
+async function createServerSession({ req, res, user, device, requestId = null, settings = {}, totpVerified = false }) {
   const { idleTimeoutMs, absoluteTimeoutMs } = getSessionTimeouts(settings);
   const nowMs = Date.now();
   const rawToken = deviceCrypto.randomTokenHex(32);
   const rawCsrf = deviceCrypto.randomBase64Url(24);
   const sessionId = deviceCrypto.generateSessionId();
+  const customRoles = Array.isArray(settings?.customRoles) ? settings.customRoles : [];
+  const allUsers = getConfiguredSecurityUsers(settings);
+  const effectivePermissions = rbacService.getUserEffectivePermissions(user, customRoles, allUsers);
+  const isSuperAdmin = rbacService.isSuperAdminUser(user, allUsers);
+  const isAdminTier = rbacService.isAdminTierRole(user.role);
+  const ip = getClientIp(req);
 
   const session = {
     sessionId,
@@ -692,12 +872,16 @@ async function createServerSession({ req, res, user, device, requestId = null, s
     userId: user.id,
     userName: user.name,
     role: user.role,
-    hideCosts: user.role === 'admin' ? false : (settings.hideCostsFromCashier !== false && user.hideCosts !== false),
+    isSuperAdmin,
+    permissions: effectivePermissions,
+    totpVerified: Boolean(totpVerified || !user.totpEnabled),
+    hideCosts: isAdminTier ? false : (settings.hideCostsFromCashier !== false && user.hideCosts !== false),
     deviceId: device ? device.deviceId : null,
     deviceCode: device ? device.shortCode : null,
     publicKeyThumbprint: device ? (device.publicKeyThumbprint || null) : null,
     requestId: requestId || null,
-    ipMeta: getClientIp(req),
+    ipMeta: ip,
+    userAgentMeta: String(req?.headers?.['user-agent'] || '').slice(0, 200),
     createdAt: new Date(nowMs).toISOString(),
     lastActivityAt: new Date(nowMs).toISOString(),
     idleExpiresAt: new Date(nowMs + idleTimeoutMs).toISOString(),
@@ -708,6 +892,7 @@ async function createServerSession({ req, res, user, device, requestId = null, s
 
   await securityStore.saveSession(session);
   setAuthCookies(req, res, { sessionToken: rawToken, csrfToken: rawCsrf, absoluteTimeoutMs });
+  recordUserLastLogin(user.id, ip).catch(() => {});
   return { session, csrfToken: rawCsrf };
 }
 
@@ -1003,7 +1188,9 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
 
   // إذا كان قفل الأجهزة معطّلاً من الإعدادات
   if (!deviceLockEnabled) {
-    // تدوير أي جلسة سابقة
+    if (matchedUser.totpEnabled && matchedUser.totpSecretEnc) {
+      return issueTwoFactorChallenge({ user: matchedUser, device: null, settings, ip });
+    }
     const prevTok = getRequestSessionToken(req);
     if (prevTok.token) await securityStore.revokeSessionByTokenHash(deviceCrypto.sha256Hex(prevTok.token), 'ROTATED').catch(() => {});
     const { session, csrfToken } = await createServerSession({ req, res, user: matchedUser, device: null, settings });
@@ -1011,7 +1198,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
       ok: true,
       csrfToken,
       bootstrapped: false,
-      user: { id: matchedUser.id, name: matchedUser.name, role: matchedUser.role, hideCosts: session.hideCosts },
+      user: buildSafeUserForClient(matchedUser, settings, users),
       device: null
     };
   }
@@ -1141,6 +1328,9 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
     });
 
     // تدوير الجلسة القديمة لمنع Session Fixation
+    if (matchedUser.totpEnabled && matchedUser.totpSecretEnc) {
+      return issueTwoFactorChallenge({ user: matchedUser, device: updatedDev, settings, ip });
+    }
     const prevTok = getRequestSessionToken(req);
     if (prevTok.token) await securityStore.revokeSessionByTokenHash(deviceCrypto.sha256Hex(prevTok.token), 'ROTATED').catch(() => {});
     clearPendingRequestCookie(res);
@@ -1164,7 +1354,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
       ok: true,
       csrfToken,
       bootstrapped: false,
-      user: { id: matchedUser.id, name: matchedUser.name, role: matchedUser.role, hideCosts: session.hideCosts },
+      user: buildSafeUserForClient(matchedUser, settings, users),
       device: {
         deviceId: updatedDev.deviceId,
         shortCode: updatedDev.shortCode,
@@ -1404,6 +1594,126 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
       expiresAt
     },
     error: 'جهاز جديد — بانتظار موافقة المدير عبر تيليجرام'
+  };
+}
+
+// ── Verify Google Authenticator 2FA Code (or Single-Use Recovery Code) on Login ──
+async function verifyTwoFactorLogin({ req, res, twoFactorToken, code, isRecoveryCode = false }) {
+  const rawTok = String(twoFactorToken || '').trim();
+  const cleanCode = String(code || '').trim();
+  if (!rawTok || !cleanCode) {
+    return { ok: false, status: 400, code: 'TWO_FACTOR_INPUT_REQUIRED', error: 'يرجى إدخال رمز التحقق.' };
+  }
+
+  const hash = deviceCrypto.sha256Hex(rawTok);
+  const pending = _pending2FAChallenges.get(hash);
+  if (!pending || pending.expiresAt < Date.now()) {
+    if (pending) _pending2FAChallenges.delete(hash);
+    return { ok: false, status: 401, code: 'TWO_FACTOR_EXPIRED', error: 'انتهت مهلة التحقق الثنائي. يرجى إدخال رمز PIN مجدداً.' };
+  }
+
+  if (pending.attempts >= 5) {
+    _pending2FAChallenges.delete(hash);
+    return { ok: false, status: 429, code: 'TWO_FACTOR_LOCKED', error: 'تجاوزت عدد المحاولات المسموحة للتحقق الثنائي. يرجى تسجيل الدخول مجدداً.' };
+  }
+
+  const settings = (await dataStore.getSettingsAsync(true)) || {};
+  const users = getConfiguredSecurityUsers(settings);
+  const user = users.find(u => u.id === pending.userId && u.active);
+  if (!user || !user.totpEnabled || !user.totpSecretEnc) {
+    _pending2FAChallenges.delete(hash);
+    return { ok: false, status: 401, code: 'USER_NOT_AVAILABLE', error: 'الحساب غير متاح أو تم تعطيل المصادقة الثنائية.' };
+  }
+
+  const ip = getClientIp(req);
+  let verified = false;
+  let usedRecovery = false;
+
+  if (isRecoveryCode) {
+    const recCheck = totpSecurity.verifyAndConsumeRecoveryCode(cleanCode, user.totpRecoveryCodes || []);
+    if (recCheck.ok) {
+      verified = true;
+      usedRecovery = true;
+      // Save consumed recovery code list permanently
+      const updatedRawUsers = (settings.securityUsers || []).map(u =>
+        u && u.id === user.id ? { ...u, totpRecoveryCodes: recCheck.updatedList } : u
+      );
+      await dataStore.saveSettings({ securityUsers: updatedRawUsers });
+    }
+  } else {
+    try {
+      const secret = totpSecurity.decryptSecret(user.totpSecretEnc, getTotpMasterKey(settings));
+      const check = totpSecurity.verifyTotpCode(secret, cleanCode, { window: 1 });
+      verified = Boolean(check.ok);
+    } catch (_) {
+      verified = false;
+    }
+  }
+
+  if (!verified) {
+    pending.attempts += 1;
+    await securityStore.appendAuditLog({
+      actorId: user.id,
+      actorName: user.name,
+      actorRole: user.role,
+      deviceId: pending.deviceId,
+      ip,
+      action: usedRecovery ? 'AUTH_RECOVERY_FAILED' : 'AUTH_2FA_FAILED',
+      category: 'security',
+      details: { attempts: pending.attempts, recoveryAttempt: Boolean(isRecoveryCode) }
+    });
+    return {
+      ok: false,
+      status: 401,
+      code: 'TWO_FACTOR_INVALID',
+      error: isRecoveryCode
+        ? 'رمز الاسترداد غير صحيح أو تم استخدامه مسبقاً.'
+        : 'رمز التحقق المكون من 6 أرقام غير صحيح. تأكد من وقت الهاتف وأعد المحاولة.'
+    };
+  }
+
+  _pending2FAChallenges.delete(hash);
+  let device = null;
+  if (pending.deviceId) {
+    device = await securityStore.getDeviceById(pending.deviceId);
+  }
+  const prevTok = getRequestSessionToken(req);
+  if (prevTok.token) await securityStore.revokeSessionByTokenHash(deviceCrypto.sha256Hex(prevTok.token), 'ROTATED').catch(() => {});
+  clearPendingRequestCookie(res);
+  const { csrfToken } = await createServerSession({
+    req,
+    res,
+    user,
+    device,
+    settings,
+    totpVerified: true
+  });
+
+  await securityStore.appendAuditLog({
+    actorId: user.id,
+    actorName: user.name,
+    actorRole: user.role,
+    deviceId: device ? device.deviceId : null,
+    deviceCode: device ? device.shortCode : null,
+    ip,
+    action: usedRecovery ? 'AUTH_LOGIN_2FA_RECOVERY' : 'AUTH_LOGIN_2FA_SUCCESS',
+    category: 'security',
+    details: { method: usedRecovery ? 'recovery_code' : 'totp' }
+  });
+
+  return {
+    ok: true,
+    csrfToken,
+    usedRecoveryCode: usedRecovery,
+    user: buildSafeUserForClient(user, settings, users),
+    device: device ? {
+      deviceId: device.deviceId,
+      shortCode: device.shortCode,
+      label: device.label,
+      status: device.status,
+      keyAlgorithm: device.keyAlgorithm,
+      thumbprintShort: device.publicKeyThumbprint ? device.publicKeyThumbprint.slice(0, 12) : null
+    } : null
   };
 }
 
@@ -1776,8 +2086,34 @@ async function revokeDeviceSessions(deviceId, reason = 'DEVICE_REVOKED') {
   return securityStore.revokeSessionsByDevice(deviceId, reason);
 }
 
-// ── Express Middleware: Strict Server-Side Auth, Device Trust, & CSRF Check ──
-async function requireTrustedSession({ adminOnly = false } = {}, req, res, next) {
+// ── Express Middleware: Strict Server-Side Auth, Device Trust, CSRF & Granular RBAC Check ──
+function resolveFreshSessionPermissions(session, settings) {
+  const customRoles = Array.isArray(settings?.customRoles) ? settings.customRoles : [];
+  const allUsers = getConfiguredSecurityUsers(settings);
+  const liveUser = allUsers.find(u => u.id === session.userId);
+  if (liveUser) {
+    if (!liveUser.active) {
+      return { disabled: true, permissions: [], isSuperAdmin: false, role: liveUser.role };
+    }
+    return {
+      disabled: false,
+      permissions: rbacService.getUserEffectivePermissions(liveUser, customRoles, allUsers),
+      isSuperAdmin: rbacService.isSuperAdminUser(liveUser, allUsers),
+      role: liveUser.role
+    };
+  }
+  const fallbackPerms = Array.isArray(session.permissions)
+    ? session.permissions
+    : rbacService.getUserEffectivePermissions({ id: session.userId, role: session.role }, customRoles, allUsers);
+  return {
+    disabled: false,
+    permissions: fallbackPerms,
+    isSuperAdmin: Boolean(session.isSuperAdmin || session.role === 'super_admin'),
+    role: session.role
+  };
+}
+
+async function requireTrustedSession({ adminOnly = false, requiredPermission = null, anyPermissions = null } = {}, req, res, next) {
   try {
     const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
     const deviceLockEnabled = settings.deviceLockEnabled !== false;
@@ -1800,14 +2136,47 @@ async function requireTrustedSession({ adminOnly = false } = {}, req, res, next)
       if (!csrfCheck.ok) {
         return res.status(403).json({ success: false, code: 'CSRF_INVALID', error: csrfCheck.error });
       }
-      if (adminOnly && auth.session.role !== 'admin') {
+      const liveAuth = resolveFreshSessionPermissions(auth.session, settings);
+      if (liveAuth.disabled) {
+        await securityStore.revokeSessionsByUserId(auth.session.userId, 'USER_DISABLED').catch(() => {});
+        clearAuthCookies(res);
+        return res.status(403).json({
+          success: false,
+          code: 'USER_DISABLED',
+          error: 'تم تعطيل هذا الحساب. يرجى التواصل مع مدير النظام.'
+        });
+      }
+
+      if (requiredPermission && !rbacService.hasPermission(liveAuth.permissions, requiredPermission)) {
+        return res.status(403).json({
+          success: false,
+          code: 'PERMISSION_DENIED',
+          requiredPermission,
+          error: 'ليس لديك صلاحية لتنفيذ هذه العملية.'
+        });
+      }
+      if (Array.isArray(anyPermissions) && anyPermissions.length > 0 && !rbacService.hasAnyPermission(liveAuth.permissions, anyPermissions)) {
+        return res.status(403).json({
+          success: false,
+          code: 'PERMISSION_DENIED',
+          requiredPermissions: anyPermissions,
+          error: 'ليس لديك صلاحية للوصول إلى هذا القسم.'
+        });
+      }
+      if (adminOnly && !requiredPermission && !anyPermissions && !rbacService.isAdminTierRole(liveAuth.role)) {
         return res.status(403).json({
           success: false,
           code: 'ADMIN_ROLE_REQUIRED',
           error: 'هذه العملية متاحة لحساب المدير العام فقط'
         });
       }
-      req.authSession = auth.session;
+
+      req.authSession = {
+        ...auth.session,
+        role: liveAuth.role,
+        permissions: liveAuth.permissions,
+        isSuperAdmin: liveAuth.isSuperAdmin
+      };
       req.authDevice = auth.device;
       return next();
     }
@@ -1874,13 +2243,18 @@ module.exports = {
   getCookieDeviceId,
   resolveEffectiveDeviceId,
   getRequestSessionToken,
+  getTotpMasterKey,
+  getPinLockoutPolicy,
   getConfiguredSecurityUsers,
+  buildSafeUserForClient,
+  sanitizeUserForAdminList,
   sanitizeSettingsForCaller,
   issueChallenge,
   verifySignedChallengeWithNonce,
   refreshRequestExpiryIfNeeded,
   inspectClientDeviceStatus,
   authenticatePinLogin,
+  verifyTwoFactorLogin,
   completeApprovedRequest,
   resendPendingRequestAlert,
   decideApprovalRequest,
@@ -1892,6 +2266,7 @@ module.exports = {
   setPendingRequestCookie,
   readPendingRequestIdFromCookie,
   resolveRequestAuth,
+  resolveFreshSessionPermissions,
   revokeDeviceSessions,
   requireTrustedSession,
   getAuditActor,
