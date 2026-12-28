@@ -15,6 +15,9 @@ const SESSION_TTL_MS = DEFAULT_ABSOLUTE_TIMEOUT_MS;
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;              // دقيقتان للتحدي (Nonce)
 const DEFAULT_APPROVAL_TTL_MS = 15 * 60 * 1000;      // 15 دقيقة لطلب الموافقة
 const TWO_FACTOR_CHALLENGE_TTL_MS = 5 * 60 * 1000;   // 5 دقائق لتحدي المصادقة الثنائية
+const TELEGRAM_LOGIN_OTP_TTL_MS = 60 * 1000;         // دقيقة واحدة (60 ثانية) لصلاحية كود تحقق تيليجرام عند الدخول
+const TELEGRAM_LOGIN_OTP_RESEND_COOLDOWN_MS = 15 * 1000;
+const TELEGRAM_LOGIN_OTP_MAX_RESENDS = 3;
 const TELEGRAM_NOTIFY_COOLDOWN_MS = 2 * 60 * 1000;
 const TELEGRAM_RESEND_COOLDOWN_MS = 20 * 1000;
 
@@ -455,6 +458,7 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, calle
       maxLoginAttempts: Math.min(10, Math.max(3, parseInt(s.maxLoginAttempts) || MAX_PIN_FAILURES)),
       lockoutMinutes: Math.min(60, Math.max(5, parseInt(s.lockoutMinutes) || 10)),
       telegramOtpEnabled: s.telegramOtpEnabled !== false,
+      telegramLoginOtpEnabled: s.telegramLoginOtpEnabled !== false,
       telegramOtpTtlMinutes: Math.min(15, Math.max(2, parseInt(s.telegramOtpTtlMinutes) || 5)),
       telegramOtpDeleteMessage: s.telegramOtpDeleteMessage !== false,
       autoBackupEnabled: s.autoBackupEnabled !== false,
@@ -834,32 +838,270 @@ async function recordUserLastLogin(userId, ip) {
   } catch (_) {}
 }
 
-function issueTwoFactorChallenge({ user, device, settings, ip }) {
+function generateSixDigitOtp() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+async function resolveUserTelegramOtpTarget(user, settings = {}) {
+  const { botToken, chatId: globalChatId } = await resolveAuthTelegramSettings(settings);
+  const userChatId = user && user.telegramChatId ? String(user.telegramChatId).trim() : '';
+  const targetChatId = userChatId || globalChatId || '';
+  return {
+    botToken: botToken || '',
+    chatId: targetChatId,
+    configured: Boolean(botToken && targetChatId)
+  };
+}
+
+function buildTelegramLoginOtpHtml({ user, code, device, ip, expiresInSec = 60, isResend = false }) {
+  const title = isResend
+    ? '🔄 <b>كود تحقق جديد لتسجيل الدخول</b>'
+    : '🔐 <b>كود التحقق لتسجيل الدخول</b>';
+  const deviceLabel = device
+    ? `${device.label || device.browser || 'جهاز معتمد'}${device.shortCode ? ` (${device.shortCode})` : ''}`
+    : (ip ? `IP: ${ip}` : 'متصفح ويب');
+  return (
+    `${title}\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `👤 <b>المستخدم:</b> ${escTelegramHtml(user?.name || user?.id || '—')}\n` +
+    `🔢 <b>كود التحقق:</b> <code>${escTelegramHtml(code)}</code>\n` +
+    `⏱️ <b>الصلاحية:</b> دقيقة واحدة فقط (${expiresInSec} ثانية)\n` +
+    `💻 <b>الجهاز:</b> ${escTelegramHtml(deviceLabel)}\n` +
+    `━━━━━━━━━━━━━━━━━━\n` +
+    `<i>⚠️ لا تشارك هذا الكود مع أي شخص. إذا لم تحاول تسجيل الدخول، تجاهل الرسالة وغيّر رمز PIN فوراً.</i>`
+  );
+}
+
+async function sendTelegramLoginOtpMessage({ botToken, chatId, user, code, device, ip, expiresInSec = 60, isResend = false }) {
+  const html = buildTelegramLoginOtpHtml({ user, code, device, ip, expiresInSec, isResend });
+  try {
+    const tgRes = await telegramService.sendHtmlWithFallback(botToken, chatId, html);
+    if (tgRes && tgRes.ok) {
+      return {
+        sent: true,
+        messageId: tgRes.data?.result?.message_id ? String(tgRes.data.result.message_id) : null,
+        error: null
+      };
+    }
+    return {
+      sent: false,
+      messageId: null,
+      error: (tgRes && tgRes.error) || 'تعذر إرسال كود التحقق عبر تيليجرام'
+    };
+  } catch (err) {
+    return {
+      sent: false,
+      messageId: null,
+      error: (err && err.message) || 'تعذر الاتصال ببوت تيليجرام'
+    };
+  }
+}
+
+async function issueTwoFactorChallenge({ user, device, settings, ip, useTotp = false, useTelegram = false, tgTarget = null }) {
   const rawToken = deviceCrypto.randomBase64Url(32);
   const hash = deviceCrypto.sha256Hex(rawToken);
-  const expiresAt = Date.now() + TWO_FACTOR_CHALLENGE_TTL_MS;
+  const nowMs = Date.now();
+  const expiresAt = nowMs + TWO_FACTOR_CHALLENGE_TTL_MS;
+  const channels = [];
+  if (useTelegram) channels.push('telegram');
+  if (useTotp) channels.push('totp');
+
+  let telegramOtpHash = null;
+  let telegramOtpExpiresAt = null;
+  let telegramOtpSent = false;
+  let telegramOtpError = null;
+  let telegramMessageId = null;
+  let telegramChatId = null;
+
+  if (useTelegram) {
+    const target = tgTarget || await resolveUserTelegramOtpTarget(user, settings);
+    if (target.configured) {
+      const code = generateSixDigitOtp();
+      telegramOtpHash = deviceCrypto.sha256Hex(`${hash}:${code}`);
+      telegramOtpExpiresAt = nowMs + TELEGRAM_LOGIN_OTP_TTL_MS;
+      telegramChatId = target.chatId;
+
+      const sendRes = await sendTelegramLoginOtpMessage({
+        botToken: target.botToken,
+        chatId: target.chatId,
+        user,
+        code,
+        device,
+        ip,
+        expiresInSec: Math.round(TELEGRAM_LOGIN_OTP_TTL_MS / 1000),
+        isResend: false
+      });
+      telegramOtpSent = sendRes.sent;
+      telegramMessageId = sendRes.messageId;
+      telegramOtpError = sendRes.error;
+
+      await securityStore.appendAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        deviceId: device ? device.deviceId : null,
+        ip: ip || '',
+        action: telegramOtpSent ? 'TELEGRAM_LOGIN_OTP_SENT' : 'TELEGRAM_LOGIN_OTP_SEND_FAILED',
+        category: 'security',
+        details: {
+          expiresInSec: Math.round(TELEGRAM_LOGIN_OTP_TTL_MS / 1000),
+          sent: telegramOtpSent,
+          error: telegramOtpError || null
+        }
+      }).catch(() => {});
+    }
+  }
+
   _pending2FAChallenges.set(hash, {
     userId: user.id,
     userName: user.name,
     userRole: user.role,
     deviceId: device ? device.deviceId : null,
     ip: ip || '',
+    channels,
     attempts: 0,
-    expiresAt
+    expiresAt,
+    telegramOtpHash,
+    telegramOtpExpiresAt,
+    telegramOtpSent,
+    telegramOtpLastSentAt: telegramOtpSent ? nowMs : 0,
+    telegramOtpResendCount: 0,
+    telegramChatId,
+    telegramMessageId
   });
-  const recoveryRemaining = Array.isArray(user.totpRecoveryCodes)
+
+  const recoveryRemaining = useTotp && Array.isArray(user.totpRecoveryCodes)
     ? user.totpRecoveryCodes.filter(c => c && !c.usedAt).length
     : 0;
+
+  let promptMsg = 'يرجى إدخال رمز التحقق المكون من 6 أرقام من تطبيق Google Authenticator.';
+  if (useTelegram && useTotp) {
+    promptMsg = telegramOtpSent
+      ? 'تم إرسال كود تحقق عبر تيليجرام (صالح لمدة دقيقة واحدة). يمكنك إدخاله أو إدخال رمز Google Authenticator.'
+      : 'تعذر إرسال كود تيليجرام حالياً. يمكنك إدخال رمز Google Authenticator أو إعادة إرسال كود تيليجرام.';
+  } else if (useTelegram) {
+    promptMsg = telegramOtpSent
+      ? 'تم إرسال كود تحقق مكوّن من 6 أرقام إلى تيليجرام (صالح لمدة دقيقة واحدة).'
+      : (telegramOtpError || 'تعذر إرسال كود التحقق إلى تيليجرام. يرجى إعادة المحاولة.');
+  }
+
   return {
     ok: false,
     status: 200,
     requires2FA: true,
-    code: 'TWO_FACTOR_REQUIRED',
+    code: (useTelegram && !useTotp) ? 'TELEGRAM_OTP_REQUIRED' : 'TWO_FACTOR_REQUIRED',
     twoFactorToken: rawToken,
+    channels,
     expiresAt: new Date(expiresAt).toISOString(),
+    telegramOtpSent,
+    telegramOtpError,
+    telegramOtpExpiresAt: telegramOtpExpiresAt ? new Date(telegramOtpExpiresAt).toISOString() : null,
+    otpExpiresInSec: useTelegram ? Math.round(TELEGRAM_LOGIN_OTP_TTL_MS / 1000) : null,
+    resendCooldownSec: useTelegram ? Math.round(TELEGRAM_LOGIN_OTP_RESEND_COOLDOWN_MS / 1000) : null,
     hasRecoveryCodes: recoveryRemaining > 0,
     userHint: { id: user.id, name: user.name, role: user.role },
-    error: 'يرجى إدخال رمز التحقق المكون من 6 أرقام من تطبيق Google Authenticator.'
+    error: promptMsg
+  };
+}
+
+async function resendTwoFactorLoginOtp({ req, twoFactorToken }) {
+  const rawTok = String(twoFactorToken || '').trim();
+  if (!rawTok) {
+    return { ok: false, status: 400, code: 'TWO_FACTOR_TOKEN_REQUIRED', error: 'جلسة التحقق غير صالحة. يرجى إعادة إدخال رمز PIN.' };
+  }
+  const hash = deviceCrypto.sha256Hex(rawTok);
+  const pending = _pending2FAChallenges.get(hash);
+  const nowMs = Date.now();
+  if (!pending || pending.expiresAt < nowMs) {
+    if (pending) _pending2FAChallenges.delete(hash);
+    return { ok: false, status: 401, code: 'TWO_FACTOR_EXPIRED', error: 'انتهت جلسة التحقق. يرجى إدخال رمز PIN مجدداً.' };
+  }
+  if (!Array.isArray(pending.channels) || !pending.channels.includes('telegram')) {
+    return { ok: false, status: 400, code: 'TELEGRAM_OTP_NOT_ENABLED', error: 'التحقق عبر تيليجرام غير مفعّل لهذه الجلسة.' };
+  }
+  if (pending.telegramOtpResendCount >= TELEGRAM_LOGIN_OTP_MAX_RESENDS) {
+    return { ok: false, status: 429, code: 'TELEGRAM_OTP_RESEND_LIMIT', error: 'تجاوزت الحد الأقصى لإعادة إرسال الكود. يرجى تسجيل الدخول مجدداً.' };
+  }
+  const waitMs = TELEGRAM_LOGIN_OTP_RESEND_COOLDOWN_MS - (nowMs - (pending.telegramOtpLastSentAt || 0));
+  if (pending.telegramOtpLastSentAt && waitMs > 0) {
+    const retryAfterSec = Math.ceil(waitMs / 1000);
+    return {
+      ok: false,
+      status: 429,
+      code: 'TELEGRAM_OTP_COOLDOWN',
+      retryAfterSec,
+      error: `انتظر ${retryAfterSec} ثانية قبل طلب كود جديد.`
+    };
+  }
+
+  const settings = (await dataStore.getSettingsAsync(true)) || {};
+  const users = getConfiguredSecurityUsers(settings);
+  const user = users.find(u => u.id === pending.userId && u.active);
+  if (!user) {
+    _pending2FAChallenges.delete(hash);
+    return { ok: false, status: 401, code: 'USER_NOT_AVAILABLE', error: 'الحساب غير متاح حالياً.' };
+  }
+
+  const target = await resolveUserTelegramOtpTarget(user, settings);
+  if (!target.configured) {
+    return { ok: false, status: 400, code: 'TELEGRAM_NOT_CONFIGURED', error: 'إعدادات بوت تيليجرام أو معرف المحادثة غير مكتملة.' };
+  }
+
+  // حذف رسالة الكود القديم إن وُجدت لتجنب الخلط بين الأكواد
+  if (settings.telegramOtpDeleteMessage !== false && pending.telegramChatId && pending.telegramMessageId) {
+    telegramService.deleteMessage(target.botToken, pending.telegramChatId, pending.telegramMessageId).catch(() => {});
+  }
+
+  let device = null;
+  if (pending.deviceId) {
+    device = await securityStore.getDeviceById(pending.deviceId).catch(() => null);
+  }
+  const ip = getClientIp(req);
+  const code = generateSixDigitOtp();
+  const sendRes = await sendTelegramLoginOtpMessage({
+    botToken: target.botToken,
+    chatId: target.chatId,
+    user,
+    code,
+    device,
+    ip,
+    expiresInSec: Math.round(TELEGRAM_LOGIN_OTP_TTL_MS / 1000),
+    isResend: true
+  });
+
+  if (!sendRes.sent) {
+    return { ok: false, status: 502, code: 'TELEGRAM_SEND_FAILED', error: sendRes.error || 'تعذر إعادة إرسال الكود عبر تيليجرام.' };
+  }
+
+  const newExpiresAt = nowMs + TELEGRAM_LOGIN_OTP_TTL_MS;
+  pending.telegramOtpHash = deviceCrypto.sha256Hex(`${hash}:${code}`);
+  pending.telegramOtpExpiresAt = newExpiresAt;
+  pending.telegramOtpSent = true;
+  pending.telegramOtpLastSentAt = nowMs;
+  pending.telegramOtpResendCount += 1;
+  pending.telegramChatId = target.chatId;
+  pending.telegramMessageId = sendRes.messageId;
+  pending.expiresAt = Math.max(pending.expiresAt, newExpiresAt + 60 * 1000);
+
+  await securityStore.appendAuditLog({
+    actorId: user.id,
+    actorName: user.name,
+    actorRole: user.role,
+    deviceId: pending.deviceId,
+    ip,
+    action: 'TELEGRAM_LOGIN_OTP_RESENT',
+    category: 'security',
+    details: { resendCount: pending.telegramOtpResendCount, expiresInSec: Math.round(TELEGRAM_LOGIN_OTP_TTL_MS / 1000) }
+  }).catch(() => {});
+
+  return {
+    ok: true,
+    telegramOtpSent: true,
+    telegramOtpExpiresAt: new Date(newExpiresAt).toISOString(),
+    otpExpiresInSec: Math.round(TELEGRAM_LOGIN_OTP_TTL_MS / 1000),
+    resendCooldownSec: Math.round(TELEGRAM_LOGIN_OTP_RESEND_COOLDOWN_MS / 1000),
+    resendsRemaining: Math.max(0, TELEGRAM_LOGIN_OTP_MAX_RESENDS - pending.telegramOtpResendCount),
+    message: 'تم إرسال كود تحقق جديد إلى تيليجرام (صالح لمدة دقيقة واحدة).'
   };
 }
 
@@ -1200,8 +1442,13 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
 
   // إذا كان قفل الأجهزة معطّلاً من الإعدادات
   if (!deviceLockEnabled) {
-    if (matchedUser.totpEnabled && matchedUser.totpSecretEnc) {
-      return issueTwoFactorChallenge({ user: matchedUser, device: null, settings, ip });
+    const useTotp = Boolean(matchedUser.totpEnabled && matchedUser.totpSecretEnc);
+    const tgTarget = settings.telegramLoginOtpEnabled !== false
+      ? await resolveUserTelegramOtpTarget(matchedUser, settings)
+      : { configured: false };
+    const useTelegram = Boolean(tgTarget.configured);
+    if (useTotp || useTelegram) {
+      return await issueTwoFactorChallenge({ user: matchedUser, device: null, settings, ip, useTotp, useTelegram, tgTarget });
     }
     const prevTok = getRequestSessionToken(req);
     if (prevTok.token) await securityStore.revokeSessionByTokenHash(deviceCrypto.sha256Hex(prevTok.token), 'ROTATED').catch(() => {});
@@ -1340,8 +1587,13 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
     });
 
     // تدوير الجلسة القديمة لمنع Session Fixation
-    if (matchedUser.totpEnabled && matchedUser.totpSecretEnc) {
-      return issueTwoFactorChallenge({ user: matchedUser, device: updatedDev, settings, ip });
+    const useTotp = Boolean(matchedUser.totpEnabled && matchedUser.totpSecretEnc);
+    const tgTarget = settings.telegramLoginOtpEnabled !== false
+      ? await resolveUserTelegramOtpTarget(matchedUser, settings)
+      : { configured: false };
+    const useTelegram = Boolean(tgTarget.configured);
+    if (useTotp || useTelegram) {
+      return await issueTwoFactorChallenge({ user: matchedUser, device: updatedDev, settings, ip, useTotp, useTelegram, tgTarget });
     }
     const prevTok = getRequestSessionToken(req);
     if (prevTok.token) await securityStore.revokeSessionByTokenHash(deviceCrypto.sha256Hex(prevTok.token), 'ROTATED').catch(() => {});
@@ -1609,7 +1861,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
   };
 }
 
-// ── Verify Google Authenticator 2FA Code (or Single-Use Recovery Code) on Login ──
+// ── Verify Telegram Login OTP (1-min code) / Google Authenticator 2FA / Recovery Code ──
 async function verifyTwoFactorLogin({ req, res, twoFactorToken, code, isRecoveryCode = false }) {
   const rawTok = String(twoFactorToken || '').trim();
   const cleanCode = String(code || '').trim();
@@ -1619,50 +1871,94 @@ async function verifyTwoFactorLogin({ req, res, twoFactorToken, code, isRecovery
 
   const hash = deviceCrypto.sha256Hex(rawTok);
   const pending = _pending2FAChallenges.get(hash);
-  if (!pending || pending.expiresAt < Date.now()) {
+  const nowMs = Date.now();
+  if (!pending || pending.expiresAt < nowMs) {
     if (pending) _pending2FAChallenges.delete(hash);
     return { ok: false, status: 401, code: 'TWO_FACTOR_EXPIRED', error: 'انتهت مهلة التحقق الثنائي. يرجى إدخال رمز PIN مجدداً.' };
   }
 
   if (pending.attempts >= 5) {
     _pending2FAChallenges.delete(hash);
-    return { ok: false, status: 429, code: 'TWO_FACTOR_LOCKED', error: 'تجاوزت عدد المحاولات المسموحة للتحقق الثنائي. يرجى تسجيل الدخول مجدداً.' };
+    return { ok: false, status: 429, code: 'TWO_FACTOR_LOCKED', error: 'تجاوزت عدد المحاولات المسموحة للتحقق. يرجى تسجيل الدخول مجدداً.' };
   }
+
+  const channels = Array.isArray(pending.channels) && pending.channels.length > 0 ? pending.channels : ['totp'];
+  const hasTelegram = channels.includes('telegram');
+  const hasTotp = channels.includes('totp');
 
   const settings = (await dataStore.getSettingsAsync(true)) || {};
   const users = getConfiguredSecurityUsers(settings);
   const user = users.find(u => u.id === pending.userId && u.active);
-  if (!user || !user.totpEnabled || !user.totpSecretEnc) {
+  if (!user || (!hasTelegram && (!user.totpEnabled || !user.totpSecretEnc))) {
     _pending2FAChallenges.delete(hash);
     return { ok: false, status: 401, code: 'USER_NOT_AVAILABLE', error: 'الحساب غير متاح أو تم تعطيل المصادقة الثنائية.' };
   }
 
   const ip = getClientIp(req);
+  const normalizedDigits = normalizePinDigits(cleanCode).replace(/\s+/g, '');
   let verified = false;
   let usedRecovery = false;
+  let verifiedMethod = '';
+  let telegramExpired = false;
 
-  if (isRecoveryCode) {
+  if (isRecoveryCode && hasTotp && user.totpEnabled) {
     const recCheck = totpSecurity.verifyAndConsumeRecoveryCode(cleanCode, user.totpRecoveryCodes || []);
     if (recCheck.ok) {
       verified = true;
       usedRecovery = true;
-      // Save consumed recovery code list permanently
+      verifiedMethod = 'recovery_code';
       const updatedRawUsers = (settings.securityUsers || []).map(u =>
         u && u.id === user.id ? { ...u, totpRecoveryCodes: recCheck.updatedList } : u
       );
       await dataStore.saveSettings({ securityUsers: updatedRawUsers });
     }
   } else {
-    try {
-      const secret = totpSecurity.decryptSecret(user.totpSecretEnc, getTotpMasterKey(settings));
-      const check = totpSecurity.verifyTotpCode(secret, cleanCode, { window: 1 });
-      verified = Boolean(check.ok);
-    } catch (_) {
-      verified = false;
+    if (hasTelegram && pending.telegramOtpHash && /^\d{6}$/.test(normalizedDigits)) {
+      if (pending.telegramOtpExpiresAt && nowMs <= pending.telegramOtpExpiresAt) {
+        const candidateHash = deviceCrypto.sha256Hex(`${hash}:${normalizedDigits}`);
+        if (deviceCrypto.timingSafeEqualHexOrStr(candidateHash, pending.telegramOtpHash)) {
+          verified = true;
+          verifiedMethod = 'telegram_otp';
+        }
+      } else {
+        telegramExpired = true;
+      }
+    }
+
+    if (!verified && hasTotp && user.totpEnabled && user.totpSecretEnc) {
+      try {
+        const secret = totpSecurity.decryptSecret(user.totpSecretEnc, getTotpMasterKey(settings));
+        const check = totpSecurity.verifyTotpCode(secret, normalizedDigits, { window: 1 });
+        if (check.ok) {
+          verified = true;
+          verifiedMethod = 'totp';
+        }
+      } catch (_) {
+        verified = false;
+      }
     }
   }
 
   if (!verified) {
+    if (telegramExpired && !hasTotp) {
+      await securityStore.appendAuditLog({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        deviceId: pending.deviceId,
+        ip,
+        action: 'TELEGRAM_LOGIN_OTP_EXPIRED',
+        category: 'security',
+        details: { channel: 'telegram' }
+      }).catch(() => {});
+      return {
+        ok: false,
+        status: 401,
+        code: 'TELEGRAM_OTP_EXPIRED',
+        error: 'انتهت صلاحية كود التحقق (مدته دقيقة واحدة). اضغط على "إرسال كود جديد".'
+      };
+    }
+
     pending.attempts += 1;
     await securityStore.appendAuditLog({
       actorId: user.id,
@@ -1670,21 +1966,38 @@ async function verifyTwoFactorLogin({ req, res, twoFactorToken, code, isRecovery
       actorRole: user.role,
       deviceId: pending.deviceId,
       ip,
-      action: usedRecovery ? 'AUTH_RECOVERY_FAILED' : 'AUTH_2FA_FAILED',
+      action: isRecoveryCode ? 'AUTH_RECOVERY_FAILED' : (hasTelegram && !hasTotp ? 'TELEGRAM_LOGIN_OTP_FAILED' : 'AUTH_2FA_FAILED'),
       category: 'security',
-      details: { attempts: pending.attempts, recoveryAttempt: Boolean(isRecoveryCode) }
-    });
+      details: { attempts: pending.attempts, recoveryAttempt: Boolean(isRecoveryCode), channels }
+    }).catch(() => {});
+
+    const errMsg = isRecoveryCode
+      ? 'رمز الاسترداد غير صحيح أو تم استخدامه مسبقاً.'
+      : (hasTelegram && !hasTotp)
+      ? 'كود التحقق غير صحيح. تأكد من الأرقام الـ 6 المرسلة في تيليجرام وأعد المحاولة.'
+      : (hasTelegram && telegramExpired)
+      ? 'انتهت صلاحية كود تيليجرام، ورمز Google Authenticator غير صحيح.'
+      : 'رمز التحقق المكون من 6 أرقام غير صحيح. تأكد من الكود وأعد المحاولة.';
+
     return {
       ok: false,
       status: 401,
-      code: 'TWO_FACTOR_INVALID',
-      error: isRecoveryCode
-        ? 'رمز الاسترداد غير صحيح أو تم استخدامه مسبقاً.'
-        : 'رمز التحقق المكون من 6 أرقام غير صحيح. تأكد من وقت الهاتف وأعد المحاولة.'
+      code: (hasTelegram && !hasTotp) ? 'TELEGRAM_OTP_INVALID' : 'TWO_FACTOR_INVALID',
+      error: errMsg
     };
   }
 
   _pending2FAChallenges.delete(hash);
+
+  // حذف رسالة تيليجرام التي تحتوي على الكود بعد نجاح التحقق (إن كان مفعّلاً)
+  if (settings.telegramOtpDeleteMessage !== false && pending.telegramChatId && pending.telegramMessageId) {
+    resolveAuthTelegramSettings(settings).then(({ botToken }) => {
+      if (botToken) {
+        telegramService.deleteMessage(botToken, pending.telegramChatId, pending.telegramMessageId).catch(() => {});
+      }
+    }).catch(() => {});
+  }
+
   let device = null;
   if (pending.deviceId) {
     device = await securityStore.getDeviceById(pending.deviceId);
@@ -1708,14 +2021,19 @@ async function verifyTwoFactorLogin({ req, res, twoFactorToken, code, isRecovery
     deviceId: device ? device.deviceId : null,
     deviceCode: device ? device.shortCode : null,
     ip,
-    action: usedRecovery ? 'AUTH_LOGIN_2FA_RECOVERY' : 'AUTH_LOGIN_2FA_SUCCESS',
+    action: usedRecovery
+      ? 'AUTH_LOGIN_2FA_RECOVERY'
+      : verifiedMethod === 'telegram_otp'
+      ? 'TELEGRAM_LOGIN_OTP_VERIFIED'
+      : 'AUTH_LOGIN_2FA_SUCCESS',
     category: 'security',
-    details: { method: usedRecovery ? 'recovery_code' : 'totp' }
+    details: { method: verifiedMethod || 'totp' }
   });
 
   return {
     ok: true,
     csrfToken,
+    verifiedMethod: verifiedMethod || 'totp',
     usedRecoveryCode: usedRecovery,
     user: buildSafeUserForClient(user, settings, users),
     device: device ? {
@@ -2267,6 +2585,8 @@ module.exports = {
   inspectClientDeviceStatus,
   authenticatePinLogin,
   verifyTwoFactorLogin,
+  resendTwoFactorLoginOtp,
+  TELEGRAM_LOGIN_OTP_TTL_MS,
   completeApprovedRequest,
   resendPendingRequestAlert,
   decideApprovalRequest,

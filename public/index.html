@@ -331,6 +331,44 @@
           </button>
         </div>
 
+        <!-- لوحة إدخال كود التحقق عبر تيليجرام (صالح لمدة دقيقة) / 2FA -->
+        <div id="pinOtpPanel" class="pin-otp-panel" style="display:none;" aria-live="polite">
+          <div class="pin-otp-icon" id="pinOtpIcon">📨</div>
+          <h3 class="pin-otp-title" id="pinOtpTitle">تحقق بخطوتين عبر تيليجرام</h3>
+          <p class="pin-otp-desc" id="pinOtpDesc">
+            تم إرسال كود تحقق مكوّن من 6 أرقام إلى بوت تيليجرام. صالح لمدة دقيقة واحدة فقط.
+          </p>
+          <div class="pin-otp-timer-row" id="pinOtpTimerRow">
+            <span class="pin-otp-timer-label">⏱️ الوقت المتبقي:</span>
+            <span class="pin-otp-timer-value" id="pinOtpTimerValue">01:00</span>
+          </div>
+          <input
+            type="text"
+            id="pinOtpInput"
+            class="pin-otp-input"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="6"
+            placeholder="••••••"
+            aria-label="أدخل كود التحقق المكون من 6 أرقام"
+          >
+          <div class="pin-otp-error" id="pinOtpError" style="display:none;"></div>
+          <button type="button" id="btnVerifyLoginOtp" class="pin-otp-submit-btn" onclick="submitLoginOtpCode()">
+            ✅ تأكيد الدخول
+          </button>
+          <div class="pin-otp-actions">
+            <button type="button" id="btnResendLoginOtp" class="pin-otp-link-btn" onclick="resendLoginOtpCode()">
+              🔄 إرسال كود جديد
+            </button>
+            <button type="button" id="btnToggleRecoveryOtp" class="pin-otp-link-btn" style="display:none;" onclick="toggleLoginRecoveryMode()">
+              🔑 رمز استرداد
+            </button>
+            <button type="button" class="pin-otp-link-btn is-muted" onclick="cancelLoginOtpFlow()">
+              ← رجوع
+            </button>
+          </div>
+        </div>
+
         <div class="pin-sync-status" id="pinSyncStatusPill">
           <span class="pin-status-dot"></span>
           <span>أدخل رمز الدخول المعتمد</span>
@@ -4762,6 +4800,16 @@
                 </div>
                 <div class="sd-card-body">
                   <div class="sd-toggle-list" style="margin-bottom:1rem;">
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>كود تحقق عبر تيليجرام عند تسجيل الدخول (صالح لمدة دقيقة)</strong>
+                        <span>يرسل البوت كود تحقق مكوّناً من 6 أرقام عند كل تسجيل دخول، وينتهي تلقائياً بعد 60 ثانية.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkTelegramLoginOtpEnabled" data-sd-dirty-group="policies" checked>
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
                     <div class="sd-toggle-row">
                       <div class="sd-toggle-info">
                         <strong>تفعيل رموز التحقق عبر Telegram (One-Time Token)</strong>

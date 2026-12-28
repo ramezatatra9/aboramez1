@@ -214,6 +214,8 @@ app.use(['/api/auth/', '/api/admin/'], (req, res, next) => {
   next();
 });
 app.use('/api/auth/login', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 10, message: 'محاولات تسجيل دخول كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
+app.use('/api/auth/verify-2fa', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'محاولات تحقق كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
+app.use('/api/auth/resend-login-otp', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 6, message: 'طلبات إعادة إرسال كثيرة، انتظر دقيقة ثم أعد المحاولة.' }));
 app.use('/api/auth/challenge', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 30, message: 'طلبات تحدّي كثيرة، يرجى الانتظار قليلاً.' }));
 app.use('/api/auth/device-approval-confirm', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'طلبات تأكيد كثيرة، يرجى الانتظار دقيقة.' }));
 app.use('/api/public/orders', createSimpleRateLimiter({ windowMs: 60 * 1000, max: 15, message: 'تم إرسال عدة طلبات متتالية، يرجى الانتظار دقيقة.' }));
@@ -429,7 +431,13 @@ app.post('/api/auth/login', async (req, res) => {
         requires2FA: true,
         code: result.code,
         twoFactorToken: result.twoFactorToken,
+        channels: result.channels || ['totp'],
         expiresAt: result.expiresAt,
+        telegramOtpSent: Boolean(result.telegramOtpSent),
+        telegramOtpError: result.telegramOtpError || null,
+        telegramOtpExpiresAt: result.telegramOtpExpiresAt || null,
+        otpExpiresInSec: result.otpExpiresInSec || null,
+        resendCooldownSec: result.resendCooldownSec || null,
         hasRecoveryCodes: Boolean(result.hasRecoveryCodes),
         userHint: result.userHint,
         error: result.error
@@ -461,7 +469,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 });
 
-// 3b) التحقق الثنائي (Google Authenticator TOTP / Recovery Code) لإكمال تسجيل الدخول
+// 3b) التحقق الثنائي (كود تيليجرام صالح لمدة دقيقة / Google Authenticator TOTP / Recovery Code)
 app.post('/api/auth/verify-2fa', async (req, res) => {
   try {
     const { twoFactorToken, code, isRecoveryCode } = req.body || {};
@@ -481,6 +489,7 @@ app.post('/api/auth/verify-2fa', async (req, res) => {
     }
     res.json({
       success: true,
+      verifiedMethod: result.verifiedMethod || 'totp',
       usedRecoveryCode: Boolean(result.usedRecoveryCode),
       user: result.user,
       device: result.device
@@ -488,6 +497,34 @@ app.post('/api/auth/verify-2fa', async (req, res) => {
   } catch (err) {
     console.error('verify-2fa error:', err);
     res.status(503).json({ success: false, error: 'تعذر إتمام التحقق الثنائي حالياً' });
+  }
+});
+
+// 3b2) إعادة إرسال كود تحقق تيليجرام عند تسجيل الدخول (صالح لمدة دقيقة واحدة)
+app.post('/api/auth/resend-login-otp', async (req, res) => {
+  try {
+    const { twoFactorToken } = req.body || {};
+    const result = await authSecurity.resendTwoFactorLoginOtp({ req, twoFactorToken });
+    if (!result.ok) {
+      return res.status(result.status || 400).json({
+        success: false,
+        code: result.code,
+        retryAfterSec: result.retryAfterSec || null,
+        error: result.error
+      });
+    }
+    res.json({
+      success: true,
+      telegramOtpSent: Boolean(result.telegramOtpSent),
+      telegramOtpExpiresAt: result.telegramOtpExpiresAt,
+      otpExpiresInSec: result.otpExpiresInSec,
+      resendCooldownSec: result.resendCooldownSec,
+      resendsRemaining: result.resendsRemaining,
+      message: result.message
+    });
+  } catch (err) {
+    console.error('resend-login-otp error:', err);
+    res.status(503).json({ success: false, error: 'تعذر إعادة إرسال كود التحقق حالياً' });
   }
 });
 
@@ -1155,7 +1192,7 @@ app.post('/api/admin/users', requireAnyPermission(['users.edit', 'users.manage_r
       users, pinLockEnabled, deviceLockEnabled, hideCostsFromCashier,
       telegramAllowedUserIds, sessionIdleTimeoutMinutes, sessionAbsoluteTimeoutHours, approvalExpiryMinutes,
       require2FAForAll, require2FAForAdmins, pinMinLength, maxLoginAttempts, lockoutMinutes,
-      telegramOtpEnabled, telegramOtpTtlMinutes, telegramOtpDeleteMessage
+      telegramOtpEnabled, telegramLoginOtpEnabled, telegramOtpTtlMinutes, telegramOtpDeleteMessage
     } = req.body || {};
 
     const currentSettings = (await dataStore.getSettingsAsync(true)) || {};
@@ -1251,6 +1288,7 @@ app.post('/api/admin/users', requireAnyPermission(['users.edit', 'users.manage_r
     if (maxLoginAttempts !== undefined) patch.maxLoginAttempts = Math.min(10, Math.max(3, parseInt(maxLoginAttempts) || 5));
     if (lockoutMinutes !== undefined) patch.lockoutMinutes = Math.min(60, Math.max(5, parseInt(lockoutMinutes) || 10));
     if (telegramOtpEnabled !== undefined) patch.telegramOtpEnabled = Boolean(telegramOtpEnabled);
+    if (telegramLoginOtpEnabled !== undefined) patch.telegramLoginOtpEnabled = Boolean(telegramLoginOtpEnabled);
     if (telegramOtpTtlMinutes !== undefined) patch.telegramOtpTtlMinutes = Math.min(15, Math.max(2, parseInt(telegramOtpTtlMinutes) || 5));
     if (telegramOtpDeleteMessage !== undefined) patch.telegramOtpDeleteMessage = Boolean(telegramOtpDeleteMessage);
 

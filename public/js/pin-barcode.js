@@ -111,6 +111,8 @@ function setSessionToken() { /* مُدار حصراً عبر كوكي HttpOnly �
 
     if (isSameOriginApi &&
         !urlStr.includes('/api/auth/login') &&
+        !urlStr.includes('/api/auth/verify-2fa') &&
+        !urlStr.includes('/api/auth/resend-login-otp') &&
         !urlStr.includes('/api/auth/challenge') &&
         !urlStr.includes('/api/auth/complete-approval') &&
         !urlStr.includes('/api/auth/device-status') &&
@@ -655,6 +657,14 @@ function showPinLockScreen() {
   screen.style.visibility = 'visible';
   screen.style.opacity = '1';
   screen.style.pointerEvents = 'all';
+  if (typeof stopLoginOtpTimer === 'function') stopLoginOtpTimer();
+  activeLoginOtpState = null;
+  const otpPanel = document.getElementById('pinOtpPanel');
+  const keypad = document.getElementById('pinKeypad');
+  const dots = document.getElementById('pinDots');
+  if (otpPanel) otpPanel.style.display = 'none';
+  if (keypad && currentDeviceStatus !== 'pending' && currentDeviceStatus !== 'rejected' && currentDeviceStatus !== 'revoked') keypad.style.display = 'grid';
+  if (dots && currentDeviceStatus !== 'pending' && currentDeviceStatus !== 'rejected' && currentDeviceStatus !== 'revoked') dots.style.display = 'flex';
   resetPinBuffer();
 }
 
@@ -854,6 +864,13 @@ async function verifyEnteredPin() {
       return;
     }
 
+    if (data && data.requires2FA && data.twoFactorToken) {
+      isVerifyingPin = false;
+      resetPinBuffer();
+      showLoginOtpChallenge(data);
+      return;
+    }
+
     if (data && ['DEVICE_PENDING', 'DEVICE_REJECTED', 'DEVICE_REVOKED', 'REQUEST_EXPIRED'].includes(data.code)) {
       isVerifyingPin = false;
       resetPinBuffer();
@@ -903,11 +920,363 @@ async function verifyEnteredPin() {
   }
 }
 
+// ── Telegram Login OTP (صالح لمدة دقيقة واحدة) & TOTP 2FA Panel Controller ──
+let activeLoginOtpState = null;
+let loginOtpTimerInterval = null;
+let isSubmittingLoginOtp = false;
+let isResendingLoginOtp = false;
+let loginOtpInputBound = false;
+
+function stopLoginOtpTimer() {
+  if (loginOtpTimerInterval) {
+    clearInterval(loginOtpTimerInterval);
+    loginOtpTimerInterval = null;
+  }
+}
+
+function setLoginOtpError(msg) {
+  const errEl = document.getElementById('pinOtpError');
+  if (!errEl) return;
+  if (!msg) {
+    errEl.style.display = 'none';
+    errEl.textContent = '';
+  } else {
+    errEl.style.display = 'block';
+    errEl.textContent = msg;
+  }
+}
+
+function updateLoginOtpCountdown() {
+  const state = activeLoginOtpState;
+  if (!state) return;
+  const now = Date.now();
+  const timerRow = document.getElementById('pinOtpTimerRow');
+  const timerVal = document.getElementById('pinOtpTimerValue');
+  const resendBtn = document.getElementById('btnResendLoginOtp');
+
+  const hasTelegram = Array.isArray(state.channels) && state.channels.includes('telegram');
+  if (timerRow && timerVal) {
+    if (hasTelegram && state.otpExpiresAtMs) {
+      timerRow.style.display = 'inline-flex';
+      const remSec = Math.max(0, Math.ceil((state.otpExpiresAtMs - now) / 1000));
+      const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+      const ss = String(remSec % 60).padStart(2, '0');
+      timerVal.textContent = remSec > 0 ? `${mm}:${ss}` : 'انتهت الصلاحية';
+      timerRow.classList.toggle('is-urgent', remSec > 0 && remSec <= 15);
+      timerRow.classList.toggle('is-expired', remSec === 0);
+    } else {
+      timerRow.style.display = 'none';
+    }
+  }
+
+  if (resendBtn) {
+    if (!hasTelegram) {
+      resendBtn.style.display = 'none';
+    } else {
+      resendBtn.style.display = 'inline-flex';
+      const otpExpired = !state.otpExpiresAtMs || now >= state.otpExpiresAtMs;
+      const cooldownRem = otpExpired ? 0 : Math.max(0, Math.ceil(((state.resendAvailableAtMs || 0) - now) / 1000));
+      if (isResendingLoginOtp) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = '⏳ جاري الإرسال...';
+      } else if (cooldownRem > 0) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = `🔄 إعادة الإرسال (${cooldownRem}ث)`;
+      } else {
+        resendBtn.disabled = false;
+        resendBtn.textContent = '🔄 إرسال كود جديد';
+      }
+    }
+  }
+}
+
+function bindLoginOtpInputEvents() {
+  if (loginOtpInputBound) return;
+  const input = document.getElementById('pinOtpInput');
+  if (!input) return;
+  loginOtpInputBound = true;
+  input.addEventListener('input', () => {
+    if (!activeLoginOtpState || activeLoginOtpState.isRecovery) return;
+    const digits = normalizePinDigits(input.value).replace(/\D+/g, '').slice(0, 6);
+    if (input.value !== digits) input.value = digits;
+    if (digits.length === 6 && !isSubmittingLoginOtp) {
+      submitLoginOtpCode();
+    }
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      submitLoginOtpCode();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      cancelLoginOtpFlow();
+    }
+  });
+}
+
+function showLoginOtpChallenge(challengeData) {
+  stopLoginOtpTimer();
+  const channels = Array.isArray(challengeData.channels) && challengeData.channels.length > 0
+    ? challengeData.channels
+    : ['totp'];
+  const hasTelegram = channels.includes('telegram');
+  const hasTotp = channels.includes('totp');
+  const cooldownSec = Number(challengeData.resendCooldownSec) || 15;
+  const otpExpiresAtMs = challengeData.telegramOtpExpiresAt
+    ? new Date(challengeData.telegramOtpExpiresAt).getTime()
+    : (hasTelegram ? Date.now() + 60 * 1000 : null);
+
+  activeLoginOtpState = {
+    twoFactorToken: challengeData.twoFactorToken,
+    channels,
+    hasRecoveryCodes: Boolean(challengeData.hasRecoveryCodes),
+    isRecovery: false,
+    otpExpiresAtMs: challengeData.telegramOtpSent === false && !challengeData.telegramOtpExpiresAt ? 0 : otpExpiresAtMs,
+    resendAvailableAtMs: Date.now() + (challengeData.telegramOtpSent ? cooldownSec * 1000 : 0),
+    userHint: challengeData.userHint || null
+  };
+
+  const keypad = document.getElementById('pinKeypad');
+  const dots = document.getElementById('pinDots');
+  const blocked = document.getElementById('pinDeviceBlockedPanel');
+  const panel = document.getElementById('pinOtpPanel');
+  const iconEl = document.getElementById('pinOtpIcon');
+  const titleEl = document.getElementById('pinOtpTitle');
+  const descEl = document.getElementById('pinOtpDesc');
+  const input = document.getElementById('pinOtpInput');
+  const recoveryBtn = document.getElementById('btnToggleRecoveryOtp');
+  const hintBox = document.getElementById('pinRoleHint');
+  const hintText = document.getElementById('pinRoleHintText');
+  const hintIcon = document.getElementById('pinRoleHintIcon');
+
+  if (keypad) keypad.style.display = 'none';
+  if (dots) dots.style.display = 'none';
+  if (blocked) blocked.style.display = 'none';
+  if (hintBox) hintBox.classList.remove('is-error', 'is-success', 'is-loading');
+  if (hintText) hintText.textContent = challengeData.userHint?.name ? `الحساب: ${challengeData.userHint.name}` : '';
+  if (hintIcon) hintIcon.textContent = '🔐';
+
+  if (iconEl) iconEl.textContent = hasTelegram ? '📨' : '📱';
+  if (titleEl) {
+    titleEl.textContent = hasTelegram && hasTotp
+      ? 'التحقق الثنائي (تيليجرام / Authenticator)'
+      : hasTelegram
+      ? 'كود التحقق عبر تيليجرام'
+      : 'رمز Google Authenticator (2FA)';
+  }
+  if (descEl) {
+    descEl.textContent = challengeData.error || (
+      hasTelegram
+        ? 'تم إرسال كود تحقق مكوّن من 6 أرقام إلى بوت تيليجرام. صالح لمدة دقيقة واحدة فقط.'
+        : 'أدخل الرمز المكون من 6 أرقام من تطبيق Google Authenticator.'
+    );
+  }
+  if (recoveryBtn) {
+    recoveryBtn.style.display = hasTotp && challengeData.hasRecoveryCodes ? 'inline-flex' : 'none';
+    recoveryBtn.textContent = '🔑 رمز استرداد';
+  }
+  if (input) {
+    input.value = '';
+    input.maxLength = 6;
+    input.inputMode = 'numeric';
+    input.placeholder = '••••••';
+    input.classList.remove('is-recovery');
+  }
+
+  setLoginOtpError(hasTelegram && challengeData.telegramOtpSent === false ? (challengeData.telegramOtpError || 'تعذر إرسال كود تيليجرام. اضغط على "إرسال كود جديد".') : '');
+  if (panel) panel.style.display = 'block';
+  bindLoginOtpInputEvents();
+  updateLoginOtpCountdown();
+  if (hasTelegram) {
+    loginOtpTimerInterval = setInterval(updateLoginOtpCountdown, 500);
+  }
+  setTimeout(() => input?.focus(), 60);
+}
+
+function toggleLoginRecoveryMode() {
+  if (!activeLoginOtpState) return;
+  activeLoginOtpState.isRecovery = !activeLoginOtpState.isRecovery;
+  const input = document.getElementById('pinOtpInput');
+  const btn = document.getElementById('btnToggleRecoveryOtp');
+  setLoginOtpError('');
+  if (input) {
+    input.value = '';
+    if (activeLoginOtpState.isRecovery) {
+      input.maxLength = 16;
+      input.inputMode = 'text';
+      input.placeholder = 'XXXXX-XXXXX';
+      input.classList.add('is-recovery');
+    } else {
+      input.maxLength = 6;
+      input.inputMode = 'numeric';
+      input.placeholder = '••••••';
+      input.classList.remove('is-recovery');
+    }
+    input.focus();
+  }
+  if (btn) {
+    btn.textContent = activeLoginOtpState.isRecovery ? '🔢 رمز 6 أرقام' : '🔑 رمز استرداد';
+  }
+}
+
+function cancelLoginOtpFlow() {
+  stopLoginOtpTimer();
+  activeLoginOtpState = null;
+  isSubmittingLoginOtp = false;
+  isResendingLoginOtp = false;
+  const panel = document.getElementById('pinOtpPanel');
+  const keypad = document.getElementById('pinKeypad');
+  const dots = document.getElementById('pinDots');
+  const hintBox = document.getElementById('pinRoleHint');
+  const hintText = document.getElementById('pinRoleHintText');
+  const hintIcon = document.getElementById('pinRoleHintIcon');
+  if (panel) panel.style.display = 'none';
+  if (keypad) keypad.style.display = 'grid';
+  if (dots) dots.style.display = 'flex';
+  if (hintBox) hintBox.classList.remove('is-error', 'is-success', 'is-loading');
+  if (hintText) hintText.textContent = '';
+  if (hintIcon) hintIcon.textContent = '';
+  setLoginOtpError('');
+  resetPinBuffer();
+}
+
+async function submitLoginOtpCode() {
+  if (!activeLoginOtpState || isSubmittingLoginOtp) return;
+  const input = document.getElementById('pinOtpInput');
+  const submitBtn = document.getElementById('btnVerifyLoginOtp');
+  const rawVal = String(input?.value || '').trim();
+  const isRecovery = Boolean(activeLoginOtpState.isRecovery);
+  const code = isRecovery ? rawVal : normalizePinDigits(rawVal).replace(/\D+/g, '');
+
+  if (!code || (!isRecovery && code.length !== 6)) {
+    setLoginOtpError(isRecovery ? 'أدخل رمز الاسترداد بشكل صحيح.' : 'يرجى إدخال كود التحقق المكوّن من 6 أرقام.');
+    input?.focus();
+    return;
+  }
+
+  isSubmittingLoginOtp = true;
+  setLoginOtpError('');
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '⏳ جاري التحقق...'; }
+
+  try {
+    const res = await fetch('/api/auth/verify-2fa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        twoFactorToken: activeLoginOtpState.twoFactorToken,
+        code,
+        isRecoveryCode: isRecovery
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data && data.success && data.user) {
+      stopLoginOtpTimer();
+      activeLoginOtpState = null;
+      isSubmittingLoginOtp = false;
+      currentActiveRequest = null;
+      if (data.device) currentDeviceInfo = data.device;
+      currentDeviceStatus = 'approved';
+
+      const panel = document.getElementById('pinOtpPanel');
+      const keypad = document.getElementById('pinKeypad');
+      const dots = document.getElementById('pinDots');
+      if (panel) panel.style.display = 'none';
+      if (keypad) keypad.style.display = 'grid';
+      if (dots) dots.style.display = 'flex';
+
+      playSuccessChime();
+      if (navigator.vibrate) navigator.vibrate([30, 40, 70]);
+      applyUserRole(data.user);
+      if (typeof showToast === 'function') {
+        showToast(
+          data.verifiedMethod === 'telegram_otp'
+            ? `تم التحقق عبر تيليجرام وتسجيل الدخول كـ (${data.user.name}) ✅`
+            : `أهلاً بك، تم تسجيل الدخول كـ (${data.user.name}) ✅`,
+          'success'
+        );
+      }
+      return;
+    }
+
+    playErrorBuzz();
+    if (data && (data.code === 'TWO_FACTOR_EXPIRED' || data.code === 'TWO_FACTOR_LOCKED' || data.code === 'USER_NOT_AVAILABLE')) {
+      cancelLoginOtpFlow();
+      const hintBox = document.getElementById('pinRoleHint');
+      const hintText = document.getElementById('pinRoleHintText');
+      const hintIcon = document.getElementById('pinRoleHintIcon');
+      if (hintBox) hintBox.classList.add('is-error');
+      if (hintText) hintText.textContent = data.error || 'انتهت جلسة التحقق. أدخل رمز PIN مجدداً.';
+      if (hintIcon) hintIcon.textContent = '❌';
+      return;
+    }
+
+    setLoginOtpError((data && data.error) || 'كود التحقق غير صحيح.');
+    if (input) {
+      input.select();
+      input.focus();
+    }
+  } catch (err) {
+    playErrorBuzz();
+    setLoginOtpError(err && err.message ? err.message : 'تعذر الاتصال بالخادم — حاول مجدداً.');
+  } finally {
+    isSubmittingLoginOtp = false;
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '✅ تأكيد الدخول'; }
+  }
+}
+
+async function resendLoginOtpCode() {
+  if (!activeLoginOtpState || isResendingLoginOtp) return;
+  isResendingLoginOtp = true;
+  setLoginOtpError('');
+  updateLoginOtpCountdown();
+
+  try {
+    const res = await fetch('/api/auth/resend-login-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ twoFactorToken: activeLoginOtpState.twoFactorToken })
+    });
+    const data = await res.json();
+    if (res.ok && data && data.success) {
+      activeLoginOtpState.otpExpiresAtMs = data.telegramOtpExpiresAt
+        ? new Date(data.telegramOtpExpiresAt).getTime()
+        : (Date.now() + 60 * 1000);
+      activeLoginOtpState.resendAvailableAtMs = Date.now() + ((Number(data.resendCooldownSec) || 15) * 1000);
+      const descEl = document.getElementById('pinOtpDesc');
+      if (descEl) descEl.textContent = data.message || 'تم إرسال كود تحقق جديد إلى تيليجرام (صالح لمدة دقيقة واحدة).';
+      const input = document.getElementById('pinOtpInput');
+      if (input) { input.value = ''; input.focus(); }
+      if (typeof showToast === 'function') showToast('تم إرسال كود تحقق جديد إلى تيليجرام 📨', 'success');
+    } else if (data && data.code === 'TWO_FACTOR_EXPIRED') {
+      cancelLoginOtpFlow();
+      const hintBox = document.getElementById('pinRoleHint');
+      const hintText = document.getElementById('pinRoleHintText');
+      if (hintBox) hintBox.classList.add('is-error');
+      if (hintText) hintText.textContent = data.error || 'انتهت جلسة التحقق. أدخل رمز PIN مجدداً.';
+    } else {
+      if (data && data.retryAfterSec) {
+        activeLoginOtpState.resendAvailableAtMs = Date.now() + data.retryAfterSec * 1000;
+      }
+      setLoginOtpError((data && data.error) || 'تعذر إعادة إرسال الكود.');
+    }
+  } catch (err) {
+    setLoginOtpError(err && err.message ? err.message : 'تعذر الاتصال بالخادم.');
+  } finally {
+    isResendingLoginOtp = false;
+    updateLoginOtpCountdown();
+  }
+}
+
 window.pinKeyPress             = pinKeyPress;
 window.pinKeyDelete            = pinKeyDelete;
 window.quickFillPin            = quickFillPin;
 window.showPinLockScreen       = showPinLockScreen;
 window.showDeviceBlockedState  = showDeviceBlockedState;
+window.showLoginOtpChallenge   = showLoginOtpChallenge;
+window.submitLoginOtpCode      = submitLoginOtpCode;
+window.resendLoginOtpCode      = resendLoginOtpCode;
+window.toggleLoginRecoveryMode = toggleLoginRecoveryMode;
+window.cancelLoginOtpFlow      = cancelLoginOtpFlow;
 window.lockAppScreen           = lockAppScreen;
 window.selectPinTargetUser     = selectPinTargetUser;
 window.resetPinBuffer          = resetPinBuffer;
@@ -924,6 +1293,11 @@ function handlePinKeyboardInput(ev) {
   const screen = document.getElementById('pinLockScreen');
   if (!screen || screen.classList.contains('pin-hidden')) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+
+  // لا يعترض لوحة مفاتيح شاشة إدخال كود التحقق (Telegram OTP / 2FA)
+  if (activeLoginOtpState) return;
+  const otpPanel = document.getElementById('pinOtpPanel');
+  if (otpPanel && otpPanel.style.display !== 'none') return;
 
   const normKey = normalizePinDigits(ev.key);
   if (/^\d$/.test(normKey)) {

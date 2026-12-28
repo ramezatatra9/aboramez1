@@ -922,6 +922,7 @@
     setCb('chkRequire2FAForAll', data.require2FAForAll);
     setCb('chkRequire2FAForAdmins', data.require2FAForAdmins);
     setCb('chkTelegramOtpEnabled', data.telegramOtpEnabled !== false);
+    setCb('chkTelegramLoginOtpEnabled', data.telegramLoginOtpEnabled !== false);
     setCb('chkTelegramOtpDeleteMessage', data.telegramOtpDeleteMessage !== false);
     setVal('secPinMinLength', data.pinMinLength || 4);
     setVal('secMaxLoginAttempts', data.maxLoginAttempts || 5);
@@ -2175,6 +2176,7 @@
           sessionAbsoluteTimeoutHours: parseInt(document.getElementById('secSessionAbsHours')?.value, 10) || 12,
           approvalExpiryMinutes: parseInt(document.getElementById('secApprovalExpiryMinutes')?.value, 10) || 15,
           telegramOtpEnabled: Boolean(document.getElementById('chkTelegramOtpEnabled')?.checked),
+          telegramLoginOtpEnabled: Boolean(document.getElementById('chkTelegramLoginOtpEnabled')?.checked),
           telegramOtpTtlMinutes: parseInt(document.getElementById('secTelegramOtpTtlMinutes')?.value, 10) || 5,
           telegramOtpDeleteMessage: Boolean(document.getElementById('chkTelegramOtpDeleteMessage')?.checked)
         };

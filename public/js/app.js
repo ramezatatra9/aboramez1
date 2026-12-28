@@ -1540,6 +1540,12 @@ async function verifySettingsPassword() {
       showToast('تم التحقق بنجاح! مرحباً بك في الإعدادات 🔓', 'success');
       return;
     }
+    if (data && data.requires2FA && data.twoFactorToken) {
+      closeSettingsPasswordModal();
+      if (typeof showPinLockScreen === 'function') showPinLockScreen();
+      if (typeof showLoginOtpChallenge === 'function') showLoginOtpChallenge(data);
+      return;
+    }
     if (data && data.code === 'DEVICE_PENDING') {
       closeSettingsPasswordModal();
       if (typeof showPinLockScreen === 'function') showPinLockScreen();
