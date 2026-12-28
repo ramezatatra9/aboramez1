@@ -154,8 +154,10 @@
     const u = window.currentUser;
     if (!u) return false;
     if (u.isSuperAdmin || u.role === 'super_admin') return true;
-    if (Array.isArray(u.permissions)) return u.permissions.includes(perm);
-    return u.role === 'admin';
+    if (Array.isArray(u.permissions)) {
+      return u.permissions.includes('*') || u.permissions.includes(perm);
+    }
+    return u.role === 'admin' || u.role === 'super_admin';
   }
 
   function hasAnyPerm(perms) {
@@ -415,8 +417,38 @@
     if (btn) btn.textContent = isPass ? '🙈' : '👁️';
   }
 
+  const SECTION_PERMS = {
+    general: ['settings.view', 'settings.edit'],
+    telegram: ['telegram.view', 'telegram.edit', 'telegram.test', 'telegram.webhook'],
+    notifications: ['notifications.view', 'notifications.edit', 'notifications.send'],
+    automation: ['automation.view', 'automation.edit'],
+    integrations: ['integrations.view', 'integrations.edit', 'integrations.sync_view'],
+    users: ['users.view', 'users.create', 'users.edit', 'users.manage_roles'],
+    security: ['security.view', 'security.manage_devices', 'security.manage_sessions', 'security.manage_2fa', 'security.manage_telegram_otp', 'security.manage_policies'],
+    backups: ['backups.view', 'backups.create', 'backups.send_telegram', 'backups.restore'],
+    advanced: ['settings.system_admin', 'settings.view', 'data.reset_sales'],
+    audit: ['audit.view']
+  };
+
+  function getFirstAllowedSection() {
+    for (const sec of Object.keys(SECTION_PERMS)) {
+      if (hasAnyPerm(SECTION_PERMS[sec]) && document.getElementById(`sd-section-${sec}`)) return sec;
+    }
+    return null;
+  }
+
   // ── Navigation ──
   function switchSection(sectionId, savePref = true) {
+    const reqs = SECTION_PERMS[sectionId];
+    if (window.currentUser && reqs && !hasAnyPerm(reqs)) {
+      const fallback = getFirstAllowedSection();
+      if (fallback && fallback !== sectionId) {
+        sectionId = fallback;
+      } else {
+        toast('ليس لديك صلاحية للوصول إلى هذا القسم 🔒', 'warning');
+        return;
+      }
+    }
     const panel = document.getElementById(`sd-section-${sectionId}`);
     if (!panel) return;
     sdState.activeSection = sectionId;
@@ -485,21 +517,9 @@
   }
 
   function applyRBACNavHints() {
-    const map = {
-      general: ['settings.view', 'settings.edit'],
-      telegram: ['telegram.view', 'telegram.edit', 'telegram.test'],
-      notifications: ['notifications.view', 'notifications.edit', 'notifications.send'],
-      automation: ['automation.view', 'automation.edit'],
-      integrations: ['integrations.view', 'integrations.edit', 'integrations.sync_view'],
-      users: ['users.view', 'users.create', 'users.edit', 'users.manage_roles'],
-      security: ['security.view', 'security.manage_devices', 'security.manage_sessions', 'security.manage_2fa', 'security.manage_policies'],
-      backups: ['backups.view', 'backups.create', 'backups.restore'],
-      advanced: ['settings.system_admin', 'settings.view', 'data.reset_sales'],
-      audit: ['audit.view']
-    };
     document.querySelectorAll('#tab-settings .sd-nav-item').forEach(btn => {
       const sec = btn.getAttribute('data-sd-section');
-      const reqs = map[sec];
+      const reqs = SECTION_PERMS[sec];
       if (!reqs) return;
       const allowed = hasAnyPerm(reqs);
       btn.classList.toggle('is-restricted', !allowed);
@@ -529,10 +549,12 @@
     applyRBACNavHints();
     if (!sdState.initialized) {
       sdState.initialized = true;
-      let initial = 'general';
+      let initial = getFirstAllowedSection() || 'general';
       try {
         const saved = sessionStorage.getItem('sd_last_section');
-        if (saved && document.getElementById(`sd-section-${saved}`)) initial = saved;
+        if (saved && document.getElementById(`sd-section-${saved}`) && hasAnyPerm(SECTION_PERMS[saved] || [])) {
+          initial = saved;
+        }
       } catch (_) {}
       sdState.activeSection = initial;
     }
@@ -540,10 +562,10 @@
       updateSettingsMetaUI(window.state.settings);
     }
     switchSection(sdState.activeSection, false);
-    // Warm up key badges quietly
-    if (!sdState.loaded.users) loadUsersAndRoles(false).catch(() => {});
-    if (typeof window.loadTrustedDevices === 'function') window.loadTrustedDevices(false);
-    if (typeof window.loadBackupsList === 'function') window.loadBackupsList();
+    // Warm up key badges quietly based on permissions
+    if (!sdState.loaded.users && hasAnyPerm(SECTION_PERMS.users)) loadUsersAndRoles(false).catch(() => {});
+    if (hasAnyPerm(['security.view', 'security.manage_devices']) && typeof window.loadTrustedDevices === 'function') window.loadTrustedDevices(false);
+    if (hasAnyPerm(SECTION_PERMS.backups) && typeof window.loadBackupsList === 'function') window.loadBackupsList();
   }
 
   // ── Partial Settings Savers (preserves /api/settings contract) ──
@@ -970,6 +992,7 @@
     const canEdit = hasPerm('users.edit');
     const canResetPin = hasPerm('users.reset_pin');
     const canDelete = hasPerm('users.delete');
+    const canManageRoles = hasPerm('users.manage_roles');
 
     box.innerHTML = filtered.map(u => {
       const r = getRoleObj(u.role);
@@ -1002,7 +1025,8 @@
           <div class="sd-user-actions">
             <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.openUserActivityModal('${esc(u.id)}')" title="سجل نشاط المستخدم">📜 النشاط</button>
             ${canResetPin ? `<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.openResetPinModal('${esc(u.id)}')" title="إعادة تعيين رمز PIN">🔑 PIN</button>` : ''}
-            ${canEdit ? `<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.openUserModal('${esc(u.id)}')">✏️ تعديل</button>` : ''}
+            ${canManageRoles && !isSuper ? `<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.openCopyPermissionsModal('${esc(u.id)}')" title="نسخ الصلاحيات من مستخدم آخر">📋 نسخ</button>` : ''}
+            ${canEdit || canManageRoles ? `<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.openUserModal('${esc(u.id)}')">✏️ تعديل</button>` : ''}
             ${canEdit && !isSuper && !isSelf ? `<button type="button" class="btn btn-xs ${isActive ? 'btn-warning' : 'btn-success'}" onclick="SettingsDashboard.toggleUserActive('${esc(u.id)}', ${!isActive})">${isActive ? '⏸️ تعطيل' : '▶️ تفعيل'}</button>` : ''}
             ${canDelete && !isSuper && !isSelf ? `<button type="button" class="btn btn-xs btn-danger" onclick="SettingsDashboard.confirmDeleteUser('${esc(u.id)}')" title="حذف آمن">🗑️</button>` : ''}
           </div>
@@ -1011,37 +1035,271 @@
     }).join('');
   }
 
-  function renderPermMatrixHtml(selectedSet, prefix = 'perm') {
+  const PERM_KIND_LABELS = {
+    section: { text: 'قسم', cls: 'is-section' },
+    field: { text: 'معلومة/حقل', cls: 'is-field' },
+    action: { text: 'عملية', cls: '' }
+  };
+
+  function renderPermMatrixHtml(selectedSet, prefix = 'perm', opts = {}) {
+    const previewBoxId = (opts && opts.previewBoxId) || '';
     if (!sdState.permissionGroups.length) {
       return '<div class="sd-empty">لم يتم تحميل قائمة الصلاحيات بعد.</div>';
     }
-    return sdState.permissionGroups.map((g, gi) => {
+    const totalAll = sdState.permissionGroups.reduce((acc, g) => acc + ((g.permissions || []).length), 0);
+    const selectedCount = sdState.permissionGroups.reduce((acc, g) => acc + ((g.permissions || []).filter(p => selectedSet.has(p.key)).length), 0);
+    const treeId = 'sdPermTree_' + prefix;
+    const countId = 'sdPermCount_' + prefix;
+
+    const groupsHtml = sdState.permissionGroups.map((g, gi) => {
       const perms = Array.isArray(g.permissions) ? g.permissions : [];
-      return `
-        <div class="sd-perm-group" data-group-idx="${gi}">
-          <div class="sd-perm-group-title">
-            <span>${esc(g.icon || '🔹')} ${esc(g.label || g.id)}</span>
-            <span style="display:flex; gap:0.35rem;">
-              <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.toggleGroupPerms('${prefix}', ${gi}, true)">تحديد الكل</button>
-              <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.toggleGroupPerms('${prefix}', ${gi}, false)">مسح</button>
-            </span>
-          </div>
-          <div class="sd-perm-grid">
-            ${perms.map(p => `
-              <label class="sd-perm-check">
-                <input type="checkbox" data-sd-perm-prefix="${esc(prefix)}" data-sd-perm-group="${gi}" value="${esc(p.key)}" ${selectedSet.has(p.key) ? 'checked' : ''}>
-                <span>${esc(p.label || p.key)}</span>
-              </label>
-            `).join('')}
-          </div>
-        </div>
-      `;
+      const grpSelected = perms.filter(p => selectedSet.has(p.key)).length;
+      const openByDefault = grpSelected > 0 && gi < 4;
+      const badgeCls = (grpSelected === perms.length && perms.length > 0) ? 'is-success' : (grpSelected > 0 ? 'is-info' : 'is-neutral');
+      const itemsHtml = perms.map(p => {
+        const km = PERM_KIND_LABELS[p.kind] || PERM_KIND_LABELS.action;
+        const searchTxt = esc((p.label + ' ' + (p.desc || '') + ' ' + p.key + ' ' + (g.label || '')).toLowerCase());
+        const checkedAttr = selectedSet.has(p.key) ? ' checked' : '';
+        const sensTag = p.sensitive ? '<span class="sd-perm-kind-tag is-sensitive">حساس 🔒</span>' : '';
+        const descHtml = p.desc ? ('<span class="sd-perm-desc">' + esc(p.desc) + '</span>') : '';
+        return '<label class="sd-perm-check" data-perm-search="' + searchTxt + '" style="align-items:flex-start;">' +
+          '<input type="checkbox" data-sd-perm-prefix="' + esc(prefix) + '" data-sd-perm-group="' + gi + '" value="' + esc(p.key) + '"' + checkedAttr + ' onchange="SettingsDashboard.refreshPermCounters(\'' + esc(prefix) + '\')" style="margin-top:0.2rem;">' +
+          '<span style="flex:1; min-width:0;">' +
+            '<span style="display:flex; align-items:center; gap:0.3rem; flex-wrap:wrap;">' +
+              '<strong>' + esc(p.label || p.key) + '</strong>' +
+              '<span class="sd-perm-kind-tag ' + km.cls + '">' + km.text + '</span>' + sensTag +
+            '</span>' + descHtml +
+          '</span>' +
+        '</label>';
+      }).join('');
+      const gDescHtml = g.desc ? ('<div style="font-size:0.75rem; color:var(--adm-text-muted,#64748b); margin-bottom:0.55rem;">' + esc(g.desc) + '</div>') : '';
+      return '<details class="sd-perm-accordion" data-perm-tree="' + esc(prefix) + '" data-group-idx="' + gi + '"' + (openByDefault ? ' open' : '') + '>' +
+        '<summary>' +
+          '<span style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">' +
+            '<span>' + esc(g.icon || '🔹') + ' ' + esc(g.label || g.id) + '</span>' +
+            '<span class="sd-badge ' + badgeCls + '" data-grp-counter="' + esc(prefix) + '_' + gi + '">' + grpSelected + ' / ' + perms.length + '</span>' +
+          '</span>' +
+          '<span style="display:flex; gap:0.3rem;" onclick="event.stopPropagation();">' +
+            '<button type="button" class="btn btn-xs btn-secondary" onclick="event.preventDefault(); event.stopPropagation(); SettingsDashboard.toggleGroupPerms(\'' + esc(prefix) + '\', ' + gi + ', true)">تحديد القسم</button>' +
+            '<button type="button" class="btn btn-xs btn-secondary" onclick="event.preventDefault(); event.stopPropagation(); SettingsDashboard.toggleGroupPerms(\'' + esc(prefix) + '\', ' + gi + ', false)">مسح</button>' +
+          '</span>' +
+        '</summary>' +
+        '<div class="sd-perm-accordion-body">' + gDescHtml + '<div class="sd-perm-grid">' + itemsHtml + '</div></div>' +
+      '</details>';
     }).join('');
+
+    const previewBtn = previewBoxId ? ('<button type="button" class="btn btn-xs btn-primary" onclick="SettingsDashboard.previewPermissionsBeforeSave(\'' + esc(prefix) + '\', \'' + esc(previewBoxId) + '\')">👁️ معاينة ما سيراه المستخدم</button>') : '';
+    const previewBox = previewBoxId ? ('<div id="' + esc(previewBoxId) + '" style="display:none;"></div>') : '';
+
+    return '<div class="sd-perm-tree-toolbar">' +
+      '<input type="search" class="form-control form-control-sm" placeholder="🔍 ابحث عن صلاحية (مثال: الأرباح، الهواتف، الجرد، حذف...)" oninput="SettingsDashboard.filterPermTree(\'' + esc(prefix) + '\', this.value)" style="flex:1; min-width:210px;">' +
+      '<span class="sd-badge is-info" id="' + esc(countId) + '">' + selectedCount + ' / ' + totalAll + ' صلاحية</span>' +
+      '<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.toggleAllTreePerms(\'' + esc(prefix) + '\', true)">✅ تحديد الكل</button>' +
+      '<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.toggleAllTreePerms(\'' + esc(prefix) + '\', false)">⬜ إلغاء الكل</button>' +
+      '<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.expandCollapsePermTree(\'' + esc(prefix) + '\', true)">📂 فتح الكل</button>' +
+      '<button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.expandCollapsePermTree(\'' + esc(prefix) + '\', false)">📁 طي الكل</button>' +
+      previewBtn +
+    '</div>' +
+    '<div id="' + esc(treeId) + '">' + groupsHtml + '</div>' + previewBox;
+  }
+
+  function refreshPermCounters(prefix) {
+    let totalAll = 0;
+    let totalSel = 0;
+    sdState.permissionGroups.forEach((g, gi) => {
+      const boxes = document.querySelectorAll('input[data-sd-perm-prefix="' + prefix + '"][data-sd-perm-group="' + gi + '"]');
+      const sel = Array.from(boxes).filter(cb => cb.checked).length;
+      const tot = boxes.length;
+      totalAll += tot;
+      totalSel += sel;
+      const badge = document.querySelector('[data-grp-counter="' + prefix + '_' + gi + '"]');
+      if (badge) {
+        badge.textContent = sel + ' / ' + tot;
+        badge.className = 'sd-badge ' + (sel === tot && tot > 0 ? 'is-success' : (sel > 0 ? 'is-info' : 'is-neutral'));
+      }
+    });
+    const totalEl = document.getElementById('sdPermCount_' + prefix);
+    if (totalEl) totalEl.textContent = totalSel + ' / ' + totalAll + ' صلاحية';
   }
 
   function toggleGroupPerms(prefix, groupIdx, checked) {
-    document.querySelectorAll(`input[data-sd-perm-prefix="${prefix}"][data-sd-perm-group="${groupIdx}"]`).forEach(cb => {
+    document.querySelectorAll('input[data-sd-perm-prefix="' + prefix + '"][data-sd-perm-group="' + groupIdx + '"]').forEach(cb => {
       cb.checked = checked;
+    });
+    refreshPermCounters(prefix);
+  }
+
+  function toggleAllTreePerms(prefix, checked) {
+    document.querySelectorAll('input[data-sd-perm-prefix="' + prefix + '"]').forEach(cb => {
+      const label = cb.closest('label.sd-perm-check');
+      if (!checked || !label || label.style.display !== 'none') cb.checked = checked;
+    });
+    refreshPermCounters(prefix);
+  }
+
+  function expandCollapsePermTree(prefix, open) {
+    document.querySelectorAll('details[data-perm-tree="' + prefix + '"]').forEach(d => {
+      d.open = Boolean(open);
+    });
+  }
+
+  function filterPermTree(prefix, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    document.querySelectorAll('details[data-perm-tree="' + prefix + '"]').forEach(details => {
+      let matches = 0;
+      details.querySelectorAll('label.sd-perm-check').forEach(lbl => {
+        const hay = lbl.getAttribute('data-perm-search') || '';
+        const show = !q || hay.includes(q);
+        lbl.style.display = show ? '' : 'none';
+        if (show) matches++;
+      });
+      details.style.display = (!q || matches > 0) ? '' : 'none';
+      if (q && matches > 0) details.open = true;
+    });
+  }
+
+  function buildLocalPreviewFromSelected(selectedArr) {
+    const set = new Set(selectedArr);
+    const groups = sdState.permissionGroups.map(g => {
+      const perms = g.permissions || [];
+      const allowed = perms.filter(p => set.has(p.key));
+      const denied = perms.filter(p => !set.has(p.key));
+      const hiddenSensitive = denied.filter(p => p.sensitive).map(p => p.label);
+      const sectionPerm = perms.find(p => p.kind === 'section');
+      const visible = sectionPerm ? set.has(sectionPerm.key) : allowed.length > 0;
+      return { id: g.id, label: g.label, icon: g.icon, tabId: g.tabId || null, visible, allowedCount: allowed.length, totalCount: perms.length, hiddenSensitive };
+    });
+    const totalPermissions = sdState.permissionGroups.reduce((a, g) => a + (g.permissions || []).length, 0);
+    const hiddenSensitive = groups.flatMap(g => g.hiddenSensitive);
+    return {
+      totalPermissions,
+      grantedCount: set.size,
+      deniedCount: Math.max(0, totalPermissions - set.size),
+      visibleTabs: Array.from(new Set(groups.filter(g => g.visible && g.tabId).map(g => g.tabId))),
+      hiddenSensitiveCount: hiddenSensitive.length,
+      hiddenSensitive,
+      groups
+    };
+  }
+
+  async function previewPermissionsBeforeSave(prefix, targetId) {
+    const box = document.getElementById(targetId);
+    if (!box) return;
+    const selected = Array.from(document.querySelectorAll('input[data-sd-perm-prefix="' + prefix + '"]:checked')).map(cb => cb.value);
+    box.style.display = 'block';
+    box.innerHTML = '<div class="sd-preview-panel">⏳ جاري تجهيز معاينة واجهة المستخدم...</div>';
+    let preview = null;
+    try {
+      const res = await apiJson('/api/admin/permissions/preview', {
+        method: 'POST',
+        body: { useCustomPermissions: true, permissions: selected }
+      });
+      preview = res.preview;
+    } catch (_) {
+      preview = buildLocalPreviewFromSelected(selected);
+    }
+    const tabNames = {
+      home: 'الرئيسية', catalog: 'الكتالوج', 'create-invoice': 'فاتورة جديدة', 'invoices-list': 'سجل الفواتير',
+      receipts: 'السندات', customers: 'العملاء والموردون', inventory: 'الجرد والمخزون', 'store-manager': 'إدارة المتجر',
+      warranties: 'الكفالات', dashboard: 'الإحصائيات والأرباح', 'brands-audit': 'تدقيق الماركات', settings: 'الإعدادات'
+    };
+    const visibleTabsHtml = preview.visibleTabs.length
+      ? preview.visibleTabs.map(t => '<span class="sd-badge is-success">✅ ' + esc(tabNames[t] || t) + '</span>').join(' ')
+      : '<span class="sd-badge is-danger">لا توجد صفحات متاحة لهذا المستخدم!</span>';
+    const hiddenSensHtml = preview.hiddenSensitive.length
+      ? preview.hiddenSensitive.slice(0, 24).map(s => '<span class="sd-badge is-danger" style="margin:2px;">🔒 ' + esc(s) + '</span>').join(' ') + (preview.hiddenSensitive.length > 24 ? ' <span class="sd-badge is-neutral">+' + (preview.hiddenSensitive.length - 24) + ' أخرى</span>' : '')
+      : '<span class="sd-badge is-warning">⚠️ لا توجد بيانات حساسة محجوبة (وصول كامل للمعلومات الحساسة)</span>';
+    const gridHtml = preview.groups.map(g =>
+      '<div class="sd-preview-card ' + (g.visible ? '' : 'is-hidden') + '">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; gap:0.3rem; font-weight:800;">' +
+          '<span>' + esc(g.icon || '🔹') + ' ' + esc(g.label) + '</span>' +
+          '<span class="sd-badge ' + (g.visible ? 'is-success' : 'is-danger') + '">' + (g.visible ? 'ظاهر' : 'مخفي') + '</span>' +
+        '</div>' +
+        '<div style="font-size:0.74rem; color:var(--adm-text-muted,#64748b); margin-top:0.25rem;">' + g.allowedCount + ' / ' + g.totalCount + ' صلاحية مسموحة</div>' +
+      '</div>'
+    ).join('');
+    box.innerHTML =
+      '<div class="sd-preview-panel">' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">' +
+          '<strong>👁️ معاينة فورية لما يستطيع المستخدم مشاهدته (قبل الحفظ)</strong>' +
+          '<div style="display:flex; gap:0.4rem; flex-wrap:wrap;">' +
+            '<span class="sd-badge is-success">مسموح: ' + preview.grantedCount + '</span>' +
+            '<span class="sd-badge is-neutral">ممنوع: ' + preview.deniedCount + '</span>' +
+            '<span class="sd-badge is-danger">حساس محجوب: ' + preview.hiddenSensitiveCount + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div style="font-size:0.8rem; margin-bottom:0.5rem;"><strong>الأقسام الظاهرة في القائمة الجانبية:</strong><div style="margin-top:0.35rem; display:flex; gap:0.35rem; flex-wrap:wrap;">' + visibleTabsHtml + '</div></div>' +
+        '<div style="font-size:0.8rem; margin-bottom:0.5rem;"><strong>المعلومات والعمليات الحساسة المخفية عن هذا المستخدم:</strong><div style="margin-top:0.35rem;">' + hiddenSensHtml + '</div></div>' +
+        '<div class="sd-preview-grid">' + gridHtml + '</div>' +
+      '</div>';
+  }
+
+  function applyCopyFromUserInModal(sourceUserId, prefix = 'userperm') {
+    if (!sourceUserId) return;
+    const srcUser = sdState.users.find(x => x.id === sourceUserId);
+    if (!srcUser || !Array.isArray(srcUser.effectivePermissions)) {
+      toast('لم يتم العثور على صلاحيات المستخدم المحدد', 'warning');
+      return;
+    }
+    const toggle = document.getElementById('sdModalUserUseCustomPerms');
+    const wrap = document.getElementById('sdUserCustomPermsWrap');
+    if (toggle) toggle.checked = true;
+    if (wrap) wrap.style.display = 'block';
+    const set = new Set(srcUser.effectivePermissions);
+    document.querySelectorAll('input[data-sd-perm-prefix="' + prefix + '"]').forEach(cb => {
+      cb.checked = set.has(cb.value);
+    });
+    const hideCostsCb = document.getElementById('sdModalUserHideCosts');
+    if (hideCostsCb) hideCostsCb.checked = !set.has('products.view_cost');
+    refreshPermCounters(prefix);
+    toast('تم نسخ ' + set.size + ' صلاحية من "' + srcUser.name + '" — راجعها ثم اضغط حفظ', 'success');
+  }
+
+  function openCopyPermissionsModal(targetUserId) {
+    const target = sdState.users.find(x => x.id === targetUserId);
+    if (!target) return;
+    const sources = sdState.users.filter(x => x.id !== targetUserId);
+    if (!sources.length) {
+      toast('لا يوجد مستخدمون آخرون لنسخ الصلاحيات منهم', 'warning');
+      return;
+    }
+    openModal({
+      title: '📋 نسخ الصلاحيات إلى: ' + esc(target.name),
+      bodyHtml:
+        '<div class="sd-alert is-info" style="margin-bottom:0.85rem;">' +
+          '<span>ℹ️</span><div>سيتم استبدال الصلاحيات الفردية للمستخدم <strong>' + esc(target.name) + '</strong> بنسخة مطابقة من صلاحيات المستخدم المصدر، مع تسجيل العملية كاملة في سجل التدقيق.</div>' +
+        '</div>' +
+        '<div class="sd-field">' +
+          '<label class="sd-label"><span class="sd-req">*</span> اختر المستخدم المصدر</label>' +
+          '<select id="sdCopySourceUserSelect" class="form-control">' +
+            sources.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + ' — ' + esc(s.roleName || s.role) + ' (' + ((s.effectivePermissions || []).length) + ' صلاحية)</option>').join('') +
+          '</select>' +
+        '</div>' +
+        '<div id="sdCopyPermErr" style="display:none; margin-top:0.65rem;"></div>',
+      footHtml:
+        '<button type="button" class="btn btn-secondary" onclick="SettingsDashboard.closeModal()">إلغاء</button>' +
+        '<button type="button" class="btn btn-primary" id="sdConfirmCopyPermsBtn">📋 تنفيذ النسخ الآن</button>'
+    });
+    document.getElementById('sdConfirmCopyPermsBtn')?.addEventListener('click', function () {
+      withLoading(this, 'جاري النسخ...', async () => {
+        const srcId = document.getElementById('sdCopySourceUserSelect')?.value || '';
+        const errBox = document.getElementById('sdCopyPermErr');
+        try {
+          const data = await apiJson('/api/admin/users/' + encodeURIComponent(target.id) + '/copy-permissions', {
+            method: 'POST',
+            body: { sourceUserId: srcId }
+          });
+          toast(data.message || 'تم نسخ الصلاحيات بنجاح ✅', 'success');
+          closeModal();
+          await loadUsersAndRoles(true);
+        } catch (err) {
+          if (errBox) {
+            errBox.style.display = 'flex';
+            errBox.className = 'sd-alert is-danger';
+            errBox.innerHTML = '<span>❌</span><div>' + esc(formatArabicError(err)) + '</div>';
+          }
+        }
+      });
     });
   }
 
@@ -1051,7 +1309,7 @@
     if (isEdit && !u) return;
 
     const currentRole = u ? u.role : 'cashier';
-    const selectedPerms = new Set(u && u.useCustomPermissions && Array.isArray(u.effectivePermissions) ? u.effectivePermissions : []);
+    const selectedPerms = new Set(u && Array.isArray(u.effectivePermissions) ? u.effectivePermissions : ((sdState.roles.find(r => r.id === currentRole) || {}).permissions || []));
     const roleOptions = sdState.roles.map(r => `<option value="${esc(r.id)}" ${r.id === currentRole ? 'selected' : ''}>${esc(r.icon || '👤')} ${esc(r.name)}</option>`).join('');
     const minLen = sdState.policy.pinMinLength || 4;
 
@@ -1108,8 +1366,16 @@
           </div>
         </div>
 
+        <div class="sd-perm-copy-box">
+          <span style="font-size:0.8rem; font-weight:700;">📋 نسخ صلاحيات جاهزة من مستخدم آخر:</span>
+          <select id="sdUserModalCopySelect" class="form-control form-control-sm" style="max-width:260px;">
+            <option value="">— اختر مستخدماً للنسخ —</option>
+            ${sdState.users.filter(x => !u || x.id !== u.id).map(x => `<option value="${esc(x.id)}">${esc(x.name)} (${(x.effectivePermissions || []).length} صلاحية)</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.applyCopyFromUserInModal(document.getElementById('sdUserModalCopySelect')?.value, 'userperm')">نسخ إلى الشجرة</button>
+        </div>
         <div id="sdUserCustomPermsWrap" style="display:${u && u.useCustomPermissions ? 'block' : 'none'};">
-          ${renderPermMatrixHtml(selectedPerms, 'userperm')}
+          ${renderPermMatrixHtml(selectedPerms, 'userperm', { previewBoxId: 'sdUserPermPreviewBox' })}
         </div>
         <div id="sdModalUserError" style="display:none; margin-top:0.65rem;"></div>
       `,
@@ -1141,7 +1407,11 @@
 
         try {
           if (isEdit) {
-            await apiJson(`/api/admin/users/${encodeURIComponent(u.id)}`, { method: 'PATCH', body: payload });
+            const saveRes = await apiJson(`/api/admin/users/${encodeURIComponent(u.id)}`, { method: 'PATCH', body: payload });
+            if (window.currentUser && window.currentUser.id === u.id && saveRes && saveRes.user) {
+              window.currentUser = { ...window.currentUser, permissions: saveRes.user.effectivePermissions, role: saveRes.user.role, isSuperAdmin: saveRes.user.isSuperAdmin };
+              if (window.PermissionGuard && typeof window.PermissionGuard.applyToUI === 'function') window.PermissionGuard.applyToUI(window.currentUser);
+            }
             toast('تم تحديث بيانات المستخدم بنجاح ✅', 'success');
           } else {
             await apiJson('/api/admin/users/create', { method: 'POST', body: payload });
@@ -1348,7 +1618,7 @@
           <input type="text" id="sdRoleDesc" class="form-control" value="${esc(r ? (r.description || '') : '')}" placeholder="وصف مختصر لمسؤوليات هذا الدور">
         </div>
         <h4 style="font-size:0.9rem; font-weight:800; margin:0 0 0.65rem;">مصفوفة الصلاحيات</h4>
-        ${renderPermMatrixHtml(selected, 'roleperm')}
+        ${renderPermMatrixHtml(selected, 'roleperm', { previewBoxId: 'sdRolePermPreviewBox' })}
         <div id="sdRoleModalErr" style="display:none; margin-top:0.65rem;"></div>
       `,
       footHtml: `
@@ -2075,9 +2345,17 @@
     toggleUserActive,
     confirmDeleteUser,
     openUserActivityModal,
+    openCopyPermissionsModal,
+    applyCopyFromUserInModal,
     openRoleModal,
     confirmDeleteRole,
     toggleGroupPerms,
+    toggleAllTreePerms,
+    expandCollapsePermTree,
+    filterPermTree,
+    refreshPermCounters,
+    previewPermissionsBeforeSave,
+    applyRBACNavHints,
     loadSessions,
     confirmTerminateSession,
     confirmRevokeAllSessions,
