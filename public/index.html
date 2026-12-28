@@ -94,6 +94,7 @@
   <link rel="stylesheet" href="/css/admin-themes.css?v=14.0.0">
   <link rel="stylesheet" href="/css/checks-manager.css?v=13.0.0">
   <link rel="stylesheet" href="/css/pin-screen.css?v=14.0.0">
+  <link rel="stylesheet" href="/css/settings-dashboard.css?v=1.0.0">
   <link rel="icon" type="image/png" href="/icons/favicon-64x64.png?v=2">
   
   <!-- PWA & Mobile Web App Meta Tags -->
@@ -3945,508 +3946,1262 @@
       </div>
     </div>
 
-    <section id="tab-settings" class="tab-content">
-      <div class="section-page-header">
-        <div class="section-page-title-wrap">
-          <div class="section-page-icon">⚙️</div>
+    <section id="tab-settings" class="tab-content sd-root">
+      <!-- ═══ Top Header Bar ═══ -->
+      <div class="sd-topbar">
+        <div class="sd-topbar-title-group">
+          <div class="sd-topbar-icon">⚙️</div>
           <div>
-            <h2 class="section-page-title">الإعدادات العامة والأمان وتيليجرام</h2>
-            <p class="section-page-sub">تهيئة الشركة، رموز دخول PIN، ربط بوت تيليجرام والنسخ الاحتياطي</p>
+            <h2>لوحة الإعدادات وإدارة النظام</h2>
+            <p>تحكم منظم في بيانات الشركة، بوت Telegram، الإشعارات، الأتمتة، المستخدمين، الأمان، والنسخ الاحتياطي</p>
           </div>
         </div>
-      </div>
-      
-      <!-- Settings Security Header Bar -->
-      <div class="settings-security-bar">
-        <div class="security-status-tag">
-          <span class="status-dot"></span>
-          <span>جلسة الإعدادات مفتوحة ومحمية برمز الدخول</span>
+        <div class="sd-topbar-meta">
+          <span class="sd-meta-pill" id="sdLastUpdatedPill" title="آخر وقت تم فيه حفظ إعدادات النظام">
+            <span>🕒</span>
+            <span id="sdLastUpdatedText">آخر تحديث: —</span>
+          </span>
+          <span class="sd-meta-pill is-dirty" id="sdDirtyHeaderPill" style="display:none;">
+            <span class="sd-dot"></span>
+            <span>تغييرات غير محفوظة</span>
+          </span>
+          <span class="sd-meta-pill is-secure">
+            <span class="sd-dot"></span>
+            <span>جلسة محمية</span>
+          </span>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.requestLockSettings()">
+            <span>🔒</span>
+            <span>قفل الإعدادات</span>
+          </button>
         </div>
-        <button class="btn btn-sm btn-secondary" onclick="lockSettings()">
-          <span>🔒</span>
-          <span>قفل الإعدادات الآن</span>
-        </button>
       </div>
 
-      <div class="grid-2">
-        
-        <!-- Telegram Settings Card -->
-        <div class="card" style="border: 2px solid var(--telegram);">
-          <div class="card-header" style="background: var(--telegram-light); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.25rem 1.5rem;">
-            <h2 class="card-title" style="color: var(--telegram-dark);">
-              <span>✈️</span>
-              <span>ربط وإشعارات بوت تيليجرام (Telegram Bot)</span>
-            </h2>
-          </div>
+      <!-- ═══ Unsaved Changes Warning Bar ═══ -->
+      <div class="sd-dirty-bar" id="sdDirtyBar" role="status" aria-live="polite">
+        <div>
+          <span>⚠️</span>
+          <span id="sdDirtyText">لديك تعديلات غير محفوظة في هذا القسم. احفظها قبل المغادرة حتى لا تُفقد.</span>
+        </div>
+        <div class="sd-dirty-bar-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.discardDirtyChanges()">تجاهل التغييرات</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="SettingsDashboard.saveActiveSection()">💾 حفظ الآن</button>
+        </div>
+      </div>
 
-          <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
-            عند حفظ الفاتورة، يُرسل النظام تلقائياً رسالة تحتوي على اسم الموظف، اسم الزبون، المنتجات، إجمالي الفاتورة، تفاصيل الأقساط وصافي الأرباح إلى هذا الحساب فوراً.
-          </p>
-
-          <div class="form-group">
-            <label class="form-label" for="cfgTelegramBotToken">
-              <span class="req">*</span> رمز البوت (Bot Token):
-            </label>
-            <input type="text" id="cfgTelegramBotToken" class="form-control" placeholder="1234567890:ABCdefGhIJKlmNoPQRstuVWxYZ">
-            <div class="input-hint">يتم الحصول عليه من بوت @BotFather على تيليجرام</div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="cfgTelegramChatId">
-              <span class="req">*</span> معرف المحادثة (Chat ID):
-            </label>
-            <input type="text" id="cfgTelegramChatId" class="form-control" placeholder="مثال: 987654321 أو -100xxxxxxxx">
-            <div class="input-hint">معرف حسابك الشخصي أو معرف مجموعة تيليجرام الخاصة بالإدارة</div>
-          </div>
-
-          <div style="display: flex; gap: 0.75rem; margin-top: 1.5rem; flex-wrap: wrap;">
-            <button type="button" class="btn btn-telegram" style="flex: 1; min-width: 200px;" onclick="testTelegramConnection()">
-              <span>🚀</span>
-              <span>فحص الاتصال وإرسال تجربة</span>
-            </button>
-            <button type="button" class="btn btn-primary" style="flex: 1; min-width: 200px;" onclick="saveCompanySettings()">
-              <span>💾</span>
-              <span>حفظ إعدادات تيليجرام</span>
+      <!-- ═══ 2-Column RTL Workspace ═══ -->
+      <div class="sd-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="sd-nav" aria-label="أقسام الإعدادات">
+          <div class="sd-nav-group">
+            <div class="sd-nav-group-label">الأساسيات</div>
+            <button type="button" class="sd-nav-item is-active" data-sd-section="general" onclick="SettingsDashboard.switchSection('general')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">🏢</span>
+                <span class="sd-nav-item-label">الإعدادات العامة</span>
+              </span>
+              <span class="sd-nav-indicators"><span class="sd-nav-dirty-dot"></span></span>
             </button>
           </div>
-        </div>
 
-        <!-- ─── بطاقة إدارة المستخدمين والصلاحيات وقفل PIN ─── -->
-        <div class="card" style="margin-bottom:1.5rem; border:1.5px solid #cbd5e1; border-radius: 14px; overflow: hidden;">
-          <div class="card-header" style="background:linear-gradient(135deg, #1e293b, #0f172a); color: white;">
-            <div style="display:flex; align-items:center; gap:0.6rem;">
-              <span style="font-size:1.3rem;">🔐</span>
-              <div>
-                <h2 class="card-title" style="color: white; margin:0;">إدارة المستخدمين ورموز PIN والصلاحيات</h2>
-                <div style="font-size:0.78rem; color:#94a3b8;">تحديد الرموز السرية لكل مستخدم والتحكم في ظهور الأرباح والإحصائيات</div>
-              </div>
-            </div>
-            <span class="badge" id="pinSettingsStatusBadge" style="background:#059669; color:white;">قفل PIN مفعّل</span>
+          <div class="sd-nav-group">
+            <div class="sd-nav-group-label">الاتصالات والأتمتة</div>
+            <button type="button" class="sd-nav-item" data-sd-section="telegram" onclick="SettingsDashboard.switchSection('telegram')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">✈️</span>
+                <span class="sd-nav-item-label">Telegram Bot</span>
+              </span>
+              <span class="sd-nav-indicators">
+                <span class="sd-nav-dirty-dot"></span>
+                <span class="sd-nav-badge" id="sdNavBadgeTelegram">—</span>
+              </span>
+            </button>
+            <button type="button" class="sd-nav-item" data-sd-section="notifications" onclick="SettingsDashboard.switchSection('notifications')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">🔔</span>
+                <span class="sd-nav-item-label">الإشعارات والرسائل</span>
+              </span>
+              <span class="sd-nav-indicators"><span class="sd-nav-dirty-dot"></span></span>
+            </button>
+            <button type="button" class="sd-nav-item" data-sd-section="automation" onclick="SettingsDashboard.switchSection('automation')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">⏱️</span>
+                <span class="sd-nav-item-label">الأتمتة والمهام</span>
+              </span>
+              <span class="sd-nav-indicators"><span class="sd-nav-dirty-dot"></span></span>
+            </button>
+            <button type="button" class="sd-nav-item" data-sd-section="integrations" onclick="SettingsDashboard.switchSection('integrations')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">🔗</span>
+                <span class="sd-nav-item-label">التكاملات الخارجية</span>
+              </span>
+              <span class="sd-nav-indicators"><span class="sd-nav-dirty-dot"></span></span>
+            </button>
           </div>
 
-          <div style="padding:1.25rem;">
-            <!-- تفعيل / تعطيل القفل العام -->
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 0.75rem;">
-              <div>
-                <strong>طلب رمز PIN عند فتح الموقع</strong>
-                <div style="font-size: 0.8rem; color: var(--text-muted);">يقفل الشاشة عند الفتح لحماية بيانات المعرض</div>
-              </div>
-              <label class="switch-toggle-wrap">
-                <input type="checkbox" id="chkPinLockEnabled" checked onchange="handlePinLockToggle(this.checked)">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-
-            <!-- تفعيل / تعطيل قفل الأجهزة المعتمدة -->
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: #fefce8; border: 1.5px solid #fde047; border-radius: 10px; margin-bottom: 1.25rem;">
-              <div>
-                <strong>🛡️ منع تسجيل دخول أي جهاز جديد إلا بموافقة المدير</strong>
-                <div style="font-size: 0.8rem; color: #854d0e;">عند دخول جهاز جديد يُقفل فوراً ويصلك تنبيه تيليجرام مع إمكانية اعتماده أو حظره أو طرد أي جهاز لحظياً</div>
-              </div>
-              <label class="switch-toggle-wrap">
-                <input type="checkbox" id="chkDeviceLockEnabled" checked>
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-
-            <!-- إدارة حسابات الموظفين المتعددة -->
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
-              <div>
-                <h4 style="margin:0; font-size:0.95rem; font-weight:800;">👥 حسابات ورموز الموظفين (Multi-Employee PINs)</h4>
-                <div style="font-size:0.78rem; color:#64748b;">لكل موظف رمز PIN خاص (4 إلى 6 أرقام) وتُسجّل الفواتير والسندات والجرد باسمه تلقائياً</div>
-              </div>
-              <button type="button" class="btn btn-sm btn-success" onclick="addSecurityUserRow()">
-                ➕ إضافة موظف جديد
-              </button>
-            </div>
-
-            <div id="securityUsersListContainer" style="display:flex; flex-direction:column; gap:0.65rem; margin-bottom:1.1rem;">
-              <!-- يتم رسم بطاقات الموظفين ديناميكياً -->
-            </div>
-
-            <!-- حقول مخفية للتوافق -->
-            <input type="hidden" id="adminPinInput">
-            <input type="hidden" id="cashierPinInput">
-
-            <!-- خيار إخفاء الأرباح عن الكاشير -->
-            <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; background: #eff6ff; padding: 0.75rem 1rem; border-radius: 10px; border: 1px solid #bfdbfe;">
-              <input type="checkbox" id="chkHideCostsFromCashier" checked style="width: 18px; height: 18px;">
-              <label for="chkHideCostsFromCashier" style="margin: 0; font-size: 0.88rem; font-weight: 700; color: #1e40af; cursor: pointer;">
-                إخفاء رأس المال وأسعار التكلفة وصافي الأرباح والإحصائيات تلقائياً عن الكاشير وموظف الجرد
-              </label>
-            </div>
-
-            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary" onclick="saveUserSecuritySettings()">
-                <span>💾</span>
-                <span>حفظ حسابات الموظفين والصلاحيات</span>
-              </button>
-              <button type="button" class="btn btn-secondary" onclick="lockAppScreen()">
-                <span>🔒</span>
-                <span>قفل الشاشة وتجربة الرموز الآن</span>
-              </button>
-            </div>
-            <div id="pinSettingsAlertMsg" style="display:none; margin-top:0.85rem; padding:0.65rem 1rem; border-radius:8px; font-size:0.86rem; font-weight:700;"></div>
+          <div class="sd-nav-group">
+            <div class="sd-nav-group-label">المستخدمون والأمان</div>
+            <button type="button" class="sd-nav-item" data-sd-section="users" onclick="SettingsDashboard.switchSection('users')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">👥</span>
+                <span class="sd-nav-item-label">المستخدمون والصلاحيات</span>
+              </span>
+              <span class="sd-nav-indicators">
+                <span class="sd-nav-badge" id="sdNavBadgeUsers">—</span>
+              </span>
+            </button>
+            <button type="button" class="sd-nav-item" data-sd-section="security" onclick="SettingsDashboard.switchSection('security')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">🛡️</span>
+                <span class="sd-nav-item-label">مركز الأمان</span>
+              </span>
+              <span class="sd-nav-indicators">
+                <span class="sd-nav-dirty-dot"></span>
+                <span class="sd-nav-badge" id="sdNavBadgeDevices">—</span>
+              </span>
+            </button>
           </div>
-        </div>
 
-        <!-- ======================================================= -->
-        <!-- بطاقة: مركز الأمان والأجهزة الموثوقة (Security Center) -->
-        <!-- ======================================================= -->
-        <div class="card" id="trustedDevicesCard" style="grid-column: 1 / -1; border: 2px solid #0f172a;">
-          <div class="card-header" style="background: linear-gradient(135deg, #0f172a, #1e293b); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
-            <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
-              <h2 class="card-title" style="color:#fff; margin:0;">
-                <span>🛡️</span>
-                <span>مركز الأمان والأجهزة الموثوقة (Security Center)</span>
-              </h2>
-              <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
-                <button type="button" class="btn btn-xs" style="background:#0ea5e9; color:#fff; font-weight:800;" onclick="setupTelegramWebhookNow()">
-                  🤖 تفعيل أزرار Telegram Webhook
+          <div class="sd-nav-group">
+            <div class="sd-nav-group-label">البيانات والنظام</div>
+            <button type="button" class="sd-nav-item" data-sd-section="backups" onclick="SettingsDashboard.switchSection('backups')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">☁️</span>
+                <span class="sd-nav-item-label">النسخ الاحتياطي</span>
+              </span>
+              <span class="sd-nav-indicators">
+                <span class="sd-nav-badge" id="sdNavBadgeBackups">—</span>
+              </span>
+            </button>
+            <button type="button" class="sd-nav-item" data-sd-section="advanced" onclick="SettingsDashboard.switchSection('advanced')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">🧩</span>
+                <span class="sd-nav-item-label">إعدادات متقدمة</span>
+              </span>
+              <span class="sd-nav-indicators"></span>
+            </button>
+            <button type="button" class="sd-nav-item" data-sd-section="audit" onclick="SettingsDashboard.switchSection('audit')">
+              <span class="sd-nav-item-main">
+                <span class="sd-nav-item-icon">📜</span>
+                <span class="sd-nav-item-label">سجل العمليات</span>
+              </span>
+              <span class="sd-nav-indicators"></span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Main Active Section Content -->
+        <div class="sd-content">
+
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 1. الإعدادات العامة (General)                    -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section is-active" id="sd-section-general" data-sd-panel="general">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>🏢</span><span>الإعدادات العامة</span></h2>
+                <p>هوية الشركة، الشعار الرسمي، بيانات التواصل، العملة الافتراضية، ونص ذيل الفاتورة المطبوعة.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveGeneralSettings" onclick="SettingsDashboard.saveGeneralSettings(this)">
+                  <span>💾</span><span>حفظ الإعدادات العامة</span>
                 </button>
-                <button type="button" class="btn btn-xs" style="background:#f59e0b; color:#0f172a; font-weight:800;" onclick="kickAllOtherDevicesNow()">
-                  🚪 إنهاء جلسات الأخرى
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">هوية الشركة وبيانات الفاتورة</h3>
+                  <p class="sd-card-desc">تظهر هذه البيانات في أعلى لوحة التحكم والمتجر الإلكتروني والفواتير والسندات المطبوعة.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-field">
+                  <label class="sd-label" for="cfgCompanyLogo">شعار الشركة الرسمي</label>
+                  <div class="sd-logo-preview-row">
+                    <div class="sd-logo-preview" id="sdCompanyLogoPreview">
+                      <img src="/images/company-logo.png?v=2" alt="شعار الشركة">
+                    </div>
+                    <div style="flex:1; min-width:220px;">
+                      <div class="sd-input-group">
+                        <input type="text" id="cfgCompanyLogo" class="form-control" data-sd-dirty-group="general" placeholder="https://... أو /uploads/..." oninput="SettingsDashboard.updateLogoPreview(this.value)">
+                        <input type="file" id="companyLogoFileInput" accept="image/*" style="display:none;" onchange="uploadStoreImage(this, 'cfgCompanyLogo'); setTimeout(()=>SettingsDashboard.updateLogoPreview(), 600);">
+                        <button type="button" class="btn btn-secondary" onclick="document.getElementById('companyLogoFileInput').click()" style="white-space:nowrap;">
+                          <span>📁</span><span>رفع شعار</span>
+                        </button>
+                      </div>
+                      <span class="sd-hint">ارفع صورة شعار واضحة (PNG أو WebP أو JPG) أو أدخل رابط الصورة مباشرة.</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="sd-grid-2">
+                  <div class="sd-field">
+                    <label class="sd-label" for="cfgCompanyName">اسم الشركة أو المتجر</label>
+                    <input type="text" id="cfgCompanyName" class="form-control" data-sd-dirty-group="general" placeholder="اسم الشركة أو المتجر">
+                  </div>
+                  <div class="sd-field">
+                    <label class="sd-label" for="cfgCurrency">
+                      <span>العملة الافتراضية</span>
+                      <span class="sd-tip" tabindex="0" data-tip="تُستخدم في عرض الأسعار والفواتير والإحصائيات داخل لوحة التحكم والكتالوج.">؟</span>
+                    </label>
+                    <select id="cfgCurrency" class="form-control" data-sd-dirty-group="general">
+                      <option value="شيكل">شيكل (₪)</option>
+                      <option value="دولار">دولار ($)</option>
+                      <option value="دينار">دينار أردني (JD)</option>
+                      <option value="ريال">ريال سعودي (SAR)</option>
+                      <option value="درهم">درهم إماراتي (AED)</option>
+                      <option value="جنيه">جنيه مصري (EGP)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="sd-grid-2">
+                  <div class="sd-field">
+                    <label class="sd-label" for="cfgCompanyPhone">رقم هاتف الشركة</label>
+                    <input type="text" id="cfgCompanyPhone" class="form-control" data-sd-dirty-group="general" placeholder="رقم الهاتف">
+                  </div>
+                  <div class="sd-field">
+                    <label class="sd-label" for="cfgCompanyAddress">عنوان الشركة / الفرع</label>
+                    <input type="text" id="cfgCompanyAddress" class="form-control" data-sd-dirty-group="general" placeholder="العنوان">
+                  </div>
+                </div>
+
+                <div class="sd-field">
+                  <label class="sd-label" for="cfgInvoiceFooter">نص ذيل الفاتورة المطبوعة</label>
+                  <input type="text" id="cfgInvoiceFooter" class="form-control" data-sd-dirty-group="general" value="شكراً لتعاملكم معنا - بضاعة الشركة مكفولة حسب شروط الضمان" placeholder="عبارة ختامية تظهر أسفل الفاتورة">
+                  <span class="sd-hint">تظهر هذه الملاحظة أسفل كل فاتورة مطبوعة أو مُصدّرة كملف PDF.</span>
+                </div>
+              </div>
+              <div class="sd-card-footer">
+                <span class="sd-footer-hint">تُحفظ التغييرات في قاعدة البيانات وتُطبّق فوراً على جميع المستخدمين.</span>
+                <div class="sd-footer-actions">
+                  <button type="button" class="btn btn-primary" onclick="SettingsDashboard.saveGeneralSettings(this)">
+                    <span>💾</span><span>حفظ الإعدادات العامة</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">🎨 تخصيص المظهر والعرض المحلي</h3>
+                  <p class="sd-card-desc">إعدادات الواجهة المحفوظة محلياً لهذا الجهاز فقط (الألوان، حجم الخط، استدارة الحواف، الأقسام الظاهرة).</p>
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="if(typeof openDisplaySettings==='function') openDisplaySettings();">
+                  <span>🎨</span><span>فتح تخصيص العرض</span>
                 </button>
-                <button type="button" class="btn btn-xs" style="background:#ef4444; color:#fff; font-weight:800;" onclick="revokeAllDevicesNow(false)">
-                  🚫 إلغاء الثقة بكل الأخرى
-                </button>
-                <button type="button" class="btn btn-xs btn-secondary" onclick="loadTrustedDevices(true)">
-                  🔄 تحديث
-                </button>
+              </div>
+              <div class="sd-card-body">
+                <p class="sd-hint" style="margin:0; font-size:0.84rem;">
+                  تغييرات الثيم والخط وحجم الشاشة لا تؤثر على بقية الموظفين وتُحفظ داخل المتصفح الحالي فقط، ويمكنك تعديلها في أي وقت من الزر أعلاه.
+                </p>
               </div>
             </div>
           </div>
 
-          <!-- ملخص حالات الأجهزة (KPIs) -->
-          <div id="securityCenterSummary" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(115px, 1fr)); gap:0.6rem; margin-bottom:1rem;"></div>
-
-          <!-- فلاتر الحالة -->
-          <div id="securityCenterFilters" style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.9rem;">
-            <button type="button" class="btn btn-xs btn-primary" data-dev-filter="all" onclick="setSecurityDeviceFilter('all')">الكل</button>
-            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="pending" onclick="setSecurityDeviceFilter('pending')">⏳ معلّقة</button>
-            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="approved" onclick="setSecurityDeviceFilter('approved')">✅ موثوقة</button>
-            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="rejected" onclick="setSecurityDeviceFilter('rejected')">⛔ مرفوضة</button>
-            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="revoked" onclick="setSecurityDeviceFilter('revoked')">🚫 ملغاة</button>
-            <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="expired" onclick="setSecurityDeviceFilter('expired')">⏱️ منتهية</button>
-          </div>
-
-          <div id="trustedDevicesListContainer">
-            <div style="text-align:center; padding:1.25rem; color:#64748b;">جاري تحميل قائمة الأجهزة الموثوقة...</div>
-          </div>
-
-          <!-- إعدادات سياسة الأمان والجلسات و Telegram User ID -->
-          <div style="margin-top:1.1rem; padding:0.95rem; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px;">
-            <h4 style="margin:0 0 0.7rem; font-size:0.9rem; font-weight:800; color:#0f172a;">⚙️ سياسات الجلسات والتحقق عبر Telegram</h4>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.65rem;">
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 2. إعدادات Telegram Bot                         -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-telegram" data-sd-panel="telegram">
+            <div class="sd-section-head">
               <div>
-                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">Telegram User IDs المصرح لها (بفاصلة)</label>
-                <input type="text" id="secTelegramAllowedUserIds" class="form-control form-control-sm" placeholder="مثال: 123456789">
+                <h2><span>✈️</span><span>إعدادات Telegram Bot</span></h2>
+                <p>ربط بوت تيليجرام الرسمي لإرسال الفواتير والتنبيهات والنسخ الاحتياطية وطلبات اعتماد الأجهزة الجديدة.</p>
               </div>
-              <div>
-                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">مهلة الخمول للجلسة (دقيقة)</label>
-                <input type="number" id="secSessionIdleMinutes" class="form-control form-control-sm" min="5" max="240" value="30">
-              </div>
-              <div>
-                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">المدة المطلقة للجلسة (ساعة)</label>
-                <input type="number" id="secSessionAbsHours" class="form-control form-control-sm" min="1" max="72" value="12">
-              </div>
-              <div>
-                <label style="font-size:0.74rem; color:#475569; font-weight:700; display:block; margin-bottom:0.2rem;">صلاحية طلب الموافقة (دقيقة)</label>
-                <input type="number" id="secApprovalExpiryMinutes" class="form-control form-control-sm" min="2" max="120" value="15">
+              <div class="sd-section-actions">
+                <span class="sd-badge is-neutral" id="sdTelegramStatusBadge">جاري الفحص...</span>
               </div>
             </div>
-            <div id="securityStorageModeBadge" style="margin-top:0.65rem; font-size:0.74rem; color:#475569;"></div>
+
+            <div class="sd-alert is-info" id="sdTelegramStatusBox">
+              <span>ℹ️</span>
+              <div>عند حفظ الفاتورة أو وصول طلب موافقة جهاز جديد أو تشغيل النسخ الاحتياطي، يعتمد النظام على بيانات الربط أدناه. رمز البوت سري ولا يُعرض لغير المخوّلين.</div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">بيانات ربط البوت والصلاحيات</h3>
+                  <p class="sd-card-desc">يتم جلب الرمز من @BotFather ومعرّف المحادثة من @userinfobot.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-field">
+                  <label class="sd-label" for="cfgTelegramBotToken">
+                    <span class="sd-req">*</span>
+                    <span>رمز البوت (Bot Token)</span>
+                    <span class="sd-tip" tabindex="0" data-tip="إذا كان الرمز محفوظاً مسبقاً ومخفياً، اترك الحقل فارغاً عند تعديل Chat ID فقط حتى لا يُمسح الرمز الحالي.">؟</span>
+                  </label>
+                  <div class="sd-input-group">
+                    <input type="password" id="cfgTelegramBotToken" class="form-control" data-sd-dirty-group="telegram" placeholder="1234567890:ABCdefGhIJKlmNoPQRstuVWxYZ" autocomplete="new-password" style="direction:ltr; text-align:left;">
+                    <button type="button" class="btn btn-secondary" onclick="SettingsDashboard.toggleSecretInput('cfgTelegramBotToken', this)" title="إظهار / إخفاء الرمز">👁️</button>
+                  </div>
+                  <span class="sd-hint" id="sdTelegramTokenHint">يتم الحصول عليه من بوت <strong>@BotFather</strong> على تيليجرام.</span>
+                </div>
+
+                <div class="sd-grid-2">
+                  <div class="sd-field">
+                    <label class="sd-label" for="cfgTelegramChatId">
+                      <span class="sd-req">*</span>
+                      <span>معرّف المحادثة (Chat ID)</span>
+                      <span class="sd-tip" tabindex="0" data-tip="معرف حسابك الشخصي أو معرف مجموعة الإدارة (يبدأ عادةً بـ -100 للمجموعات).">؟</span>
+                    </label>
+                    <input type="text" id="cfgTelegramChatId" class="form-control" data-sd-dirty-group="telegram" placeholder="مثال: 987654321 أو -100xxxxxxxx" style="direction:ltr; text-align:left;">
+                  </div>
+                  <div class="sd-field">
+                    <label class="sd-label" for="secTelegramAllowedUserIds">
+                      <span>معرّفات المستخدمين المصرح لهم (User IDs)</span>
+                      <span class="sd-tip" tabindex="0" data-tip="أرقام حسابات تيليجرام المسموح لها بالضغط على أزرار اعتماد أو رفض الأجهزة الجديدة داخل تيليجرام. افصل بينها بفاصلة.">؟</span>
+                    </label>
+                    <input type="text" id="secTelegramAllowedUserIds" class="form-control" data-sd-dirty-group="telegram" placeholder="مثال: 123456789, 987654321" style="direction:ltr; text-align:left;">
+                  </div>
+                </div>
+              </div>
+              <div class="sd-card-footer">
+                <div class="sd-footer-actions">
+                  <button type="button" class="btn btn-telegram" id="btnTestTelegram" onclick="SettingsDashboard.testTelegram(this)">
+                    <span>🚀</span><span>فحص الاتصال وإرسال تجربة</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary" id="btnSetupWebhook" onclick="SettingsDashboard.setupWebhook(this)">
+                    <span>🤖</span><span>تفعيل أزرار Webhook</span>
+                  </button>
+                </div>
+                <div class="sd-footer-actions">
+                  <button type="button" class="btn btn-primary" id="btnSaveTelegramSettings" onclick="SettingsDashboard.saveTelegramSettings(this)">
+                    <span>💾</span><span>حفظ إعدادات Telegram</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <details class="sd-accordion">
+              <summary>📖 دليل سريع: كيف تجهز بوت تيليجرام في دقيقتين؟</summary>
+              <div class="sd-accordion-body">
+                <ol style="padding-right:1.3rem; margin:0; line-height:1.9;">
+                  <li>افتح تطبيق تيليجرام وابحث عن الحساب الرسمي: <strong>@BotFather</strong></li>
+                  <li>أرسل له الأمر <code>/newbot</code> ثم اكتب اسماً للبوت، ثم معرّفاً ينتهي بكلمة <code>bot</code>.</li>
+                  <li>انسخ رمز <strong>HTTP API Token</strong> وضعه في حقل <strong>رمز البوت</strong> أعلاه.</li>
+                  <li>لمعرفة <strong>Chat ID</strong> الخاص بك: ابحث عن <strong>@userinfobot</strong> واضغط Start لتحصل على رقم الـ Id فوراً.</li>
+                  <li><strong>ملاحظة مهمة:</strong> افتح البوت الذي أنشأته واضغط <strong>Start</strong> لمرة واحدة ليُسمح له بإرسال الرسائل إليك.</li>
+                  <li>اضغط <strong>فحص الاتصال وإرسال تجربة</strong> ثم اضغط <strong>تفعيل أزرار Webhook</strong> لاعتماد الأجهزة من داخل تيليجرام مباشرة.</li>
+                </ol>
+              </div>
+            </details>
           </div>
 
-          <!-- توثيق حدود تخزين مفاتيح المتصفح بشفافية -->
-          <div style="margin-top:0.85rem; padding:0.75rem 0.9rem; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; font-size:0.77rem; color:#78350f; line-height:1.7;">
-            <strong>ℹ️ ملاحظة أمنية شفافة حول هوية المتصفح:</strong>
-            يستخدم النظام مفاتيح <code>ECDSA P-256</code> غير قابلة للاستخراج (<code>non-extractable CryptoKey</code>) مخزنة في <code>IndexedDB</code>، ولا يعتمد على IP أو MAC Address. هذه الهوية خاصة بملف المتصفح وليست هوية عتاد مادية غير قابلة للاستنساخ على مستوى نظام التشغيل؛ عند مسح بيانات المتصفح أو استخدام متصفح آخر يجب اعتماد الجهاز مجدداً عبر Telegram.
-          </div>
-        </div>
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 3. الإشعارات والرسائل (Notifications)           -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-notifications" data-sd-panel="notifications">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>🔔</span><span>الإشعارات والرسائل</span></h2>
+                <p>إدارة تفضيلات التنبيهات التلقائية وإرسال التقارير الفورية عبر قناة Telegram.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveNotifications" onclick="SettingsDashboard.saveNotificationSettings(this)">
+                  <span>💾</span><span>حفظ تفضيلات الإشعارات</span>
+                </button>
+              </div>
+            </div>
 
-        <!-- ======================================================= -->
-        <!-- بطاقة: لوحة مراقبة حالة المزامنة مع ShamelSyncPro -->
-        <!-- ======================================================= -->
-        <div class="card" id="syncMonitorCard" style="grid-column: 1 / -1; border: 2px solid #059669;">
-          <div class="card-header" style="background: linear-gradient(135deg, #047857, #059669); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
-            <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
-              <h2 class="card-title" style="color:#fff; margin:0;">
-                <span>📡</span>
-                <span>لوحة مراقبة حالة المزامنة مع ShamelSyncPro</span>
-              </h2>
-              <button type="button" class="btn btn-xs" style="background:#fff; color:#047857; font-weight:800;" onclick="loadSyncMonitor(true)">
-                🔄 فحص المزامنة من السحابة
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">تفضيلات التنبيهات الفورية</h3>
+                  <p class="sd-card-desc">تحكّم في الأحداث التي تُرسل عنها إشعارات تلقائية إلى الإدارة.</p>
+                </div>
+                <span class="sd-badge is-neutral" id="sdNotifChannelBadge">قناة Telegram</span>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-toggle-list">
+                  <div class="sd-toggle-row">
+                    <div class="sd-toggle-info">
+                      <strong>🛍️ إشعارات طلبات المتجر الجديدة</strong>
+                      <span>إرسال تنبيه فوري عند تسجيل طلب جديد من المتجر الإلكتروني مع تفاصيل الزبون والمبلغ.</span>
+                    </div>
+                    <label class="switch-toggle-wrap">
+                      <input type="checkbox" id="chkNotifyOnNewOrder" data-sd-dirty-group="notifications" checked>
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="sd-toggle-row">
+                    <div class="sd-toggle-info">
+                      <strong>📉 إشعارات انخفاض المخزون</strong>
+                      <span>تفعيل تنبيهات الأصناف التي وصلت كميتها للحد الأدنى (قطعة واحدة أو أقل) لمتابعة إعادة التزويد.</span>
+                    </div>
+                    <label class="switch-toggle-wrap">
+                      <input type="checkbox" id="chkNotifyOnLowStock" data-sd-dirty-group="notifications" checked>
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div class="sd-card-footer">
+                <span class="sd-footer-hint">تتطلب الرسائل التلقائية اتصال بوت Telegram مهيأً بنجاح.</span>
+                <div class="sd-footer-actions">
+                  <button type="button" class="btn btn-primary" onclick="SettingsDashboard.saveNotificationSettings(this)">
+                    <span>💾</span><span>حفظ التفضيلات</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">إرسال التقارير الفورية عبر Telegram</h3>
+                  <p class="sd-card-desc">إرسال ملخص مباشر الآن لحساب Telegram المربوط دون انتظار.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-grid-2">
+                  <div class="sd-service-item">
+                    <div class="sd-service-head">
+                      <span class="sd-service-name">📊 الملخص اليومي للمبيعات</span>
+                      <span class="sd-badge is-info">فوري</span>
+                    </div>
+                    <p class="sd-service-desc">يتضمن عدد وإجمالي فواتير اليوم، سندات القبض، الطلبات المعلّقة، والأصناف منخفضة المخزون.</p>
+                    <div style="margin-top:0.35rem;">
+                      <button type="button" class="btn btn-sm btn-telegram" id="btnSendDailySummary" onclick="SettingsDashboard.sendDailySummaryTelegram(this)">
+                        <span>✈️</span><span>إرسال الملخص اليومي الآن</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="sd-service-item">
+                    <div class="sd-service-head">
+                      <span class="sd-service-name">🧾 تقرير الشيكات المستحقة</span>
+                      <span class="sd-badge is-warning">خلال 7 أيام</span>
+                    </div>
+                    <p class="sd-service-desc">يرسل قائمة الشيكات المتأخرة والمستحقة خلال الأسبوع القادم مرتّبة حسب تاريخ الاستحقاق.</p>
+                    <div style="margin-top:0.35rem;">
+                      <button type="button" class="btn btn-sm btn-telegram" id="btnSendChecksDue" onclick="SettingsDashboard.sendChecksDueTelegram(this)">
+                        <span>✈️</span><span>إرسال تقرير الشيكات الآن</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div id="sdNotifDispatchResult" style="display:none; margin-top:0.85rem;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 4. الأتمتة والمهام التلقائية (Automation)        -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-automation" data-sd-panel="automation">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>⏱️</span><span>الأتمتة والمهام التلقائية</span></h2>
+                <p>التحكم في سياسة النسخ الاحتياطي التلقائي ومراقبة المهام الخلفية المجدولة داخل الخادم.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.loadSystemInfo(true)">
+                  <span>🔄</span><span>تحديث الحالة</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnSaveAutomation" onclick="SettingsDashboard.saveAutomationSettings(this)">
+                  <span>💾</span><span>حفظ إعدادات الأتمتة</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">النسخ الاحتياطي التلقائي اليومي</h3>
+                  <p class="sd-card-desc">ضبط أخذ نسخة كاملة تلقائياً كل 24 ساعة وتوجيهها إلى Telegram.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-toggle-list">
+                  <div class="sd-toggle-row">
+                    <div class="sd-toggle-info">
+                      <strong>💾 تفعيل النسخ الاحتياطي التلقائي اليومي</strong>
+                      <span>يقوم النظام تلقائياً بإنشاء ملف نسخة احتياطية كاملة (JSON) كل 24 ساعة.</span>
+                    </div>
+                    <label class="switch-toggle-wrap">
+                      <input type="checkbox" id="chkAutoBackupEnabled" data-sd-dirty-group="automation" checked>
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="sd-toggle-row">
+                    <div class="sd-toggle-info">
+                      <strong>✈️ إرسال النسخة التلقائية إلى Telegram</strong>
+                      <span>إرسال النسخة اليومية تلقائياً إلى محادثة الإدارة لحفظ نسخة سحابية إضافية خارج الخادم.</span>
+                    </div>
+                    <label class="switch-toggle-wrap">
+                      <input type="checkbox" id="chkAutoBackupSendTelegram" data-sd-dirty-group="automation" checked>
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div class="sd-card-footer">
+                <span class="sd-footer-hint">تُطبّق الإعدادات في الدورة التالية دون إعادة تشغيل الخادم.</span>
+                <div class="sd-footer-actions">
+                  <button type="button" class="btn btn-primary" onclick="SettingsDashboard.saveAutomationSettings(this)">
+                    <span>💾</span><span>حفظ إعدادات الأتمتة</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">المهام الخلفية المجدولة في النظام</h3>
+                  <p class="sd-card-desc">عرض للقراءة فقط لحالة وجدولة المهام التشغيلية الفعلية على الخادم.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-grid-3" id="sdAutomationJobsGrid">
+                  <div class="sd-empty" style="grid-column:1/-1;">جاري قراءة حالة المهام المجدولة...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 5. الاتصال والتكاملات الخارجية (Integrations)   -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-integrations" data-sd-panel="integrations">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>🔗</span><span>الاتصال والتكاملات الخارجية</span></h2>
+                <p>إعداد رابط المعاينة المستقل للزبائن ومراقبة حالة الاتصال بالخدمات السحابية والمزامنة مع ShamelSyncPro.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.refreshIntegrations()">
+                  <span>🔄</span><span>فحص الخدمات والمزامنة</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">حالة اتصال الخدمات الخارجية</h3>
+                  <p class="sd-card-desc">ملخص فوري لحالة الربط الفعلي مع الخدمات المرتبطة بالنظام.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-grid-2" id="sdExternalServicesGrid">
+                  <div class="sd-empty" style="grid-column:1/-1;">جاري فحص الخدمات الخارجية...</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">🌐 رابط خدمة المعاينة المستقل للزبائن (Render Preview Domain)</h3>
+                  <p class="sd-card-desc">فصل روابط مشاركة الأصناف والفواتير والسندات عن رابط الإدارة الرئيسي لزيادة الأمان.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-field">
+                  <label class="sd-label" for="cfgPreviewBaseUrl">
+                    <span>نطاق خدمة المعاينة</span>
+                    <span class="sd-tip" tabindex="0" data-tip="عند ترك الحقل فارغاً سيتم استخدام رابط المتجر الافتراضي في جميع روابط المشاركة.">؟</span>
+                  </label>
+                  <input type="url" id="cfgPreviewBaseUrl" class="form-control" data-sd-dirty-group="integrations" placeholder="مثال: https://aboramez.ramez.pro" style="direction:ltr; text-align:left;">
+                  <span class="sd-hint">🔒 عند وضع رابط خدمة Render المنفصلة هنا، تُنشأ جميع روابط المشاركة (أصناف، فواتير، سندات، كشوفات) على ذلك الرابط لحماية رابط الإدارة الأصلي.</span>
+                </div>
+              </div>
+              <div class="sd-card-footer">
+                <span class="sd-footer-hint">اتركه فارغاً لاستخدام الرابط الافتراضي للمتجر.</span>
+                <div class="sd-footer-actions">
+                  <button type="button" class="btn btn-primary" id="btnSaveIntegrations" onclick="SettingsDashboard.saveIntegrationSettings(this)">
+                    <span>💾</span><span>حفظ رابط المعاينة</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sd-card" id="syncMonitorCard">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">📡 لوحة مراقبة حالة المزامنة مع ShamelSyncPro</h3>
+                  <p class="sd-card-desc">توقيت آخر مزامنة وإحصائيات آخر دفعة لكل قناة من قنوات البيانات.</p>
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="loadSyncMonitor(true)">
+                  <span>🔄</span><span>فحص المزامنة من السحابة</span>
+                </button>
+              </div>
+              <div class="sd-card-body">
+                <div id="syncMonitorGrid" class="sd-grid-2">
+                  <div class="sd-empty" style="grid-column:1/-1;">جاري قراءة حالة المزامنة...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 6. إدارة المستخدمين والصلاحيات (Users & RBAC)   -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-users" data-sd-panel="users">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>👥</span><span>إدارة المستخدمين والصلاحيات (RBAC)</span></h2>
+                <p>إدارة حسابات الموظفين ورموز PIN المشفّرة، الأدوار الأساسية والمخصصة، ومصفوفة الصلاحيات الدقيقة.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.loadUsersAndRoles(true)">
+                  <span>🔄</span><span>تحديث</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnAddNewUser" onclick="SettingsDashboard.openUserModal(null)">
+                  <span>➕</span><span>إضافة مستخدم</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sd-tabs" role="tablist">
+              <button type="button" class="sd-tab-btn is-active" data-sd-subtab-group="users" data-sd-subtab="users-list" onclick="SettingsDashboard.switchSubTab('users', 'users-list')">
+                <span>👥</span><span>المستخدمون</span>
+              </button>
+              <button type="button" class="sd-tab-btn" data-sd-subtab-group="users" data-sd-subtab="roles-list" onclick="SettingsDashboard.switchSubTab('users', 'roles-list')">
+                <span>🔑</span><span>الأدوار والصلاحيات (RBAC)</span>
               </button>
             </div>
-          </div>
-          <div id="syncMonitorGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.85rem;">
-            <div style="text-align:center; padding:1.25rem; color:#64748b; grid-column:1/-1;">جاري قراءة حالة المزامنة...</div>
-          </div>
-        </div>
 
-        <!-- ======================================================= -->
-        <!-- بطاقة: سجل التدقيق والرقابة الشامل (Audit Log) -->
-        <!-- ======================================================= -->
-        <div class="card" id="auditLogsCard" style="grid-column: 1 / -1; border: 2px solid #4f46e5;">
-          <div class="card-header" style="background: linear-gradient(135deg, #3730a3, #4f46e5); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.15rem 1.5rem; color: #fff;">
-            <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:0.5rem;">
-              <h2 class="card-title" style="color:#fff; margin:0;">
-                <span>📜</span>
-                <span>سجل التدقيق والرقابة على الحركات (Audit Log)</span>
-              </h2>
-              <button type="button" class="btn btn-xs" style="background:#fff; color:#3730a3; font-weight:800;" onclick="loadAuditLogs(true)">
-                🔄 تحديث السجل
+            <!-- Users Sub-Tab -->
+            <div class="sd-tab-panel is-active" data-sd-subpanel-group="users" data-sd-subpanel="users-list">
+              <div class="sd-kpi-grid" id="sdUsersSummary"></div>
+
+              <div class="sd-card">
+                <div class="sd-card-body">
+                  <div class="sd-toolbar">
+                    <input type="text" id="sdUsersSearchInput" class="form-control" style="flex:1; min-width:200px;" placeholder="🔍 ابحث بالاسم أو الهاتف أو المسمى الوظيفي..." oninput="SettingsDashboard.renderUsersList()">
+                    <select id="sdUsersRoleFilter" class="form-control" style="width:auto; min-width:170px;" onchange="SettingsDashboard.renderUsersList()">
+                      <option value="all">جميع الأدوار</option>
+                    </select>
+                  </div>
+                  <div id="sdUsersContainer" class="sd-user-list">
+                    <div class="sd-empty">جاري تحميل قائمة المستخدمين...</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- توافق خلفي آمن مع الدوال القديمة (لا يُعرض للمستخدم) -->
+              <div id="securityUsersListContainer" style="display:none;" aria-hidden="true"></div>
+              <input type="hidden" id="adminPinInput">
+              <input type="hidden" id="cashierPinInput">
+            </div>
+
+            <!-- Roles Sub-Tab -->
+            <div class="sd-tab-panel" data-sd-subpanel-group="users" data-sd-subpanel="roles-list">
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">الأدوار الأساسية والمخصصة</h3>
+                    <p class="sd-card-desc">الأدوار الأساسية محمية من الحذف. يمكنك إنشاء أدوار مخصصة بصلاحيات دقيقة لكل قسم وعملية.</p>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-primary" id="btnAddNewRole" onclick="SettingsDashboard.openRoleModal(null)">
+                    <span>➕</span><span>إنشاء دور مخصص</span>
+                  </button>
+                </div>
+                <div class="sd-card-body">
+                  <div id="sdRolesGrid" class="sd-role-grid">
+                    <div class="sd-empty" style="grid-column:1/-1;">جاري تحميل الأدوار والصلاحيات...</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 7. مركز الأمان (Security Center)                 -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-security" data-sd-panel="security">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>🛡️</span><span>مركز الأمان</span></h2>
+                <p>إدارة الأجهزة الموثوقة والجلسات النشطة، المصادقة الثنائية (2FA)، التحقق عبر Telegram OTP، وسياسات الحماية.</p>
+              </div>
+              <div class="sd-section-actions">
+                <span class="sd-badge is-success" id="pinSettingsStatusBadge">قفل PIN مفعّل</span>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="lockAppScreen()">
+                  <span>🔒</span><span>قفل الشاشة للتجربة</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sd-tabs" role="tablist">
+              <button type="button" class="sd-tab-btn is-active" data-sd-subtab-group="security" data-sd-subtab="devices-sessions" onclick="SettingsDashboard.switchSubTab('security', 'devices-sessions')">
+                <span>💻</span><span>الأجهزة والجلسات</span>
+              </button>
+              <button type="button" class="sd-tab-btn" data-sd-subtab-group="security" data-sd-subtab="two-factor" onclick="SettingsDashboard.switchSubTab('security', 'two-factor')">
+                <span>📱</span><span>المصادقة الثنائية (2FA)</span>
+              </button>
+              <button type="button" class="sd-tab-btn" data-sd-subtab-group="security" data-sd-subtab="telegram-otp" onclick="SettingsDashboard.switchSubTab('security', 'telegram-otp')">
+                <span>🔑</span><span>التحقق عبر Telegram</span>
+              </button>
+              <button type="button" class="sd-tab-btn" data-sd-subtab-group="security" data-sd-subtab="policies" onclick="SettingsDashboard.switchSubTab('security', 'policies')">
+                <span>⚙️</span><span>السياسات ومحاولات الدخول</span>
               </button>
             </div>
-          </div>
-          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-bottom:0.9rem;">
-            <input type="text" id="auditLogSearchInput" class="form-control" style="flex:1; min-width:200px;" placeholder="🔍 ابحث باسم الموظف، الجهاز، العملية، أو الصنف..." oninput="loadAuditLogs(false)">
-            <select id="auditLogCategoryFilter" class="form-control" style="width:auto; min-width:170px;" onchange="loadAuditLogs(false)">
-              <option value="all">جميع الحركات</option>
-              <option value="security">الأمان والأجهزة والدخول</option>
-              <option value="products">الأصناف وتغيير الأسعار</option>
-              <option value="invoices">الفواتير</option>
-              <option value="vouchers">السندات</option>
-              <option value="inventory">تعديلات الجرد</option>
-              <option value="orders">طلبات المتجر</option>
-              <option value="settings">الإعدادات والنسخ</option>
-            </select>
-          </div>
-          <div class="table-responsive" style="max-height: 320px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-md);">
-            <table class="table" style="margin:0; font-size:0.82rem;">
-              <thead>
-                <tr style="background:var(--bg-alt);">
-                  <th>الوقت</th>
-                  <th>الموظف</th>
-                  <th>الجهاز / IP</th>
-                  <th>العملية</th>
-                  <th>التفاصيل</th>
-                </tr>
-              </thead>
-              <tbody id="auditLogsTableBody">
-                <tr><td colspan="5" style="text-align:center; padding:1.5rem; color:#64748b;">جاري تحميل سجل التدقيق...</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
 
-        <!-- Store & Company Settings Card -->
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">
-              <span>🏢</span>
-              <span>بيانات الشركة والفاتورة</span>
-            </h2>
-          </div>
+            <!-- Security Sub-Tab 1: Devices & Active Sessions -->
+            <div class="sd-tab-panel is-active" data-sd-subpanel-group="security" data-sd-subpanel="devices-sessions">
+              <div id="securityCenterSummary" class="sd-kpi-grid"></div>
 
-          <div class="form-group">
-            <label class="form-label" for="cfgCompanyName">اسم الشركة أو المتجر:</label>
-            <input type="text" id="cfgCompanyName" class="form-control" value="" placeholder="اسم الشركة أو المتجر">
-          </div>
+              <div class="sd-card" id="trustedDevicesCard">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">الأجهزة الموثوقة وطلبات الاعتماد</h3>
+                    <p class="sd-card-desc">تحكّم في الأجهزة المصرح لها بالدخول (اعتماد، رفض، إلغاء الثقة، إعادة تسجيل).</p>
+                  </div>
+                  <div class="sd-footer-actions">
+                    <button type="button" class="btn btn-xs btn-secondary" onclick="loadTrustedDevices(true)">🔄 تحديث</button>
+                    <button type="button" class="btn btn-xs btn-warning" onclick="SettingsDashboard.confirmKickOtherDevices()">🚪 إنهاء جلسات الأخرى</button>
+                    <button type="button" class="btn btn-xs btn-danger" onclick="SettingsDashboard.confirmRevokeAllDevices(false)">🚫 إلغاء الثقة بالأخرى</button>
+                  </div>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-toolbar">
+                    <div id="securityCenterFilters" class="sd-filter-pills">
+                      <button type="button" class="btn btn-xs btn-primary" data-dev-filter="all" onclick="setSecurityDeviceFilter('all')">الكل</button>
+                      <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="pending" onclick="setSecurityDeviceFilter('pending')">⏳ معلّقة</button>
+                      <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="approved" onclick="setSecurityDeviceFilter('approved')">✅ موثوقة</button>
+                      <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="rejected" onclick="setSecurityDeviceFilter('rejected')">⛔ مرفوضة</button>
+                      <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="revoked" onclick="setSecurityDeviceFilter('revoked')">🚫 ملغاة</button>
+                      <button type="button" class="btn btn-xs btn-secondary" data-dev-filter="expired" onclick="setSecurityDeviceFilter('expired')">⏱️ منتهية</button>
+                    </div>
+                  </div>
+                  <div id="trustedDevicesListContainer">
+                    <div class="sd-empty">جاري تحميل قائمة الأجهزة الموثوقة...</div>
+                  </div>
+                  <div id="securityStorageModeBadge" class="sd-hint" style="margin-top:0.8rem;"></div>
+                </div>
+              </div>
 
-          <div class="form-group">
-            <label class="form-label" for="cfgCompanyLogo">شعار الشركة الرسمي (يظهر في الهيدر والمتجر والفواتير):</label>
-            <div style="display:flex; gap:0.5rem; align-items:center;">
-              <input type="text" id="cfgCompanyLogo" class="form-control" placeholder="https://... أو /uploads/...">
-              <input type="file" id="companyLogoFileInput" accept="image/*" style="display:none;" onchange="uploadStoreImage(this, 'cfgCompanyLogo')">
-              <button type="button" class="btn btn-secondary" onclick="document.getElementById('companyLogoFileInput').click()" style="white-space:nowrap; padding:0.6rem 1rem;">
-                📁 رفع شعار
-              </button>
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">
+                      <span>الجلسات النشطة حالياً</span>
+                      <span class="sd-badge is-info" id="sdSessionsCountBadge">0</span>
+                    </h3>
+                    <p class="sd-card-desc">إدارة الجلسات المفتوحة وإنهاء جلسة معيّنة أو تسجيل الخروج من جميع الأجهزة فوراً.</p>
+                  </div>
+                  <div class="sd-footer-actions">
+                    <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.loadSessions(true)">🔄 تحديث</button>
+                    <button type="button" class="btn btn-xs btn-warning" onclick="SettingsDashboard.confirmRevokeAllSessions(false)">إنهاء الأخرى</button>
+                    <button type="button" class="btn btn-xs btn-danger" onclick="SettingsDashboard.confirmRevokeAllSessions(true)">خروج من كل الأجهزة</button>
+                  </div>
+                </div>
+                <div class="sd-card-body">
+                  <div id="sdSessionsContainer">
+                    <div class="sd-empty">جاري تحميل الجلسات النشطة...</div>
+                  </div>
+                </div>
+              </div>
+
+              <details class="sd-accordion">
+                <summary>ℹ️ ملاحظة أمنية شفافة حول هوية المتصفح (ECDSA P-256)</summary>
+                <div class="sd-accordion-body">
+                  يستخدم النظام مفاتيح <code>ECDSA P-256</code> غير قابلة للاستخراج (<code>non-extractable CryptoKey</code>) مخزنة داخل <code>IndexedDB</code>، ولا يعتمد على IP أو MAC Address. هذه الهوية خاصة بملف المتصفح وليست هوية عتاد مادية؛ عند مسح بيانات المتصفح أو استخدام متصفح آخر يجب اعتماد الجهاز مجدداً عبر Telegram.
+                </div>
+              </details>
+            </div>
+
+            <!-- Security Sub-Tab 2: 2FA (Google Authenticator) -->
+            <div class="sd-tab-panel" data-sd-subpanel-group="security" data-sd-subpanel="two-factor">
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">حسابي — المصادقة الثنائية (Google Authenticator)</h3>
+                    <p class="sd-card-desc">طبقة حماية إضافية برمز متجدد كل 30 ثانية (TOTP) ورموز استرداد للطوارئ.</p>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.load2FAStatus(true)">🔄 تحديث</button>
+                </div>
+                <div class="sd-card-body" id="sd2faStatusContainer">
+                  <div class="sd-empty">جاري تحميل حالة المصادقة الثنائية...</div>
+                </div>
+              </div>
+
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">حالة المصادقة الثنائية لجميع المستخدمين</h3>
+                    <p class="sd-card-desc">يمكن للمدير المخوّل إعادة تعيين 2FA لموظف فقد هاتفه.</p>
+                  </div>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>المستخدم</th>
+                          <th>الدور</th>
+                          <th>الحالة</th>
+                          <th>رموز الاسترداد</th>
+                          <th style="text-align:center;">إجراء</th>
+                        </tr>
+                      </thead>
+                      <tbody id="sd2faUsersTableBody">
+                        <tr><td colspan="5" style="text-align:center; padding:1rem;">جاري التحميل...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Security Sub-Tab 3: Telegram OTP -->
+            <div class="sd-tab-panel" data-sd-subpanel-group="security" data-sd-subpanel="telegram-otp">
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">سياسة التحقق عبر رابط Telegram لمرة واحدة</h3>
+                    <p class="sd-card-desc">روابط تحقق مؤقتة ومشفّرة تُرسل عبر Telegram ولا تُخزّن أو تُعرض قيمتها الخام أبداً.</p>
+                  </div>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-toggle-list" style="margin-bottom:1rem;">
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>تفعيل رموز التحقق عبر Telegram (One-Time Token)</strong>
+                        <span>يتيح إرسال روابط تأكيد لمرة واحدة للعمليات الأمنية الحساسة.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkTelegramOtpEnabled" data-sd-dirty-group="policies" checked>
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>حذف رسالة الرابط تلقائياً بعد نجاح التحقق</strong>
+                        <span>يزيل رسالة Telegram تلقائياً فور استخدام الرابط لتعزيز الخصوصية.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkTelegramOtpDeleteMessage" data-sd-dirty-group="policies" checked>
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="sd-field" style="max-width:260px;">
+                    <label class="sd-label" for="secTelegramOtpTtlMinutes">مدة صلاحية الرابط (دقائق: 2–15)</label>
+                    <input type="number" id="secTelegramOtpTtlMinutes" class="form-control" data-sd-dirty-group="policies" min="2" max="15" value="5">
+                  </div>
+                </div>
+                <div class="sd-card-footer">
+                  <span class="sd-footer-hint">تُحفظ هذه القيم ضمن سياسات الأمان.</span>
+                  <button type="button" class="btn btn-primary" id="btnSaveTelegramOtpPolicy" onclick="SettingsDashboard.saveSecurityPolicies(this)">
+                    <span>💾</span><span>حفظ سياسة Telegram OTP</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">إرسال طلب تحقق فوري</h3>
+                    <p class="sd-card-desc">أنشئ وأرسل رابط تحقق تجريبياً أو أمنياً لمرة واحدة عبر Telegram.</p>
+                  </div>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-grid-2">
+                    <div class="sd-field">
+                      <label class="sd-label" for="sdOtpTargetUserSelect">المستخدم المستهدف</label>
+                      <select id="sdOtpTargetUserSelect" class="form-control">
+                        <option value="">حسابي الحالي</option>
+                      </select>
+                    </div>
+                    <div class="sd-field">
+                      <label class="sd-label" for="sdOtpActionLabel">وصف العملية</label>
+                      <input type="text" id="sdOtpActionLabel" class="form-control" value="تحقق أمني إضافي عبر Telegram" placeholder="سبب طلب التحقق">
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-telegram" id="btnSendTelegramOtp" onclick="SettingsDashboard.requestTelegramOtp(this)">
+                    <span>📨</span><span>إنشاء وإرسال رابط تحقق لمرة واحدة</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">سجل طلبات التحقق (Tokens History)</h3>
+                    <p class="sd-card-desc">يعرض الحالة ووقت الانتهاء فقط دون إظهار الرمز السري نفسه.</p>
+                  </div>
+                  <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.loadTelegramOtpTokens(true)">🔄 تحديث</button>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>المعرّف</th>
+                          <th>المستخدم</th>
+                          <th>العملية</th>
+                          <th>الحالة</th>
+                          <th>الانتهاء</th>
+                          <th style="text-align:center;">إجراء</th>
+                        </tr>
+                      </thead>
+                      <tbody id="sdOtpTokensTableBody">
+                        <tr><td colspan="6" style="text-align:center; padding:1rem;">جاري التحميل...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Security Sub-Tab 4: Policies & Login Attempts -->
+            <div class="sd-tab-panel" data-sd-subpanel-group="security" data-sd-subpanel="policies">
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">سياسات القفل والأجهزة والصلاحيات</h3>
+                    <p class="sd-card-desc">قواعد الأمان الأساسية لحماية بيانات المعرض ومنع الوصول غير المصرح به.</p>
+                  </div>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-toggle-list" style="margin-bottom:1.1rem;">
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>طلب رمز PIN عند فتح الموقع</strong>
+                        <span>يقفل الشاشة تلقائياً عند الفتح لحماية بيانات المعرض والأسعار.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkPinLockEnabled" data-sd-dirty-group="policies" checked onchange="handlePinLockToggle(this.checked)">
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                    <div class="sd-toggle-row is-highlight">
+                      <div class="sd-toggle-info">
+                        <strong>🛡️ منع تسجيل دخول أي جهاز جديد إلا بموافقة المدير</strong>
+                        <span>عند دخول جهاز جديد يُقفل فوراً ويصلك تنبيه Telegram لاعتماده أو رفضه لحظياً.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkDeviceLockEnabled" data-sd-dirty-group="policies" checked>
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>إخفاء التكلفة والأرباح والإحصائيات عن الكاشير والجرد</strong>
+                        <span>يمنع ظهور رأس المال وأسعار التكلفة وصافي الأرباح لحسابات غير الإدارة.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkHideCostsFromCashier" data-sd-dirty-group="policies" checked>
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>فرض المصادقة الثنائية (2FA) على حسابات الإدارة</strong>
+                        <span>يُلزم المديرين بتفعيل Google Authenticator لحساباتهم.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkRequire2FAForAdmins" data-sd-dirty-group="policies">
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                    <div class="sd-toggle-row">
+                      <div class="sd-toggle-info">
+                        <strong>فرض المصادقة الثنائية (2FA) على جميع المستخدمين</strong>
+                        <span>سياسة مشددة تلزم كل مستخدم بتفعيل 2FA قبل المتابعة.</span>
+                      </div>
+                      <label class="switch-toggle-wrap">
+                        <input type="checkbox" id="chkRequire2FAForAll" data-sd-dirty-group="policies">
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="sd-grid-3">
+                    <div class="sd-field">
+                      <label class="sd-label" for="secPinMinLength">الحد الأدنى لطول PIN (4–6)</label>
+                      <input type="number" id="secPinMinLength" class="form-control" data-sd-dirty-group="policies" min="4" max="6" value="4">
+                    </div>
+                    <div class="sd-field">
+                      <label class="sd-label" for="secMaxLoginAttempts">المحاولات الفاشلة قبل القفل</label>
+                      <input type="number" id="secMaxLoginAttempts" class="form-control" data-sd-dirty-group="policies" min="3" max="10" value="5">
+                    </div>
+                    <div class="sd-field">
+                      <label class="sd-label" for="secLockoutMinutes">مدة القفل المؤقت (دقيقة)</label>
+                      <input type="number" id="secLockoutMinutes" class="form-control" data-sd-dirty-group="policies" min="5" max="60" value="10">
+                    </div>
+                    <div class="sd-field">
+                      <label class="sd-label" for="secSessionIdleMinutes">مهلة الخمول للجلسة (دقيقة)</label>
+                      <input type="number" id="secSessionIdleMinutes" class="form-control" data-sd-dirty-group="policies" min="5" max="240" value="30">
+                    </div>
+                    <div class="sd-field">
+                      <label class="sd-label" for="secSessionAbsHours">المدة المطلقة للجلسة (ساعة)</label>
+                      <input type="number" id="secSessionAbsHours" class="form-control" data-sd-dirty-group="policies" min="1" max="72" value="12">
+                    </div>
+                    <div class="sd-field">
+                      <label class="sd-label" for="secApprovalExpiryMinutes">صلاحية طلب موافقة الجهاز (دقيقة)</label>
+                      <input type="number" id="secApprovalExpiryMinutes" class="form-control" data-sd-dirty-group="policies" min="2" max="120" value="15">
+                    </div>
+                  </div>
+                  <div id="pinSettingsAlertMsg" style="display:none; margin-top:0.85rem; padding:0.65rem 1rem; border-radius:8px; font-size:0.86rem; font-weight:700;"></div>
+                </div>
+                <div class="sd-card-footer">
+                  <span class="sd-footer-hint">تُسجَّل كل تعديلات السياسات تلقائياً في سجل التدقيق الأمني.</span>
+                  <div class="sd-footer-actions">
+                    <button type="button" class="btn btn-primary" id="btnSaveSecurityPolicies" onclick="SettingsDashboard.saveSecurityPolicies(this)">
+                      <span>💾</span><span>حفظ سياسات الأمان</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">آخر محاولات الدخول والأحداث الأمنية</h3>
+                    <p class="sd-card-desc">أحدث أحداث الأمان وتعديلات السياسات والأجهزة.</p>
+                  </div>
+                  <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.switchSection('audit'); SettingsDashboard.filterAuditCategory('security');">
+                    <span>📜</span><span>عرض السجل الكامل</span>
+                  </button>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>الوقت</th>
+                          <th>المستخدم</th>
+                          <th>العملية</th>
+                          <th>التفاصيل</th>
+                        </tr>
+                      </thead>
+                      <tbody id="sdSecurityMiniLogsBody">
+                        <tr><td colspan="4" style="text-align:center; padding:1rem;">جاري التحميل...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label" for="cfgCompanyPhone">رقم هاتف الشركة:</label>
-              <input type="text" id="cfgCompanyPhone" class="form-control" value="" placeholder="رقم الهاتف">
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 8. قاعدة البيانات والنسخ الاحتياطي (Backups)     -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-backups" data-sd-panel="backups">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>☁️</span><span>قاعدة البيانات والنسخ الاحتياطي</span></h2>
+                <p>متابعة جاهزية قاعدة البيانات، إنشاء وتحميل النسخ الاحتياطية (JSON)، الإرسال إلى Telegram، والاستعادة الآمنة.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="loadBackupsList(); SettingsDashboard.loadSystemInfo(true);">
+                  <span>🔄</span><span>تحديث السجل</span>
+                </button>
+              </div>
             </div>
 
-            <div class="form-group">
-              <label class="form-label" for="cfgCurrency">العملة الافتراضية:</label>
-              <select id="cfgCurrency" class="form-control">
-                <option value="شيكل">شيكل (₪)</option>
-                <option value="دولار">دولار ($)</option>
-                <option value="دينار">دينار أردني (JD)</option>
-                <option value="ريال">ريال سعودي (SAR)</option>
-                <option value="درهم">درهم إماراتي (AED)</option>
-                <option value="جنيه">جنيه مصري (EGP)</option>
-              </select>
+            <div class="sd-alert is-success" id="sdBackupStatusBanner">
+              <span>🛡️</span>
+              <div>
+                <strong>حماية النسخ الاحتياطي التلقائي اليومي:</strong>
+                <span id="sdBackupStatusText">مفعّلة — يقوم النظام بأخذ نسخة كاملة كل 24 ساعة.</span>
+              </div>
+            </div>
+
+            <div class="sd-kv-grid" id="sdDbReadinessGrid"></div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">إجراءات النسخ والاستعادة</h3>
+                  <p class="sd-card-desc">يُنصح بأخذ نسخة يدوية قبل أي استعادة أو عملية حساسة.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary" id="btnCreateDownloadBackup" onclick="createAndDownloadBackup()">
+                    <span>💾</span><span>تحميل نسخة احتياطية كاملة (JSON)</span>
+                  </button>
+                  <button type="button" class="btn btn-telegram" id="btnSendBackupTelegram" onclick="sendBackupToTelegramNow()">
+                    <span>✈️</span><span>إرسال نسخة فورية لـ Telegram</span>
+                  </button>
+                  <label class="btn btn-warning" style="margin:0; cursor:pointer;">
+                    <span>📥</span><span>استعادة البيانات من ملف...</span>
+                    <input type="file" id="restoreBackupFileInput" accept=".json" style="display:none;" onchange="handleRestoreFileInput(event)">
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">📋 سجل النسخ الاحتياطية المحفوظة على النظام</h3>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-table-wrap">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th style="width:40px;">#</th>
+                        <th>اسم ملف النسخة</th>
+                        <th>تاريخ الإنشاء</th>
+                        <th>الحجم</th>
+                        <th>النوع</th>
+                        <th style="text-align:center; width:190px;">الإجراءات</th>
+                      </tr>
+                    </thead>
+                    <tbody id="backupsTableBody">
+                      <tr>
+                        <td colspan="6" style="text-align:center; color:var(--sd-text-muted); padding:1.5rem;">
+                          جاري تحميل سجل النسخ الاحتياطية...
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label" for="cfgCompanyAddress">عنوان الشركة / الفرع:</label>
-            <input type="text" id="cfgCompanyAddress" class="form-control" value="" placeholder="العنوان">
-          </div>
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 9. إعدادات النظام المتقدمة (Advanced)            -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-advanced" data-sd-panel="advanced">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>🧩</span><span>إعدادات النظام المتقدمة</span></h2>
+                <p>معلومات وتشخيص الخادم، وضع تخزين بيانات الأمان، والعمليات الخطيرة المعزولة.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsDashboard.loadSystemInfo(true)">
+                  <span>🔄</span><span>تحديث التشخيص</span>
+                </button>
+              </div>
+            </div>
 
-          <div class="form-group">
-            <label class="form-label" for="cfgInvoiceFooter">نص ذيل الفاتورة المطبوعة:</label>
-            <input type="text" id="cfgInvoiceFooter" class="form-control" value="شكراً لتعاملكم معنا - بضاعة الشركة مكفولة حسب شروط الضمان">
-          </div>
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">حالة الخادم وبيئة التشغيل</h3>
+                  <p class="sd-card-desc">معلومات فنية آمنة للقراءة فقط دون كشف أي مفاتيح أو أسرار.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-kv-grid" id="sdSystemDiagnosticsGrid">
+                  <div class="sd-empty" style="grid-column:1/-1;">جاري قراءة معلومات الخادم...</div>
+                </div>
+              </div>
+            </div>
 
-          <div class="form-group">
-            <label class="form-label" for="cfgPreviewBaseUrl" style="color: #1d4ed8; font-weight: 800;">
-              <span>🌐</span>
-              <span>رابط خدمة المعاينة المستقل للزبائن (Render Preview Domain):</span>
-            </label>
-            <input type="url" id="cfgPreviewBaseUrl" class="form-control" placeholder="مثال: https://aboramez.ramez.pro (اتركه فارغاً لاستخدام الرابط الافتراضي للمتجر)">
-            <small style="color: #64748b; font-size: 0.8rem; display: block; margin-top: 0.3rem;">
-              🔒 عند وضع رابط خدمة Render المنفصلة هنا، سيتم إنشاء جميع روابط المشاركة (أصناف، فواتير، سندات، كشوفات) على ذلك الرابط لحماية رابط الإدارة الأصلي.
-            </small>
-          </div>
+            <div class="sd-card">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title">وضع تخزين الأمان والترحيلات (004 / 005)</h3>
+                  <p class="sd-card-desc">يوضح ما إذا كانت جداول SQL المعيارية مفعّلة أو يعمل النظام بالوضع الاحتياطي الآمن.</p>
+                </div>
+              </div>
+              <div class="sd-card-body">
+                <div id="sdStorageModesGrid" class="sd-kv-grid" style="margin-bottom:0.85rem;"></div>
+                <div id="sdMigrationNotice"></div>
+              </div>
+            </div>
 
-          <button class="btn btn-primary btn-block" onclick="saveCompanySettings()">
-            <span>💾</span>
-            <span>حفظ الإعدادات</span>
-          </button>
-        </div>
+            <!-- Danger Zone -->
+            <div class="sd-card is-danger">
+              <div class="sd-card-header">
+                <div class="sd-card-title-wrap">
+                  <h3 class="sd-card-title"><span>⚠️</span><span>منطقة الخطر — إعادة تعيين بيانات المبيعات</span></h3>
+                  <p class="sd-card-desc">إجراءات حساسة لا يمكن التراجع عنها. تأكد من أخذ نسخة احتياطية قبل المتابعة.</p>
+                </div>
+                <span class="sd-badge is-danger">إجراء لا يمكن التراجع عنه</span>
+              </div>
+              <div class="sd-card-body">
+                <div class="sd-alert is-danger" style="margin-bottom:1rem;">
+                  <span>⚠️</span>
+                  <div>
+                    سيقوم هذا الإجراء بحذف <strong>جميع الفواتير وسندات القبض</strong> بشكل دائم وتصفير الإحصائيات المالية وسجل المبيعات.
+                    <br><strong>لن تتأثر بيانات المنتجات والكتالوج والإعدادات.</strong>
+                  </div>
+                </div>
 
-      </div>
+                <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:flex-end;">
+                  <div class="sd-field" style="flex:1; min-width:220px; margin-bottom:0;">
+                    <label class="sd-label" for="resetConfirmInput">
+                      <span class="sd-req">*</span>
+                      <span>اكتب عبارة التأكيد للمتابعة:</span>
+                    </label>
+                    <input type="text" id="resetConfirmInput" class="form-control" placeholder="اكتب: تأكيد الحذف" style="border-color:var(--sd-danger-border);">
+                    <span class="sd-hint" style="color:var(--sd-danger-text);">يجب كتابة العبارة بالضبط: <strong>تأكيد الحذف</strong></span>
+                  </div>
+                  <button type="button" class="btn btn-danger" id="btnResetSales" onclick="SettingsDashboard.confirmResetSalesModal()" style="flex-shrink:0; height:42px;">
+                    <span>🗑️</span><span>إعادة تعيين المبيعات والإحصائيات</span>
+                  </button>
+                </div>
 
-      <!-- Quick Setup Guide for Telegram -->
-      <div class="card" style="margin-top: 1rem; background: #f8fafc;">
-        <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 0.75rem;">
-          📖 دليل سريع: كيف تجهز بوت تيليجرام في دقيقتين؟
-        </h3>
-        <ol style="padding-right: 1.5rem; line-height: 1.8; font-size: 0.92rem; color: #334155;">
-          <li>افتح تطبيق تيليجرام وابحث عن المستخدم الرسمي: <strong>@BotFather</strong></li>
-          <li>أرسل له الأمر <code>/newbot</code> ثم اكتب اسماً للبوت، ثم معرف للبوت ينتهي بكلمة <code>bot</code>.</li>
-          <li>سيمنحك BotFather رمز الـ <strong>HTTP API Token</strong> (انسخه وضعه في خانة Bot Token أعلاه).</li>
-          <li>لمعرفة الـ <strong>Chat ID</strong> الخاص بك: ابحث في تيليجرام عن بوت <strong>@userinfobot</strong> واضغط Start، وسيعطيك رقم الـ Id الخاص بحسابك فوراً.</li>
-          <li><strong>ملاحظة هامة:</strong> افتح البوت الذي أنشأته واضغط على زر <strong>Start</strong> لمرة واحدة حتى يسمح له تيليجرام بإرسال الرسائل إليك.</li>
-          <li>الصق الـ Token والـ Chat ID هنا واضغط زر <strong>فحص الاتصال وإرسال رسالة تجريبية</strong>!</li>
-        </ol>
-      </div>
-
-      <!-- ======================================================= -->
-      <!-- بطاقة: النسخ الاحتياطي السحابي وحماية البيانات -->
-      <!-- ======================================================= -->
-      <div class="card" style="margin-top: 1.25rem; border: 2px solid #0284c7;">
-        <div class="card-header" style="background: linear-gradient(135deg, #0284c7, #1d4ed8); margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.25rem 1.5rem; color: #ffffff;">
-          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 0.5rem;">
-            <h2 class="card-title" style="color: #ffffff; margin: 0;">
-              <span>☁️</span>
-              <span>النسخ الاحتياطي وحماية بيانات المتجر (Cloud & Local Backups)</span>
-            </h2>
-            <span class="badge" style="background: #ffffff; color: #0369a1; font-weight: 700;">حماية تلقائية 24/7</span>
-          </div>
-        </div>
-
-        <div style="background: #f0fdf4; border: 1.5px solid #86efac; border-radius: var(--radius-md); padding: 0.9rem 1.2rem; margin-bottom: 1.25rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
-          <div style="display: flex; align-items: center; gap: 0.6rem;">
-            <span style="font-size: 1.3rem;">🛡️</span>
-            <div>
-              <strong style="color: #166534; font-size: 0.95rem;">النسخ الاحتياطي التلقائي اليومي مُفعّل:</strong>
-              <div style="color: #15803d; font-size: 0.85rem;">يقوم النظام بأخذ نسخة كاملة كل 24 ساعة وإرسالها فوراً لتيليجرام لحفظها في السحاب.</div>
+                <div id="resetSalesResult" style="display:none; margin-top:1rem; padding:0.75rem 1rem; border-radius:var(--sd-radius-md); font-size:0.9rem; font-weight:600;"></div>
+              </div>
             </div>
           </div>
-          <span class="badge badge-success" style="font-size: 0.85rem;">نشط ومحمي ✅</span>
-        </div>
 
-        <!-- أزرار الإجراءات السريعة -->
-        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
-          <button type="button" class="btn btn-primary" onclick="createAndDownloadBackup()">
-            <span>💾</span>
-            <span>تحميل نسخة احتياطية كاملة الآن (Download JSON)</span>
-          </button>
+          <!-- ═══════════════════════════════════════════════ -->
+          <!-- 10. سجل العمليات والأخطاء (Audit Logs)          -->
+          <!-- ═══════════════════════════════════════════════ -->
+          <div class="sd-section" id="sd-section-audit" data-sd-panel="audit">
+            <div class="sd-section-head">
+              <div>
+                <h2><span>📜</span><span>سجل العمليات والأخطاء</span></h2>
+                <p>سجل التدقيق والرقابة الشامل لجميع حركات النظام، تغييرات الإعدادات، المستخدمين، الأجهزة، والأمان.</p>
+              </div>
+              <div class="sd-section-actions">
+                <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshAuditLogs" onclick="loadAuditLogs(true)">
+                  <span>🔄</span><span>تحديث السجل</span>
+                </button>
+              </div>
+            </div>
 
-          <button type="button" class="btn btn-telegram" onclick="sendBackupToTelegramNow()">
-            <span>✈️</span>
-            <span>إرسال نسخة احتياطية فورية لتيليجرام</span>
-          </button>
+            <div class="sd-card" id="auditLogsCard">
+              <div class="sd-card-body">
+                <div class="sd-toolbar">
+                  <input type="text" id="auditLogSearchInput" class="form-control" style="flex:1; min-width:220px;" placeholder="🔍 ابحث باسم الموظف، الجهاز، العملية، أو الصنف..." oninput="loadAuditLogs(false)">
+                  <select id="auditLogCategoryFilter" class="form-control" style="width:auto; min-width:190px;" onchange="loadAuditLogs(false)">
+                    <option value="all">جميع الحركات</option>
+                    <option value="security">الأمان والأجهزة والدخول</option>
+                    <option value="users">المستخدمون والأدوار (RBAC)</option>
+                    <option value="settings">الإعدادات والنسخ</option>
+                    <option value="products">الأصناف وتغيير الأسعار</option>
+                    <option value="invoices">الفواتير</option>
+                    <option value="vouchers">السندات</option>
+                    <option value="inventory">تعديلات الجرد</option>
+                    <option value="orders">طلبات المتجر</option>
+                  </select>
+                </div>
 
-          <label class="btn btn-warning" style="margin: 0; cursor: pointer;">
-            <span>📥</span>
-            <span>استعادة البيانات من ملف (Restore)...</span>
-            <input type="file" id="restoreBackupFileInput" accept=".json" style="display: none;" onchange="handleRestoreFileInput(event)">
-          </label>
-
-          <button type="button" class="btn btn-secondary" onclick="loadBackupsList()" title="تحديث القائمة">
-            <span>🔄</span>
-            <span>تحديث السجل</span>
-          </button>
-        </div>
-
-        <!-- جدول النسخ الاحتياطية المحفوظة -->
-        <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
-          <span>📋</span>
-          <span>سجل النسخ الاحتياطية المحفوظة على النظام:</span>
-        </h4>
-
-        <div class="table-responsive" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-md);">
-          <table class="table" style="margin: 0; font-size: 0.88rem;">
-            <thead>
-              <tr style="background: var(--bg-alt);">
-                <th style="width: 40px;">#</th>
-                <th>اسم ملف النسخة</th>
-                <th>تاريخ الإنشاء</th>
-                <th>الحجم</th>
-                <th>النوع</th>
-                <th style="text-align: center; width: 180px;">الإجراءات</th>
-              </tr>
-            </thead>
-            <tbody id="backupsTableBody">
-              <tr>
-                <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">
-                  اضغط "تحديث السجل" أو أنشئ نسخة جديدة لعرضها هنا.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- ======================================================= -->
-      <!-- منطقة الخطر: إعادة تعيين بيانات المبيعات -->
-      <!-- ======================================================= -->
-      <div class="card danger-zone-card" style="margin-top: 1rem;">
-        <div class="card-header" style="background: #fff1f2; margin: -1.5rem -1.5rem 1.25rem -1.5rem; padding: 1.25rem 1.5rem; border-bottom: 1px solid #fecdd3;">
-          <h2 class="card-title" style="color: #be123c;">
-            <span>⚠️</span>
-            <span>منطقة الخطر — إعادة تعيين بيانات المبيعات</span>
-          </h2>
-          <span class="badge" style="background: #fecdd3; color: #be123c; font-size: 0.75rem;">إجراء لا يمكن التراجع عنه</span>
-        </div>
-
-        <div style="background: #fff7f7; border: 1.5px dashed #fca5a5; border-radius: var(--radius-md); padding: 1rem; margin-bottom: 1.25rem;">
-          <p style="font-size: 0.92rem; color: #7f1d1d; line-height: 1.7; margin: 0;">
-            ⚠️ <strong>تحذير:</strong> هذا الإجراء سيقوم بحذف <strong>جميع الفواتير وسندات القبض</strong> بشكل دائم ونهائي. 
-            سيتم إعادة تصفير الإحصائيات المالية وسجل المبيعات. 
-            <br><strong>لن تتأثر بيانات المنتجات والكتالوج والإعدادات.</strong>
-          </p>
-        </div>
-
-        <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-end;">
-          <div class="form-group" style="flex: 1; min-width: 220px; margin-bottom: 0;">
-            <label class="form-label" for="resetConfirmInput">
-              <span class="req">*</span> اكتب عبارة التأكيد للمتابعة:
-            </label>
-            <input 
-              type="text" 
-              id="resetConfirmInput" 
-              class="form-control" 
-              placeholder='اكتب: تأكيد الحذف'
-              style="border-color: #fca5a5;"
-            >
-            <div class="input-hint" style="color: #be123c;">يجب كتابة العبارة بالضبط: <strong>تأكيد الحذف</strong></div>
+                <div class="sd-table-wrap" style="max-height:480px;">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>الوقت</th>
+                        <th>الموظف</th>
+                        <th>الجهاز / الطلب</th>
+                        <th>العملية</th>
+                        <th>التفاصيل</th>
+                      </tr>
+                    </thead>
+                    <tbody id="auditLogsTableBody">
+                      <tr><td colspan="5" style="text-align:center; padding:1.5rem; color:var(--sd-text-muted);">جاري تحميل سجل التدقيق...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <button 
-            class="btn btn-danger" 
-            id="btnResetSales" 
-            onclick="confirmResetSalesData()"
-            style="flex-shrink: 0; height: 42px;"
-          >
-            <span>🗑️</span>
-            <span>إعادة تعيين المبيعات والإحصائيات</span>
-          </button>
-        </div>
-
-        <div id="resetSalesResult" style="display: none; margin-top: 1rem; padding: 0.75rem 1rem; border-radius: var(--radius-md); font-size: 0.9rem; font-weight: 600;"></div>
-      </div>
-
+        </div> <!-- /.sd-content -->
+      </div> <!-- /.sd-layout -->
     </section>
+
 
 
       </main>
@@ -6344,6 +7099,7 @@
   <script src="/js/html5-qrcode.min.js?v=13.0.0" defer></script>
   <script src="/js/device-identity.js?v=15.0.0" defer></script>
   <script src="/js/pin-barcode.js?v=15.0.0" defer></script>
+  <script src="/js/settings-dashboard.js?v=1.0.0" defer></script>
   <script src="/js/home-dashboard.js?v=13.0.0" defer></script>
   <script src="/js/admin-ui.js?v=13.0.0" defer></script>
   <script src="/js/display-settings.js?v=13.0.0" defer></script>
@@ -6608,5 +7364,6 @@
   </div>
 
   <script src="/js/checks-manager.js?v=13.0.0"></script>
+  <div id="sdModalRoot"></div>
 </body>
 </html>
