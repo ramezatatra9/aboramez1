@@ -1,5 +1,5 @@
 // Service Worker لنظام مبيعات وجرد أبو رامز (PWA Service Worker)
-const CACHE_VERSION = 'aboramez-pos-v16.0.0-settings-dashboard';
+const CACHE_VERSION = 'aboramez-pos-v17.0.0-full-system-rbac';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 
@@ -24,6 +24,7 @@ const CORE_ASSETS = [
   '/js/modules/tafqeet.js',
   '/js/modules/audio-synth.js',
   '/js/modules/installment-calc.js',
+  '/js/permission-guard.js',
   '/js/app.js',
   '/js/home-dashboard.js',
   '/js/admin-ui.js',
@@ -94,8 +95,14 @@ self.addEventListener('fetch', (event) => {
     '/api/backups',
     '/api/invoices',
     '/api/receipts',
+    '/api/vouchers',
     '/api/customers',
     '/api/suppliers',
+    '/api/products',
+    '/api/barcodes',
+    '/api/inventory',
+    '/api/warranties',
+    '/api/brands-classification',
     '/api/dashboard'
   ];
   if (noCachePrefixes.some(p => url.pathname.startsWith(p))) {

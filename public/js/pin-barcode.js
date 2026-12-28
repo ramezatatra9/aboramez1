@@ -1407,15 +1407,31 @@ async function loadAuditLogs(force = false) {
       return;
     }
 
+    const AUDIT_ACTION_LABELS = {
+      USER_PERMISSIONS_UPDATED: 'تعديل صلاحيات مستخدم',
+      USER_PERMISSIONS_COPIED: 'نسخ صلاحيات بين مستخدمين',
+      USER_CREATED: 'إضافة مستخدم جديد',
+      USER_UPDATED: 'تعديل بيانات مستخدم',
+      USER_DELETED: 'حذف مستخدم',
+      USER_PIN_RESET: 'إعادة تعيين رمز PIN',
+      USER_TOGGLED_ACTIVE: 'تفعيل / تعطيل مستخدم',
+      ROLE_CREATED: 'إنشاء دور مخصص',
+      ROLE_UPDATED: 'تعديل صلاحيات دور',
+      ROLE_SAVED: 'حفظ دور مخصص',
+      ROLE_DELETED: 'حذف دور مخصص',
+      SETTINGS_UPDATE: 'تحديث الإعدادات'
+    };
+
     tbody.innerHTML = logs.map(l => {
       const dt = l.timestamp ? new Date(l.timestamp).toLocaleString('ar-EG', { hour12: true }) : '—';
+      const actLabel = AUDIT_ACTION_LABELS[l.action] || l.action || '';
       const detStr = l.details ? JSON.stringify(l.details) : '—';
       return `
         <tr>
           <td style="white-space:nowrap;">${escSecHtml(dt)}</td>
           <td><strong>${escSecHtml(l.actorName || '')}</strong> <span style="font-size:0.72rem;color:#64748b;">(${escSecHtml(l.actorRole || '')})</span></td>
           <td style="font-family:monospace; font-size:0.75rem;">${escSecHtml(l.deviceCode || '—')}${l.requestId ? `<br>${escSecHtml(l.requestId)}` : ''}</td>
-          <td><span class="badge badge-primary">${escSecHtml(l.action || '')}</span> ${l.targetLabel ? `<div style="font-size:0.76rem;margin-top:2px;">${escSecHtml(l.targetLabel)}</div>` : ''}</td>
+          <td><span class="badge badge-primary">${escSecHtml(actLabel)}</span> ${l.targetLabel ? `<div style="font-size:0.76rem;margin-top:2px;">${escSecHtml(l.targetLabel)}</div>` : ''}</td>
           <td style="font-size:0.75rem; color:#475569; max-width:260px; word-break:break-word;">${escSecHtml(detStr)}</td>
         </tr>
       `;
