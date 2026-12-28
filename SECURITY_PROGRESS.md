@@ -2,32 +2,29 @@
 
 > يُحدّث هذا الملف ويُرفع إلى GitHub بعد **كل خطوة** لمتابعة ما أُنجز وما تبقى من عمل.
 
-**آخر تحديث:** 2026-12-28 (المرحلة 1 — إتمام الفحص الأمني Audit)
+**آخر تحديث:** 2026-12-28 (المرحلة 2A — قاعدة البيانات ووحدات التشفير والتخزين الأمني)
 
 ---
 
 ## ✅ ما تم إنجازه
 
 - [x] **المرحلة الأولى: Audit كامل للنظام الحالي**
-  - فحص نظام تسجيل الدخول (`authSecurity.js`, `public/js/pin-barcode.js`, `public/js/app.js`).
-  - فحص جميع API Endpoints المحمية وغير المحمية (`server.js`).
-  - فحص `localStorage` و `sessionStorage` و `Cookies` و `Service Worker` (`public/sw.js`).
-  - فحص آلية إرسال Telegram (`telegramService.js`).
-  - فحص روابط الموافقة والرفض (`GET /api/auth/device-telegram-action`).
-  - فحص قاعدة البيانات الحالية (`migrations/001..003`, `dataStore.js`).
-  - تحديد السبب الجذري لتجاوز الموافقة عند Refresh وتوثيق كل الثغرات في [`docs/SECURITY_AUDIT_REPORT.md`](docs/SECURITY_AUDIT_REPORT.md).
+  - توثيق كافة الثغرات والسبب الجذري لتجاوز Refresh في [`docs/SECURITY_AUDIT_REPORT.md`](docs/SECURITY_AUDIT_REPORT.md).
+- [x] **المرحلة الثانية (الجزء الخلفي): Safe DB Migration + Rollback + Crypto + SecurityStore**
+  - إنشاء [`migrations/004_trusted_device_crypto_auth.sql`](migrations/004_trusted_device_crypto_auth.sql) بجداول معيارية منفصلة مع RLS صارم وقيود فرادة (منها قيد منع أكثر من طلب `pending` واحد لكل جهاز).
+  - إنشاء [`migrations/004_trusted_device_crypto_auth.rollback.sql`](migrations/004_trusted_device_crypto_auth.rollback.sql) للرجوع الآمن.
+  - إنشاء [`deviceCrypto.js`](deviceCrypto.js) لدعم التحقق من مفاتيح `ECDSA P-256` الجاهزة للويب (رفض أي مفتاح خاص `d`)، حساب RFC 7638 Thumbprint، التحقق من التوقيع الرقمي `ieee-p1363`، تجزئة PIN بـ `scrypt` مع توافق عكسي، وتوقيع الكوكيز الحساسة.
+  - إنشاء [`securityStore.js`](securityStore.js) كطبقة تخزين أمان مركزية خالية من الكاش القديم (No stale SWR cache) مع وضع Fail-Closed وتسلسل Mutex احتياطي قبل تشغيل المايجريشن.
 
 ---
 
 ## ⏳ ما تبقى من عمل
 
-- [ ] **المرحلة الثانية (جزئياً DB + Crypto):** إنشاء Safe Database Migration (`004_trusted_device_crypto_auth.sql`) + Rollback Migration + طبقة التخزين الآمن الخالي من الكاش القديم والسباقات (`dataStore.js`).
-- [ ] **المرحلة الثانية:** بناء Cryptographic Device Identity (`public/js/device-identity.js` عبر Web Crypto API `ECDSA P-256` غير قابل للاستخراج في `IndexedDB` + `deviceCrypto.js` للتحقق من التوقيع و `Nonces` قصيرة الصلاحية).
+- [ ] **المرحلة الثانية (المتصفح):** إنشاء `public/js/device-identity.js` لتوليد مفتاح `ECDSA P-256` غير قابل للاستخراج (`non-extractable CryptoKey`) في `IndexedDB` وتوقيع تحديات الخادم.
 - [ ] **المرحلة الثانية (التوثيق):** توثيق حدود تخزين مفاتيح المتصفح في `docs/SECURITY_ARCHITECTURE.md` وفي واجهة Security Center.
-- [ ] **المرحلة الثالثة:** بناء نظام الحالات المركزي (`pending`, `approved`, `rejected`, `revoked`, `expired`) وطلبات الموافقة (`requestId`, `deviceId`, `publicKey`, `createdAt`, `expiresAt`, `status`, `approvalTokenHash`) ومنع إنشاء طلبات Pending مكررة عند Refresh.
-- [ ] **المرحلة الرابعة:** إصلاح مشكلة Refresh نهائياً باستخدام كوكي `HttpOnly` مرتبط بطلب الخادم + إثبات امتلاك المفتاح عند التحول إلى `approved` + إزالة الاعتماد على `localStorage`.
-- [ ] **المرحلة الخامسة:** ترقية تكامل Telegram (إشعار مفصّل بجميع البيانات + `Inline Keyboard Callback` + Webhook مع التحقق من `Telegram User ID` + روابط تأكيد `GET -> POST` آمنة بتوكن مشفّر `SHA-256` وأحادي الاستخدام مع `Referrer-Policy: no-referrer`).
-- [ ] **المرحلة السادسة:** إنشاء واجهة **Security Center** المتكاملة داخل لوحة الإدارة (الأجهزة الموثوقة / المعلقة / المرفوضة / الملغاة / المنتهية، أول وآخر استخدام، إلغاء جهاز، إلغاء جميع الأجهزة، إعادة تسجيل جهاز، إعدادات الأمان و Telegram، سجل النشاط الأمني).
-- [ ] **المرحلة السابعة:** تقوية أمن الجلسات (Server-side hashed sessions، `HttpOnly`/`Secure`/`SameSite`، تدوير Session ID، ربط الجلسة بجهاز ومفتاح معتمد، فحص فوري عند كل طلب محمي، إلغاء فوري، CSRF، Idle & Absolute Timeout، تجزئة PINs، حماية API Endpoints غير المحمية، تحديث `public/sw.js`).
-- [ ] **المرحلة الثامنة:** تنفيذ اختبارات الأمان الفعلية الـ 15+ على Backend وقاعدة البيانات (معزولة عبر Mock Supabase)، والتحقق من `npm run check` والاختبارات السابقة.
-- [ ] **التسليم النهائي:** إعداد التقرير الختامي الشامل بالنتائج والمشاكل الأمنية المتبقية.
+- [ ] **المرحلة الثالثة:** إعادة بناء `authSecurity.js` بنظام الحالات المركزي (`pending`, `approved`, `rejected`, `revoked`, `expired`) وطلبات الموافقة ومنع التكرار عند Refresh.
+- [ ] **المرحلة الرابعة:** إصلاح مشكلة Refresh نهائياً في `server.js` و `public/js/pin-barcode.js` عبر كوكي `HttpOnly` مرتبط بطلب الخادم + إثبات امتلاك المفتاح + إزالة `localStorage` للمصادقة.
+- [ ] **المرحلة الخامسة:** تطوير `telegramService.js` و `POST /api/telegram/webhook` (Inline Keyboard Callback + تحقق User ID) + صفحة تأكيد `GET -> POST` آمنة بتوكن مشفّر `SHA-256`.
+- [ ] **المرحلة السادسة:** إنشاء واجهة **Security Center** الكاملة داخل لوحة الإدارة (`public/index.html` + `public/js/pin-barcode.js`).
+- [ ] **المرحلة السابعة:** تقوية أمن الجلسات و CSRF وإغلاق جميع API Endpoints غير المحمية وتحديث `public/sw.js`.
+- [ ] **المرحلة الثامنة:** تنفيذ اختبارات الأمان الفعلية الـ 15+ على Backend وقاعدة البيانات + التسليم النهائي.
