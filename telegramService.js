@@ -201,6 +201,25 @@ const telegramService = {
     }
   },
 
+  async deleteMessage(botToken, chatId, messageId) {
+    const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    if (!cleanToken || !chatId || !messageId) return { ok: false, error: 'بيانات الرسالة غير مكتملة' };
+    try {
+      const resp = await fetch(`https://api.telegram.org/bot${cleanToken}/deleteMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: String(chatId),
+          message_id: Number(messageId)
+        })
+      });
+      const result = await resp.json();
+      return { ok: Boolean(result.ok), data: result, error: result.description };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  },
+
   async setWebhook(botToken, webhookUrl, secretToken = '') {
     const cleanToken = String(botToken || process.env.TELEGRAM_BOT_TOKEN || '').trim();
     if (!cleanToken || !webhookUrl) return { ok: false, error: 'Bot Token و Webhook URL مطلوبان' };

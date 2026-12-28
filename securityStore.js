@@ -16,7 +16,8 @@ const SETTINGS_KEYS = {
   requests: 'device_approval_requests',
   challenges: 'device_challenges',
   sessions: 'auth_sessions',
-  auditLogs: 'audit_logs'
+  auditLogs: 'audit_logs',
+  otpTokens: 'telegram_otp_tokens'
 };
 
 const TABLES = {
@@ -24,7 +25,8 @@ const TABLES = {
   requests: 'device_approval_requests',
   challenges: 'device_challenges',
   sessions: 'auth_sessions',
-  auditLogs: 'security_audit_logs'
+  auditLogs: 'security_audit_logs',
+  otpTokens: 'telegram_otp_tokens'
 };
 
 const _tableMode = {
@@ -32,7 +34,8 @@ const _tableMode = {
   requests: 'unknown',
   challenges: 'unknown',
   sessions: 'unknown',
-  auditLogs: 'unknown'
+  auditLogs: 'unknown',
+  otpTokens: 'unknown'
 };
 
 const _warnedFallback = {};
@@ -630,6 +633,182 @@ function getStorageModeReport() {
   return { ..._tableMode };
 }
 
+async function revokeSessionById(sessionId, reason = 'ADMIN_REVOKED') {
+  return runSerialized('sessions', async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+    const nowIso = new Date().toISOString();
+    if (_tableMode.sessions !== 'fallback') {
+      const existing = await withTimeout(sb.from(TABLES.sessions).select('*').eq('sessionId', String(sessionId)).maybeSingle(), 6000);
+      if (isNormalizedTableReady(existing)) {
+        if (existing.error) throw new Error(existing.error.message);
+        _tableMode.sessions = 'table';
+        if (!existing.data || existing.data.revokedAt) return 0;
+        await withTimeout(
+          sb.from(TABLES.sessions).upsert({ ...existing.data, revokedAt: nowIso, revokedReason: reason }, { onConflict: 'sessionId' }),
+          6000
+        );
+        return 1;
+      }
+      _tableMode.sessions = 'fallback';
+      warnFallbackOnce('sessions', TABLES.sessions);
+    }
+    const all = await readSettingsArray(SETTINGS_KEYS.sessions);
+    const next = all.filter(s => s && s.sessionId !== String(sessionId));
+    await writeSettingsArray(SETTINGS_KEYS.sessions, next);
+    return all.length - next.length;
+  });
+}
+
+async function revokeSessionsByUserId(userId, reason = 'USER_DISABLED', exceptSessionId = null) {
+  return runSerialized('sessions', async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+    const nowIso = new Date().toISOString();
+    if (_tableMode.sessions !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.sessions).select('*').eq('userId', String(userId)), 6000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(res.error.message);
+        _tableMode.sessions = 'table';
+        const rows = (res.data || []).filter(s => !s.revokedAt && (!exceptSessionId || s.sessionId !== exceptSessionId));
+        if (rows.length > 0) {
+          await withTimeout(
+            sb.from(TABLES.sessions).upsert(rows.map(s => ({ ...s, revokedAt: nowIso, revokedReason: reason })), { onConflict: 'sessionId' }),
+            7000
+          );
+        }
+        return rows.length;
+      }
+      _tableMode.sessions = 'fallback';
+      warnFallbackOnce('sessions', TABLES.sessions);
+    }
+    const all = await readSettingsArray(SETTINGS_KEYS.sessions);
+    const next = all.filter(s => {
+      if (!s) return false;
+      if (s.userId === String(userId) && (!exceptSessionId || s.sessionId !== exceptSessionId)) return false;
+      return true;
+    });
+    await writeSettingsArray(SETTINGS_KEYS.sessions, next);
+    return all.length - next.length;
+  });
+}
+
+// ── Telegram One-Time Verification Tokens (SHA-256 hash only!) ──
+async function listOtpTokens(limit = 100) {
+  const sb = getSb();
+  if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+  if (_tableMode.otpTokens !== 'fallback') {
+    const res = await withTimeout(
+      sb.from(TABLES.otpTokens).select('*').order('createdAt', { ascending: false }).limit(Math.min(300, limit)),
+      6000
+    );
+    if (isNormalizedTableReady(res)) {
+      if (res.error) throw new Error(`فشل قراءة رموز التحقق: ${res.error.message}`);
+      _tableMode.otpTokens = 'table';
+      return res.data || [];
+    }
+    _tableMode.otpTokens = 'fallback';
+    warnFallbackOnce('otpTokens', TABLES.otpTokens);
+  }
+  const all = await readSettingsArray(SETTINGS_KEYS.otpTokens);
+  return all.slice(0, limit);
+}
+
+async function getOtpTokenById(otpId) {
+  if (!otpId) return null;
+  const sb = getSb();
+  if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+  if (_tableMode.otpTokens !== 'fallback') {
+    const res = await withTimeout(sb.from(TABLES.otpTokens).select('*').eq('otpId', String(otpId)).maybeSingle(), 6000);
+    if (isNormalizedTableReady(res)) {
+      if (res.error) throw new Error(res.error.message);
+      _tableMode.otpTokens = 'table';
+      return res.data || null;
+    }
+    _tableMode.otpTokens = 'fallback';
+    warnFallbackOnce('otpTokens', TABLES.otpTokens);
+  }
+  const all = await readSettingsArray(SETTINGS_KEYS.otpTokens);
+  return all.find(t => t && t.otpId === String(otpId)) || null;
+}
+
+async function upsertOtpToken(record) {
+  return runSerialized('otpTokens', async () => {
+    if (!record || !record.otpId || !record.tokenHash) {
+      throw new Error('بيانات رمز التحقق غير مكتملة');
+    }
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+    if (_tableMode.otpTokens !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.otpTokens).upsert(record, { onConflict: 'otpId' }), 7000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(`فشل حفظ رمز التحقق: ${res.error.message}`);
+        _tableMode.otpTokens = 'table';
+        return record;
+      }
+      _tableMode.otpTokens = 'fallback';
+      warnFallbackOnce('otpTokens', TABLES.otpTokens);
+    }
+    const current = await readSettingsArray(SETTINGS_KEYS.otpTokens);
+    const idx = current.findIndex(t => t && t.otpId === record.otpId);
+    const next = idx >= 0
+      ? current.map((t, i) => (i === idx ? record : t))
+      : [record, ...current].slice(0, 200);
+    await writeSettingsArray(SETTINGS_KEYS.otpTokens, next);
+    return record;
+  });
+}
+
+async function consumeOtpTokenAtomic(otpId, tokenHash) {
+  return runSerialized('otpTokens', async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+
+    let rec = null;
+    if (_tableMode.otpTokens !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.otpTokens).select('*').eq('otpId', String(otpId)).maybeSingle(), 6000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(res.error.message);
+        _tableMode.otpTokens = 'table';
+        rec = res.data || null;
+      } else {
+        _tableMode.otpTokens = 'fallback';
+        warnFallbackOnce('otpTokens', TABLES.otpTokens);
+      }
+    }
+    if (_tableMode.otpTokens === 'fallback') {
+      const current = await readSettingsArray(SETTINGS_KEYS.otpTokens);
+      rec = current.find(t => t && t.otpId === String(otpId)) || null;
+      if (!rec) return { ok: false, code: 'OTP_NOT_FOUND', error: 'طلب التحقق غير موجود.' };
+      if (rec.status === 'verified' || rec.usedAt) return { ok: false, code: 'OTP_ALREADY_USED', error: 'تم استخدام هذا الرابط مسبقاً ولا يمكن إعادة استخدامه.' };
+      if (rec.status === 'revoked') return { ok: false, code: 'OTP_REVOKED', error: 'تم إبطال هذا الرابط.' };
+      if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= nowMs) {
+        const exp = { ...rec, status: 'expired' };
+        await writeSettingsArray(SETTINGS_KEYS.otpTokens, current.map(t => (t && t.otpId === otpId ? exp : t)));
+        return { ok: false, code: 'OTP_EXPIRED', error: 'انتهت صلاحية رابط التحقق. يرجى إنشاء طلب تحقق جديد.' };
+      }
+      if (rec.tokenHash !== tokenHash) return { ok: false, code: 'OTP_INVALID_TOKEN', error: 'رمز التحقق غير مطابق.' };
+      const consumed = { ...rec, status: 'verified', usedAt: nowIso };
+      await writeSettingsArray(SETTINGS_KEYS.otpTokens, current.map(t => (t && t.otpId === otpId ? consumed : t)));
+      return { ok: true, record: consumed };
+    }
+
+    if (!rec) return { ok: false, code: 'OTP_NOT_FOUND', error: 'طلب التحقق غير موجود.' };
+    if (rec.status === 'verified' || rec.usedAt) return { ok: false, code: 'OTP_ALREADY_USED', error: 'تم استخدام هذا الرابط مسبقاً ولا يمكن إعادة استخدامه.' };
+    if (rec.status === 'revoked') return { ok: false, code: 'OTP_REVOKED', error: 'تم إبطال هذا الرابط.' };
+    if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= nowMs) {
+      await withTimeout(sb.from(TABLES.otpTokens).upsert({ ...rec, status: 'expired' }, { onConflict: 'otpId' }), 6000);
+      return { ok: false, code: 'OTP_EXPIRED', error: 'انتهت صلاحية رابط التحقق. يرجى إنشاء طلب تحقق جديد.' };
+    }
+    if (rec.tokenHash !== tokenHash) return { ok: false, code: 'OTP_INVALID_TOKEN', error: 'رمز التحقق غير مطابق.' };
+    const consumed = { ...rec, status: 'verified', usedAt: nowIso };
+    await withTimeout(sb.from(TABLES.otpTokens).upsert(consumed, { onConflict: 'otpId' }), 6000);
+    return { ok: true, record: consumed };
+  });
+}
+
 module.exports = {
   listDevices,
   getDeviceById,
@@ -644,8 +823,14 @@ module.exports = {
   getSessionByTokenHash,
   saveSession,
   revokeSessionByTokenHash,
+  revokeSessionById,
   revokeSessionsByDevice,
+  revokeSessionsByUserId,
   revokeAllSessions,
+  listOtpTokens,
+  getOtpTokenById,
+  upsertOtpToken,
+  consumeOtpTokenAtomic,
   appendAuditLog,
   listAuditLogs,
   getStorageModeReport,
