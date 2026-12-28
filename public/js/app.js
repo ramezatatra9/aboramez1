@@ -1584,17 +1584,24 @@ function setupNavigation() {
 }
 
 function switchTab(tabId, updateUrl = true) {
-  // فحص صلاحيات المستخدم وفق RBAC
+  // فحص صلاحيات المستخدم وفق RBAC (رفض افتراضي لأي تبويب غير مسموح به)
   if (window.currentUser) {
-    const canSettings = _canUserAccessSettings(window.currentUser);
-    const isAdminTierUser = window.currentUser.isSuperAdmin || window.currentUser.role === 'super_admin' || window.currentUser.role === 'admin';
-    if (tabId === 'settings' && !canSettings) {
-      showToast('عذراً، هذا القسم متاح للمصرح لهم فقط 🔒', 'warning');
-      return;
-    }
-    if (!isAdminTierUser && (tabId === 'dashboard' || tabId === 'brands-audit')) {
-      showToast('عذراً، هذا القسم متاح للمدير العام فقط 🔒', 'warning');
-      return;
+    if (window.PermissionGuard && typeof window.PermissionGuard.canAccessTab === 'function') {
+      if (!window.PermissionGuard.canAccessTab(tabId, window.currentUser)) {
+        showToast('عذراً، ليس لديك صلاحية للوصول إلى هذا القسم 🔒', 'warning');
+        return;
+      }
+    } else {
+      const canSettings = _canUserAccessSettings(window.currentUser);
+      const isAdminTierUser = window.currentUser.isSuperAdmin || window.currentUser.role === 'super_admin' || window.currentUser.role === 'admin';
+      if (tabId === 'settings' && !canSettings) {
+        showToast('عذراً، هذا القسم متاح للمصرح لهم فقط 🔒', 'warning');
+        return;
+      }
+      if (!isAdminTierUser && (tabId === 'dashboard' || tabId === 'brands-audit')) {
+        showToast('عذراً، هذا القسم متاح للمدير العام فقط 🔒', 'warning');
+        return;
+      }
     }
   }
   // فحص حماية تبويب الإعدادات برمز الدخول المعتمد
@@ -1606,6 +1613,17 @@ function switchTab(tabId, updateUrl = true) {
 }
 
 function actuallySwitchTab(tabId, updateUrl = true) {
+  if (window.currentUser && window.PermissionGuard && typeof window.PermissionGuard.canAccessTab === 'function') {
+    if (!window.PermissionGuard.canAccessTab(tabId, window.currentUser)) {
+      const fallback = window.PermissionGuard.getFirstAllowedTab(window.currentUser);
+      if (fallback && fallback !== tabId) {
+        tabId = fallback;
+      } else {
+        showToast('عذراً، ليس لديك صلاحية للوصول إلى هذا القسم 🔒', 'warning');
+        return;
+      }
+    }
+  }
   if (typeof window !== 'undefined' && window.navigator && window.navigator.vibrate) {
     try { window.navigator.vibrate(12); } catch (e) {}
   }
@@ -1683,7 +1701,11 @@ function actuallySwitchTab(tabId, updateUrl = true) {
   // إظهار أو إخفاء شريط الجرد العائم
   const floatingBar = document.getElementById('inventoryFloatingBar');
   if (floatingBar) {
-    floatingBar.style.display = (tabId === 'inventory') ? 'flex' : 'none';
+    const canStocktake = !window.PermissionGuard || window.PermissionGuard.can('inventory.stocktake');
+    floatingBar.style.display = (tabId === 'inventory' && canStocktake) ? 'flex' : 'none';
+  }
+  if (window.PermissionGuard && typeof window.PermissionGuard.applyElementGuards === 'function' && window.currentUser) {
+    window.PermissionGuard.applyElementGuards(window.currentUser);
   }
 }
 

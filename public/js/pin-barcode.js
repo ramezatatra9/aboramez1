@@ -610,6 +610,10 @@ function applyUserRole(user, silentRestore = false) {
 
 function updateRoleRestrictedNavigation(role, userObj = null) {
   const u = userObj || window.currentUser || {};
+  if (window.PermissionGuard && typeof window.PermissionGuard.applyToUI === 'function') {
+    window.PermissionGuard.applyToUI(u);
+    return;
+  }
   const isAdmin = Boolean(u.isSuperAdmin || role === 'super_admin' || role === 'admin');
   const canSettings = isAdmin || (Array.isArray(u.permissions) && [
     'settings.view', 'settings.edit', 'settings.system_admin',

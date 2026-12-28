@@ -69,7 +69,7 @@
       if (u.permissions.includes('*')) return true;
       return u.permissions.includes(perm);
     }
-    return u.role === 'admin';
+    return u.role === 'admin' || u.role === 'super_admin';
   }
 
   function canAny(perms, userArg) {
@@ -81,7 +81,7 @@
       if (u.permissions.includes('*')) return true;
       return perms.some(p => u.permissions.includes(p));
     }
-    return u.role === 'admin';
+    return u.role === 'admin' || u.role === 'super_admin';
   }
 
   function canAccessTab(tabId, userArg) {
@@ -113,6 +113,10 @@
     style.textContent = `
       .perm-denied { display: none !important; }
       body.perm-no-cost [data-sensitive="cost"],
+      body.perm-no-cost #btnToggleAllCapital,
+      body.perm-no-cost .cost-price,
+      body.perm-no-cost .product-cost-row,
+      body.perm-no-cost .capital-secret-row,
       body.perm-no-profit [data-sensitive="profit"],
       body.perm-no-net-profit [data-sensitive="net-profit"],
       body.perm-no-costs [data-sensitive="costs"],
@@ -125,14 +129,26 @@
       body.perm-no-cust-addresses [data-sensitive="cust-address"],
       body.perm-no-cust-financial [data-sensitive="cust-financial"],
       body.perm-no-profit #kpiTotalProfit,
+      body.perm-no-profit #kpiProfitMarginSub,
+      body.perm-no-profit #kpiExpectedInventoryProfit,
       body.perm-no-profit #dashCashProfit,
       body.perm-no-profit #dashInstallmentsProfit,
-      body.perm-no-profit #dashProfitMargin,
+      body.perm-no-net-profit #dashProfitMargin,
+      body.perm-no-net-profit #kpiProfitMarginSub,
       body.perm-no-costs #dashTotalCost,
       body.perm-no-costs #kpiTotalPurchases,
       body.perm-no-costs #dashSuppliersTotalPurchases,
       body.perm-no-expenses #dashPaymentVouchersTotal,
       body.perm-no-expenses #dashNetVouchersFlow,
+      body.perm-no-revenue #kpiTotalSales,
+      body.perm-no-revenue #kpiCashOnlyTotal,
+      body.perm-no-revenue #kpiReceivedVouchersTotal,
+      body.perm-no-revenue #kpiInstallmentsSalesTotal,
+      body.perm-no-revenue #kpiInstallmentsRemaining,
+      body.perm-no-inv-value #kpiTotalInventoryCapital,
+      body.perm-no-inv-value #kpiTotalInventoryRetail,
+      body.perm-no-inv-value #kpiExpectedInventoryProfit,
+      body.perm-no-inv-qty #kpiTotalStockUnits,
       body.perm-no-inv-profit .invoice-profit-cell,
       body.perm-no-inv-profit .invoice-profit-row,
       body.perm-no-quick-actions .today-qa-grid {
@@ -199,6 +215,20 @@
         background: rgba(217, 119, 6, 0.12);
         color: #b45309;
       }
+      .sd-perm-desc {
+        display: block;
+        font-size: 0.71rem;
+        font-weight: 400;
+        color: var(--adm-text-muted, #64748b);
+        margin-top: 0.12rem;
+      }
+      .sd-preview-panel {
+        margin-top: 0.9rem;
+        border: 1px solid var(--adm-border, #cbd5e1);
+        border-radius: 12px;
+        padding: 0.9rem;
+        background: var(--adm-bg-surface, #ffffff);
+      }
       .sd-preview-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -216,8 +246,29 @@
         opacity: 0.58;
         border-style: dashed;
       }
+      .sd-perm-copy-box {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 0.6rem 0.75rem;
+        margin-bottom: 0.75rem;
+        border-radius: 10px;
+        background: rgba(37, 99, 235, 0.05);
+        border: 1px dashed rgba(37, 99, 235, 0.35);
+      }
+      .sd-nav-item.is-restricted {
+        display: none !important;
+      }
     `;
     document.head.appendChild(style);
+  }
+
+  function toggleParentCard(idSelector, allowed) {
+    document.querySelectorAll(idSelector).forEach(el => {
+      const card = el.closest('.stat-card, .capital-card, .summary-row, .dash-metric');
+      if (card) card.classList.toggle('perm-denied', !allowed);
+    });
   }
 
   function applyElementGuards(user) {
@@ -232,8 +283,9 @@
       el.classList.toggle('perm-denied', !ok);
     });
 
-    // 2. Targeted key action buttons (without needing edits on thousands of lines of index.html)
+    // 2. Targeted key action buttons across all tabs
     const buttonGuards = [
+      // Settings & Admin
       ['#btnAddNewUser', ['users.create']],
       ['#btnAddNewRole', ['users.manage_roles']],
       ['#btnResetSales', ['data.reset_sales']],
@@ -250,7 +302,29 @@
       ['#btnSaveIntegrations', ['integrations.edit']],
       ['#btnSaveSecurityPolicies', ['security.manage_policies']],
       ['#btnSaveTelegramOtpPolicy', ['security.manage_policies']],
-      ['#btnSendTelegramOtp', ['security.manage_telegram_otp']]
+      ['#btnSendTelegramOtp', ['security.manage_telegram_otp']],
+      // Catalog & Products
+      ['#btnToggleAllCapital', ['products.view_cost']],
+      ['button[onclick*="openAddProductModal"]', ['products.create']],
+      ['#btnSubmitQuickProduct', ['products.create']],
+      // Invoices & Receipts
+      ['#btnSubmitInvoice', ['invoices.create']],
+      ['#btnSubmitQuotation', ['invoices.create']],
+      ['#btnSubmitReceipt', ['receipts.create']],
+      // Inventory & Barcodes
+      ['#btnBatchRegisterBarcodes', ['products.manage_barcodes']],
+      ['#btnOpenStocktakeSheet', ['inventory.stocktake']],
+      ['#btnToolbarSaveInventory', ['inventory.stocktake']],
+      ['#btnDirectSendPdfTelegram', ['inventory.reports']],
+      ['#btnModalSendPdfTelegram', ['inventory.reports']],
+      // Financial Report export
+      ['button[onclick*="generateAndSendFinancialPdfToTelegram"]', ['profits.reports_export']],
+      // Brands Audit
+      ['#btnBrandRollback', ['brands_audit.rollback']],
+      ['#btnApplySelectedBrands', ['brands_audit.apply']],
+      ['#btnApplyAllHighConfidence', ['brands_audit.apply']],
+      // Customers import template
+      ['a[href*="/api/customers/download-template"]', ['customers.import']]
     ];
     buttonGuards.forEach(([sel, perms]) => {
       document.querySelectorAll(sel).forEach(el => {
@@ -258,7 +332,25 @@
       });
     });
 
-    // 3. Home KPI tiles based on granular field permissions
+    // 3. Dashboard sensitive KPI cards (hide entire card cleanly, not just inner number)
+    toggleParentCard('#kpiTotalProfit', can('profits.view', user));
+    toggleParentCard('#kpiExpectedInventoryProfit', can('profits.view', user) && can('inventory.view_value', user));
+    toggleParentCard('#kpiTotalInventoryCapital', can('inventory.view_value', user));
+    toggleParentCard('#kpiTotalInventoryRetail', can('inventory.view_value', user));
+    toggleParentCard('#kpiTotalStockUnits', can('inventory.view_quantities', user));
+    toggleParentCard('#kpiTotalPurchases', can('profits.view_costs', user));
+    toggleParentCard('#kpiTotalSales', can('profits.view_revenue', user));
+    toggleParentCard('#kpiCashOnlyTotal', can('profits.view_revenue', user));
+    toggleParentCard('#kpiReceivedVouchersTotal', can('profits.view_revenue', user));
+    toggleParentCard('#kpiInstallmentsSalesTotal', can('profits.view_revenue', user));
+    toggleParentCard('#kpiInstallmentsRemaining', can('profits.view_revenue', user));
+    toggleParentCard('#dashCashProfit', can('profits.view', user));
+    toggleParentCard('#dashInstallmentsProfit', can('profits.view', user));
+    toggleParentCard('#dashProfitMargin', can('profits.view_net', user));
+    toggleParentCard('#dashPaymentVouchersTotal', can('profits.view_expenses', user));
+    toggleParentCard('#dashNetVouchersFlow', can('profits.view_expenses', user));
+
+    // 4. Home KPI tiles based on granular field permissions
     document.querySelectorAll('#tab-home .hm-kpi-tile, #tab-home .today-summary-card').forEach(tile => {
       const txt = (tile.getAttribute('onclick') || '') + ' ' + (tile.textContent || '');
       if (/store-manager|الطلبات/.test(txt)) tile.classList.toggle('perm-denied', !can('home.kpi_orders', user));
