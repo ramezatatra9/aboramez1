@@ -105,18 +105,30 @@ function verifyTotpCode(secretBase32, userCode, { timeMs = Date.now(), window = 
   return { ok: false, step: null };
 }
 
+function truncateByEncodedBytes(str, maxEncodedBytes) {
+  let out = '';
+  let used = 0;
+  for (const ch of String(str || '')) {
+    const chBytes = Buffer.byteLength(encodeURIComponent(ch), 'utf8');
+    if (used + chBytes > maxEncodedBytes) break;
+    out += ch;
+    used += chBytes;
+  }
+  return out.trim();
+}
+
 function buildOtpAuthUri({ secretBase32, accountName, issuer = 'AbuRamez Admin' }) {
-  const cleanIssuer = String(issuer || 'AbuRamez Admin').trim();
-  const cleanAccount = String(accountName || 'user').trim();
-  const label = encodeURIComponent(`${cleanIssuer}:${cleanAccount}`);
-  const params = new URLSearchParams({
-    secret: secretBase32,
-    issuer: cleanIssuer,
-    algorithm: 'SHA1',
-    digits: '6',
-    period: '30'
-  });
-  return `otpauth://totp/${label}?${params.toString()}`;
+  const rawIssuer = String(issuer || 'AbuRamez Admin').trim() || 'AbuRamez Admin';
+  const rawAccount = String(accountName || 'user').trim() || 'user';
+  // Arabic characters expand to 6 ASCII bytes each (%XX%YY) when percent-encoded.
+  // Keep issuer only in the query param (RFC/Google Authenticator Key URI compliant),
+  // omit default SHA1/6/30 params, and encode spaces as %20 instead of '+'.
+  const cleanIssuer = truncateByEncodedBytes(rawIssuer, 240) || 'AbuRamez';
+  const cleanAccount = truncateByEncodedBytes(rawAccount, 180) || 'user';
+  const encodedAccount = encodeURIComponent(cleanAccount);
+  const encodedSecret = encodeURIComponent(String(secretBase32 || '').trim());
+  const encodedIssuer = encodeURIComponent(cleanIssuer);
+  return `otpauth://totp/${encodedAccount}?secret=${encodedSecret}&issuer=${encodedIssuer}`;
 }
 
 // ── AES-256-GCM Secret Encryption at Rest ──
@@ -192,7 +204,7 @@ function verifyAndConsumeRecoveryCode(candidate, hashedList = []) {
   return { ok: true, updatedList: list };
 }
 
-// ── Pure-JS ISO/IEC 18004 QR Code SVG Generator (EC Level L, Byte mode, Versions 1..10) ──
+// ── Pure-JS ISO/IEC 18004 QR Code SVG Generator (EC Level L, Byte mode, Versions 1..20) ──
 // Compact, zero-dependency, completely offline (never sends otpauth:// secrets to third parties!)
 const QR_GF_EXP = new Uint8Array(512);
 const QR_GF_LOG = new Uint8Array(256);
@@ -243,16 +255,26 @@ function rsComputeEc(data, ecLen) {
 
 // EC Level L specifications: [totalCodewords, ecPerBlock, g1Blocks, g1Data, g2Blocks, g2Data]
 const QR_VER_L = {
-  1:  [26,  7,  1, 19, 0, 0],
-  2:  [44,  10, 1, 34, 0, 0],
-  3:  [70,  15, 1, 55, 0, 0],
-  4:  [100, 20, 1, 80, 0, 0],
-  5:  [134, 26, 1, 108, 0, 0],
-  6:  [172, 18, 2, 68, 0, 0],
-  7:  [196, 20, 2, 78, 0, 0],
-  8:  [242, 24, 2, 97, 0, 0],
-  9:  [292, 30, 2, 116, 0, 0],
-  10: [346, 18, 2, 68, 2, 69]
+  1:  [26,   7,  1, 19,  0, 0],
+  2:  [44,   10, 1, 34,  0, 0],
+  3:  [70,   15, 1, 55,  0, 0],
+  4:  [100,  20, 1, 80,  0, 0],
+  5:  [134,  26, 1, 108, 0, 0],
+  6:  [172,  18, 2, 68,  0, 0],
+  7:  [196,  20, 2, 78,  0, 0],
+  8:  [242,  24, 2, 97,  0, 0],
+  9:  [292,  30, 2, 116, 0, 0],
+  10: [346,  18, 2, 68,  2, 69],
+  11: [404,  20, 4, 81,  0, 0],
+  12: [466,  24, 2, 92,  2, 93],
+  13: [532,  26, 4, 107, 0, 0],
+  14: [581,  30, 3, 115, 1, 116],
+  15: [655,  22, 5, 87,  1, 88],
+  16: [733,  24, 5, 98,  1, 99],
+  17: [815,  28, 1, 107, 5, 108],
+  18: [901,  30, 5, 120, 1, 121],
+  19: [991,  28, 3, 113, 4, 114],
+  20: [1085, 28, 3, 107, 5, 108]
 };
 
 const QR_ALIGN_POS = {
@@ -265,15 +287,32 @@ const QR_ALIGN_POS = {
   7: [6, 22, 38],
   8: [6, 24, 42],
   9: [6, 26, 46],
-  10: [6, 28, 50]
+  10: [6, 28, 50],
+  11: [6, 30, 54],
+  12: [6, 32, 58],
+  13: [6, 34, 62],
+  14: [6, 26, 46, 66],
+  15: [6, 26, 48, 70],
+  16: [6, 26, 50, 74],
+  17: [6, 30, 54, 78],
+  18: [6, 30, 56, 82],
+  19: [6, 30, 58, 86],
+  20: [6, 34, 62, 90]
 };
 
-const QR_VERSION_INFO = {
-  7: 0x07c94, 8: 0x085bc, 9: 0x09a99, 10: 0x0a4d3
-};
+function computeQrVersionInfo(ver) {
+  // 18-bit BCH(18,6) with generator polynomial x^12 + x^11 + x^10 + x^9 + x^8 + x^5 + x^2 + 1 (0x1f25)
+  let rem = ver << 12;
+  for (let i = 17; i >= 12; i--) {
+    if ((rem >>> i) & 1) rem ^= 0x1f25 << (i - 12);
+  }
+  return (ver << 12) | rem;
+}
+
+const QR_MAX_VERSION = 20;
 
 function selectQrVersion(byteLen) {
-  for (let v = 1; v <= 10; v++) {
+  for (let v = 1; v <= QR_MAX_VERSION; v++) {
     const [, , g1b, g1d, g2b, g2d] = QR_VER_L[v];
     const totalData = g1b * g1d + g2b * g2d;
     const countBits = v <= 9 ? 8 : 16;
@@ -407,8 +446,8 @@ function encodeQrMatrix(text) {
   }
 
   // Version info for >= 7
-  if (ver >= 7 && QR_VERSION_INFO[ver]) {
-    const vInfo = QR_VERSION_INFO[ver];
+  if (ver >= 7) {
+    const vInfo = computeQrVersionInfo(ver);
     for (let i = 0; i < 18; i++) {
       const bit = (vInfo >>> i) & 1;
       const r = Math.floor(i / 3);
@@ -456,7 +495,7 @@ function encodeQrMatrix(text) {
   mat[7][8] = (fmt >>> 6) & 1;
   for (let i = 9; i < 15; i++) mat[14 - i][8] = (fmt >>> (14 - i)) & 1;
 
-  for (let i = 0; i < 8; i++) mat[size - 1 - i][8] = (fmt >>> (14 - i)) & 1;
+  for (let i = 0; i < 7; i++) mat[size - 1 - i][8] = (fmt >>> (14 - i)) & 1;
   for (let i = 0; i < 8; i++) mat[8][size - 8 + i] = (fmt >>> (7 - i)) & 1;
 
   return mat;
