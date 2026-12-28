@@ -539,7 +539,15 @@ function applyUserRole(user, silentRestore = false) {
 
   window.currentUser = user;
 
-  const normRole = user.role === 'admin' ? 'admin' : 'cashier';
+  const isAdminTierRole = user.isSuperAdmin || user.role === 'super_admin' || user.role === 'admin';
+  const hasSettingsPerm = isAdminTierRole || (Array.isArray(user.permissions) && [
+    'settings.view', 'settings.edit', 'settings.system_admin',
+    'telegram.view', 'telegram.edit', 'notifications.view',
+    'automation.view', 'integrations.view', 'users.view',
+    'security.view', 'backups.view', 'audit.view'
+  ].some(p => user.permissions.includes(p)));
+
+  const normRole = isAdminTierRole ? 'admin' : 'cashier';
   document.body.classList.remove('role-admin', 'role-cashier', 'role-inventory');
   document.body.classList.add(`role-${normRole}`);
   if (user.role === 'inventory') document.body.classList.add('role-inventory');
@@ -548,16 +556,16 @@ function applyUserRole(user, silentRestore = false) {
   const userLabel = document.getElementById('headerUserLabel');
   const userSub   = document.getElementById('headerUserSub');
 
-  if (user.role === 'admin') {
+  if (isAdminTierRole) {
     if (userEmoji) userEmoji.textContent = '👑';
     if (userLabel) userLabel.textContent = user.name || 'المدير العام';
-    if (userSub)   userSub.textContent   = 'صلاحيات كاملة';
+    if (userSub)   userSub.textContent   = (user.isSuperAdmin || user.role === 'super_admin') ? 'مدير عام خارق' : 'صلاحيات كاملة';
     if (typeof state !== 'undefined') state.settingsUnlocked = true;
   } else {
-    if (userEmoji) userEmoji.textContent = user.role === 'inventory' ? '📦' : '💼';
+    if (userEmoji) userEmoji.textContent = user.role === 'inventory' ? '📦' : (hasSettingsPerm ? '🧭' : '💼');
     if (userLabel) userLabel.textContent = user.name || 'موظف مبيعات';
-    if (userSub)   userSub.textContent   = user.role === 'inventory' ? 'أمين مستودع وجرد' : 'وضع الكاشير';
-    if (typeof state !== 'undefined') state.settingsUnlocked = false;
+    if (userSub)   userSub.textContent   = user.role === 'inventory' ? 'أمين مستودع وجرد' : (hasSettingsPerm ? 'صلاحيات مخصصة' : 'وضع الكاشير');
+    if (typeof state !== 'undefined') state.settingsUnlocked = hasSettingsPerm;
   }
 
   ['invEmployeeName', 'rcpEmployeeName', 'invAuditEmployeeName', 'floatingInvAuditEmployeeName'].forEach(elId => {
@@ -567,7 +575,7 @@ function applyUserRole(user, silentRestore = false) {
       inp.value = user.name;
       try { localStorage.setItem('last_employee_name', user.name); } catch (_) {}
     }
-    if (user.role !== 'admin') {
+    if (!isAdminTierRole) {
       inp.readOnly = true;
       inp.style.background = '#f1f5f9';
       inp.title = 'مرتبط تلقائياً بحساب الموظف المسجل';
@@ -578,9 +586,9 @@ function applyUserRole(user, silentRestore = false) {
     }
   });
 
-  try { updateRoleRestrictedNavigation(user.role); } catch (e) {}
+  try { updateRoleRestrictedNavigation(user.role, user); } catch (e) {}
 
-  if (user.role === 'admin' && typeof loadSettings === 'function') {
+  if (hasSettingsPerm && typeof loadSettings === 'function') {
     loadSettings(true);
   }
 
@@ -600,20 +608,31 @@ function applyUserRole(user, silentRestore = false) {
   startSessionHeartbeat();
 }
 
-function updateRoleRestrictedNavigation(role) {
-  const isAdmin = role === 'admin';
-  const restrictedTabs = ['dashboard', 'settings', 'brands-audit'];
+function updateRoleRestrictedNavigation(role, userObj = null) {
+  const u = userObj || window.currentUser || {};
+  const isAdmin = Boolean(u.isSuperAdmin || role === 'super_admin' || role === 'admin');
+  const canSettings = isAdmin || (Array.isArray(u.permissions) && [
+    'settings.view', 'settings.edit', 'settings.system_admin',
+    'telegram.view', 'telegram.edit', 'notifications.view',
+    'automation.view', 'integrations.view', 'users.view',
+    'security.view', 'backups.view', 'audit.view'
+  ].some(p => u.permissions.includes(p)));
 
-  restrictedTabs.forEach(tabKey => {
+  ['dashboard', 'brands-audit'].forEach(tabKey => {
     const upperBtn = document.querySelector(`.nav-tab-btn[data-tab="${tabKey}"]`);
     if (upperBtn) upperBtn.style.display = isAdmin ? '' : 'none';
     const moreBtn = document.querySelector(`.sheet-item-btn[onclick*="'${tabKey}'"]`);
     if (moreBtn) moreBtn.style.display = isAdmin ? '' : 'none';
   });
+  const settingsUpperBtn = document.querySelector(`.nav-tab-btn[data-tab="settings"]`);
+  if (settingsUpperBtn) settingsUpperBtn.style.display = canSettings ? '' : 'none';
+  const settingsMoreBtn = document.querySelector(`.sheet-item-btn[onclick*="'settings'"]`);
+  if (settingsMoreBtn) settingsMoreBtn.style.display = canSettings ? '' : 'none';
 
-  if (!isAdmin && typeof actuallySwitchTab === 'function') {
+  const restrictedTabs = isAdmin ? [] : (canSettings ? ['dashboard', 'brands-audit'] : ['dashboard', 'settings', 'brands-audit']);
+  if (restrictedTabs.length > 0 && typeof actuallySwitchTab === 'function') {
     const activeTab = document.querySelector('.tab-content.active');
-    if (activeTab && (activeTab.id === 'tab-dashboard' || activeTab.id === 'tab-settings' || activeTab.id === 'tab-brands-audit')) {
+    if (activeTab && restrictedTabs.some(k => activeTab.id === 'tab-' + k)) {
       actuallySwitchTab('catalog');
     }
   }
@@ -1117,6 +1136,9 @@ function renderSecurityCenterDevices(data) {
   if (!box) return;
 
   const s = data.summary || {};
+  if (window.SettingsDashboard && typeof window.SettingsDashboard.updateDevicesBadge === 'function') {
+    window.SettingsDashboard.updateDevicesBadge(s);
+  }
   if (sumEl) {
     const tiles = [
       { label: 'موثوقة', val: s.approved || 0, color: '#059669', bg: '#ecfdf5' },
@@ -1419,7 +1441,13 @@ function handlePinLockToggle(enabled) {
   const badge = document.getElementById('pinSettingsStatusBadge');
   if (badge) {
     badge.textContent = enabled ? 'قفل PIN مفعّل' : 'قفل PIN معطّل';
-    badge.style.background = enabled ? '#059669' : '#64748b';
+    if (badge.classList.contains('sd-badge')) {
+      badge.classList.toggle('is-success', Boolean(enabled));
+      badge.classList.toggle('is-neutral', !enabled);
+      badge.style.background = '';
+    } else {
+      badge.style.background = enabled ? '#059669' : '#64748b';
+    }
   }
 }
 

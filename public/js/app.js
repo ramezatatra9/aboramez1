@@ -1483,13 +1483,28 @@ function closeSettingsPasswordModal() {
   if (modal) modal.style.display = 'none';
 }
 
+function _canUserAccessSettings(user) {
+  if (!user) return false;
+  if (user.isSuperAdmin || user.role === 'super_admin' || user.role === 'admin') return true;
+  if (Array.isArray(user.permissions)) {
+    const allowed = [
+      'settings.view', 'settings.edit', 'settings.system_admin',
+      'telegram.view', 'telegram.edit', 'notifications.view',
+      'automation.view', 'integrations.view', 'users.view',
+      'security.view', 'backups.view', 'audit.view'
+    ];
+    return allowed.some(p => user.permissions.includes(p));
+  }
+  return false;
+}
+
 async function verifySettingsPassword() {
   const input = document.getElementById('settingsPasswordInput');
   const err = document.getElementById('settingsPasswordError');
   if (!input) return;
 
   const entered = input.value.trim();
-  if (window.currentUser && window.currentUser.role === 'admin') {
+  if (_canUserAccessSettings(window.currentUser)) {
     state.settingsUnlocked = true;
     closeSettingsPasswordModal();
     actuallySwitchTab('settings');
@@ -1517,7 +1532,7 @@ async function verifySettingsPassword() {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (data.success && data.user && data.user.role === 'admin') {
+    if (data.success && data.user && _canUserAccessSettings(data.user)) {
       if (typeof applyUserRole === 'function') applyUserRole(data.user);
       state.settingsUnlocked = true;
       closeSettingsPasswordModal();
@@ -1569,9 +1584,15 @@ function setupNavigation() {
 }
 
 function switchTab(tabId, updateUrl = true) {
-  // فحص صلاحيات الكاشير والموظفين
-  if (window.currentUser && window.currentUser.role === 'cashier') {
-    if (tabId === 'dashboard' || tabId === 'settings' || tabId === 'brands-audit') {
+  // فحص صلاحيات المستخدم وفق RBAC
+  if (window.currentUser) {
+    const canSettings = _canUserAccessSettings(window.currentUser);
+    const isAdminTierUser = window.currentUser.isSuperAdmin || window.currentUser.role === 'super_admin' || window.currentUser.role === 'admin';
+    if (tabId === 'settings' && !canSettings) {
+      showToast('عذراً، هذا القسم متاح للمصرح لهم فقط 🔒', 'warning');
+      return;
+    }
+    if (!isAdminTierUser && (tabId === 'dashboard' || tabId === 'brands-audit')) {
       showToast('عذراً، هذا القسم متاح للمدير العام فقط 🔒', 'warning');
       return;
     }
@@ -1642,11 +1663,15 @@ function actuallySwitchTab(tabId, updateUrl = true) {
     const auditEmp = document.getElementById('invAuditEmployeeName');
     if (lastEmp && auditEmp && !auditEmp.value) auditEmp.value = lastEmp;
   } else if (tabId === 'settings') {
-    loadBackupsList();
-    if (typeof loadSecuritySettingsTab === 'function') loadSecuritySettingsTab();
-    if (typeof loadSyncMonitor === 'function') loadSyncMonitor();
-    if (typeof loadTrustedDevices === 'function') loadTrustedDevices();
-    if (typeof loadAuditLogs === 'function') loadAuditLogs();
+    if (window.SettingsDashboard && typeof window.SettingsDashboard.onSettingsOpened === 'function') {
+      window.SettingsDashboard.onSettingsOpened();
+    } else {
+      loadBackupsList();
+      if (typeof loadSecuritySettingsTab === 'function') loadSecuritySettingsTab();
+      if (typeof loadSyncMonitor === 'function') loadSyncMonitor();
+      if (typeof loadTrustedDevices === 'function') loadTrustedDevices();
+      if (typeof loadAuditLogs === 'function') loadAuditLogs();
+    }
   } else if (tabId === 'brands-audit') {
     if (typeof runBrandAudit === 'function') {
       runBrandAudit();
@@ -1769,6 +1794,10 @@ function applySettingsToUI() {
   if (footerInput) footerInput.value = invoiceFooterText || '';
   const previewInput = document.getElementById('cfgPreviewBaseUrl');
   if (previewInput) previewInput.value = state.settings.previewBaseUrl || '';
+
+  if (window.SettingsDashboard && typeof window.SettingsDashboard.updateSettingsMetaUI === 'function') {
+    window.SettingsDashboard.updateSettingsMetaUI(state.settings);
+  }
 }
 
 async function saveCompanySettings() {
@@ -1863,6 +1892,9 @@ async function loadBackupsList() {
     const data = await res.json();
 
     if (data.success && Array.isArray(data.backups) && data.backups.length > 0) {
+      if (window.SettingsDashboard && typeof window.SettingsDashboard.updateBackupsBadge === 'function') {
+        window.SettingsDashboard.updateBackupsBadge(data.backups.length);
+      }
       tableBody.innerHTML = data.backups.map((b, idx) => {
         const isAuto = b.isAuto || b.filename.includes('auto');
         const badge = isAuto 
@@ -1892,6 +1924,9 @@ async function loadBackupsList() {
         `;
       }).join('');
     } else {
+      if (window.SettingsDashboard && typeof window.SettingsDashboard.updateBackupsBadge === 'function') {
+        window.SettingsDashboard.updateBackupsBadge(0);
+      }
       tableBody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 1.5rem;">لا توجد نسخ احتياطية محفوظة حالياً على الخادم. اضغط "إنشاء نسخة جديدة" للبدء.</td></tr>';
     }
   } catch (err) {
@@ -1929,7 +1964,7 @@ async function createAndDownloadBackup() {
 
 async function sendBackupToTelegramNow() {
   const settings = state.settings || {};
-  if (!settings.telegramBotToken || !settings.telegramChatId) {
+  if (!settings.telegramConfigured && (!settings.telegramBotToken || !settings.telegramChatId)) {
     showToast('يرجى ضبط معرف ورمز بوت تيليجرام أولاً لإرسال النسخة الاحتياطية', 'error');
     return;
   }
