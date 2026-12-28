@@ -370,13 +370,29 @@ function registerAdminSecurityRoutes(app, { requireAuth, requirePermission, requ
         await securityStore.revokeSessionsByUserId(targetId, 'USER_DISABLED').catch(() => {});
       }
 
+      const prevEff = rbacService.getUserEffectivePermissions(targetParsed, customRoles, parsedUsers);
+      const nextEff = rbacService.getUserEffectivePermissions(updated, customRoles, parsedUsers);
+      const prevSet = new Set(prevEff);
+      const nextSet = new Set(nextEff);
+      const addedPermissions = nextEff.filter(p => !prevSet.has(p));
+      const removedPermissions = prevEff.filter(p => !nextSet.has(p));
+
       await securityStore.appendAuditLog({
         ...actor,
-        action: 'USER_UPDATED',
+        action: isChangingRoleOrPerms ? 'USER_PERMISSIONS_UPDATED' : 'USER_UPDATED',
         category: 'users',
         targetId,
         targetLabel: updated.name,
-        details: { role: updated.role, active: updated.active, changedPerms: isChangingRoleOrPerms }
+        details: {
+          prevRole: targetParsed.role,
+          role: updated.role,
+          active: updated.active,
+          useCustomPermissions: updated.useCustomPermissions,
+          addedCount: addedPermissions.length,
+          removedCount: removedPermissions.length,
+          addedPermissions: addedPermissions.slice(0, 40),
+          removedPermissions: removedPermissions.slice(0, 40)
+        }
       });
 
       const refreshed = authSecurity.getConfiguredSecurityUsers({ ...settings, securityUsers: rawUsers });
@@ -556,6 +572,96 @@ function registerAdminSecurityRoutes(app, { requireAuth, requirePermission, requ
         .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
         .slice(0, 100);
       res.json({ success: true, logs: merged });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // نسخ صلاحيات مستخدم إلى مستخدم آخر (مع منع تصعيد الصلاحيات وتسجيل كامل في التدقيق)
+  app.post('/api/admin/users/:userId/copy-permissions', requirePermission('users.manage_roles'), async (req, res) => {
+    try {
+      const targetId = String(req.params.userId || '').trim();
+      const sourceUserId = String(req.body?.sourceUserId || '').trim();
+      if (!sourceUserId) return res.status(400).json({ success: false, error: 'يرجى تحديد المستخدم المصدر لنسخ صلاحياته.' });
+      if (targetId === sourceUserId) return res.status(400).json({ success: false, error: 'لا يمكن نسخ الصلاحيات من نفس الحساب.' });
+
+      const settings = (await dataStore.getSettingsAsync(true)) || {};
+      const customRoles = Array.isArray(settings.customRoles) ? settings.customRoles : [];
+      const rawUsers = Array.isArray(settings.securityUsers) ? [...settings.securityUsers] : [];
+      const parsedUsers = authSecurity.getConfiguredSecurityUsers(settings);
+      const targetIdx = rawUsers.findIndex(u => u && u.id === targetId);
+      const source = parsedUsers.find(u => u && u.id === sourceUserId);
+      const target = parsedUsers.find(u => u && u.id === targetId);
+      if (targetIdx === -1 || !target) return res.status(404).json({ success: false, error: 'المستخدم المستهدف غير موجود.' });
+      if (!source) return res.status(404).json({ success: false, error: 'المستخدم المصدر غير موجود.' });
+
+      const sourceEffective = rbacService.getUserEffectivePermissions(source, customRoles, parsedUsers);
+      const privCheck = rbacService.validatePrivilegeBoundaries({
+        actor: req.authSession,
+        actorPermissions: getSessionPerms(req),
+        actorIsSuperAdmin: isActorSuperAdmin(req),
+        targetExisting: target,
+        desiredRole: target.role,
+        desiredPermissions: sourceEffective,
+        customRoles
+      });
+      if (!privCheck.ok) return res.status(privCheck.status || 403).json({ success: false, error: privCheck.error });
+
+      const nowIso = new Date().toISOString();
+      const copyHideCosts = source.hideCosts === true && !sourceEffective.includes('products.view_cost');
+      rawUsers[targetIdx] = {
+        ...rawUsers[targetIdx],
+        useCustomPermissions: true,
+        permissions: sourceEffective,
+        customPermissions: { grant: [], deny: [] },
+        hideCosts: rbacService.isAdminTierRole(target.role) ? false : copyHideCosts,
+        updatedAt: nowIso
+      };
+
+      const actor = authSecurity.getAuditActor(req);
+      await dataStore.saveSettings({
+        securityUsers: rawUsers,
+        settingsUpdatedAt: nowIso,
+        settingsUpdatedBy: actor.actorName
+      });
+
+      await securityStore.appendAuditLog({
+        ...actor,
+        action: 'USER_PERMISSIONS_COPIED',
+        category: 'users',
+        targetId,
+        targetLabel: target.name,
+        details: { fromUserId: source.id, fromUserName: source.name, copiedCount: sourceEffective.length }
+      });
+
+      const refreshed = authSecurity.getConfiguredSecurityUsers({ ...settings, securityUsers: rawUsers });
+      res.json({
+        success: true,
+        message: `تم نسخ ${sourceEffective.length} صلاحية من "${source.name}" إلى "${target.name}" بنجاح.`,
+        user: authSecurity.sanitizeUserForAdminList(refreshed.find(u => u.id === targetId), settings, refreshed)
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // معاينة ما يستطيع المستخدم مشاهدته وتنفيذه قبل حفظ الصلاحيات
+  app.post('/api/admin/permissions/preview', requireAnyPermission(['users.view', 'users.manage_roles']), async (req, res) => {
+    try {
+      const body = req.body || {};
+      const settings = (await dataStore.getSettingsAsync()) || {};
+      const customRoles = Array.isArray(settings.customRoles) ? settings.customRoles : [];
+      const mockUser = {
+        id: 'preview',
+        role: String(body.role || 'cashier'),
+        useCustomPermissions: Boolean(body.useCustomPermissions),
+        permissions: Array.isArray(body.permissions) ? body.permissions : [],
+        hideCosts: body.hideCosts !== undefined ? Boolean(body.hideCosts) : false,
+        customPermissions: body.customPermissions && typeof body.customPermissions === 'object' ? body.customPermissions : undefined
+      };
+      const effective = rbacService.getUserEffectivePermissions(mockUser, customRoles, []);
+      const preview = rbacService.buildPermissionPreview(effective);
+      res.json({ success: true, preview, effectivePermissions: effective });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
