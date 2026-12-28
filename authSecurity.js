@@ -482,6 +482,7 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, calle
   // حجب كل الأسرار عن غير المخوّلين
   const {
     telegramBotToken,
+    telegramChatId,
     telegramWebhookSecret,
     telegramAllowedUserIds,
     settingsPassword,
@@ -494,7 +495,7 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, calle
 
   return {
     ...publicSafe,
-    telegramConfigured: Boolean((telegramBotToken || process.env.TELEGRAM_BOT_TOKEN) && (s.telegramChatId || process.env.TELEGRAM_CHAT_ID)),
+    telegramConfigured: Boolean((telegramBotToken || process.env.TELEGRAM_BOT_TOKEN) && (telegramChatId || process.env.TELEGRAM_CHAT_ID)),
     pinLockEnabled: s.pinLockEnabled !== false,
     deviceLockEnabled: s.deviceLockEnabled !== false,
     hideCostsFromCashier: s.hideCostsFromCashier !== false,
