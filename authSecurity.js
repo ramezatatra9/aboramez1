@@ -417,7 +417,6 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, calle
   const s = settings && typeof settings === 'object' ? { ...settings } : {};
   const users = getConfiguredSecurityUsers(s);
   const activeUsers = users.filter(u => u.active && u.pin.length > 0);
-  const canEditTelegram = isAdminAuthenticated && (!callerPermissions || callerPermissions.includes('telegram.edit'));
 
   const safeHints = users
     .filter(u => u.active)
@@ -433,13 +432,19 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, calle
   const uniqueLengths = lengths.length > 0 ? [...new Set(lengths)] : [4];
 
   if (isAdminAuthenticated) {
+    const hasPermList = Array.isArray(callerPermissions);
+    const canEditTelegram = !hasPermList || callerPermissions.includes('telegram.edit');
+    const canViewTelegram = canEditTelegram || !hasPermList || callerPermissions.includes('telegram.view');
+    const canViewUsers = !hasPermList || callerPermissions.some(p => ['users.view', 'users.edit', 'users.manage_roles', 'security.view'].includes(p));
+    const canViewPolicies = !hasPermList || callerPermissions.some(p => ['security.view', 'security.manage_policies', 'telegram.edit'].includes(p));
     const safeBotToken = canEditTelegram
       ? (s.telegramBotToken || '')
       : '';
-    return {
+    const out = {
       ...s,
       telegramBotToken: safeBotToken,
-      telegramBotTokenMasked: s.telegramBotToken ? `${String(s.telegramBotToken).slice(0, 6)}••••••${String(s.telegramBotToken).slice(-4)}` : '',
+      telegramChatId: canViewTelegram ? (s.telegramChatId || '') : '',
+      telegramBotTokenMasked: (canViewTelegram && s.telegramBotToken) ? `${String(s.telegramBotToken).slice(0, 6)}••••••${String(s.telegramBotToken).slice(-4)}` : '',
       telegramConfigured: Boolean((s.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN) && (s.telegramChatId || process.env.TELEGRAM_CHAT_ID)),
       pinLockEnabled: s.pinLockEnabled !== false,
       deviceLockEnabled: s.deviceLockEnabled !== false,
@@ -461,11 +466,17 @@ function sanitizeSettingsForCaller(settings, isAdminAuthenticated = false, calle
       sessionSigningSecret: undefined,
       settingsPassword: undefined,
       telegramWebhookSecretConfigured: Boolean(s.telegramWebhookSecret || process.env.TELEGRAM_WEBHOOK_SECRET),
-      telegramAllowedUserIds: s.telegramAllowedUserIds || '',
-      securityUsers: users.map(u => sanitizeUserForAdminList(u, s, users)),
-      customRoles: Array.isArray(s.customRoles) ? s.customRoles : [],
+      telegramAllowedUserIds: canViewPolicies ? (s.telegramAllowedUserIds || '') : '',
       securityUserHints: safeHints
     };
+    if (canViewUsers) {
+      out.securityUsers = users.map(u => sanitizeUserForAdminList(u, s, users));
+      out.customRoles = Array.isArray(s.customRoles) ? s.customRoles : [];
+    } else {
+      delete out.securityUsers;
+      delete out.customRoles;
+    }
+    return out;
   }
 
   // حجب كل الأسرار عن غير المخوّلين

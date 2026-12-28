@@ -289,10 +289,67 @@ function redactDashboardStats(stats, perms) {
   return s;
 }
 
+/**
+ * حجب البيانات الحساسة في كشف حساب عميل أو مورد
+ */
+function redactStatement(statement, perms, { isSupplier = false } = {}) {
+  if (!statement || typeof statement !== 'object') return statement;
+  const s = { ...statement };
+  const finPerm = isSupplier ? 'suppliers.view_financial' : 'customers.view_financial';
+  const histPerm = isSupplier ? 'suppliers.view_statement' : 'customers.view_history';
+  const allowFin = can(perms, finPerm);
+  const allowHist = can(perms, histPerm);
+  const allowChecks = can(perms, 'checks.view');
+
+  if (s.customer && typeof s.customer === 'object') {
+    s.customer = redactContact(s.customer, perms, { isSupplier: false });
+  }
+  if (s.supplier && typeof s.supplier === 'object') {
+    s.supplier = redactContact(s.supplier, perms, { isSupplier: true });
+  }
+  if (!allowFin) {
+    delete s.summary;
+    delete s.balance;
+    delete s.currentBalance;
+    delete s.openingBalance;
+    delete s.closingBalance;
+    delete s.totalDebit;
+    delete s.totalCredit;
+  }
+  if (!allowHist) {
+    delete s.movements;
+  } else if (Array.isArray(s.movements)) {
+    s.movements = s.movements.map(m => {
+      if (!m || typeof m !== 'object') return m;
+      const item = { ...m };
+      if (!allowFin) {
+        delete item.balanceAfter;
+        delete item.debit;
+        delete item.credit;
+        delete item.amount;
+        delete item.cashAmount;
+        delete item.checkAmount;
+      }
+      if (!allowChecks) {
+        delete item.checks;
+        delete item.checksCount;
+        delete item.checkAmount;
+        delete item.hasChecks;
+        delete item.isCheckVoucher;
+        delete item.checksRequired;
+        delete item.needsCheckImages;
+      }
+      return item;
+    });
+  }
+  return s;
+}
+
 module.exports = {
   redactProduct,
   redactInvoice,
   redactContact,
   redactReceipt,
+  redactStatement,
   redactDashboardStats
 };

@@ -2393,9 +2393,12 @@ app.post('/api/admin/store/toggle-manual-show', requirePermission('store.config_
 app.get('/api/products', async (req, res) => {
   try {
     const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
-    const callerPerms = auth.valid && auth.session
-      ? (Array.isArray(auth.session.permissions) ? auth.session.permissions : rbacService.getUserEffectivePermissions(auth.session))
-      : ['products.view_price', 'products.view_stock'];
+    let callerPerms = ['products.view_price', 'products.view_stock'];
+    if (auth.valid && auth.session) {
+      const s = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync().catch(() => null) : dataStore.getSettings()) || {};
+      const live = authSecurity.resolveFreshSessionPermissions(auth.session, s);
+      callerPerms = live.disabled ? [] : live.permissions;
+    }
     const redactCost = (p) => permissionRedactor.redactProduct(p, callerPerms);
 
     const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
@@ -2449,9 +2452,19 @@ app.post('/api/products', requireAnyPermission(['products.create', 'products.edi
       return res.status(400).json({ success: false, error: 'اسم المنتج مطلوب' });
     }
 
+    const _pPerms = getReqPerms(req);
     const prevProd = id ? dataStore.getProductById(id) : null;
-    const nextSell = parseFloat(sellPrice) || 0;
-    const nextCost = parseFloat(costPrice) || 0;
+    if (prevProd && !rbacService.hasPermission(_pPerms, 'products.edit')) {
+      return res.status(403).json({ success: false, code: 'PERMISSION_DENIED', error: 'ليس لديك صلاحية تعديل المنتجات.' });
+    }
+    if (!prevProd && !rbacService.hasPermission(_pPerms, 'products.create')) {
+      return res.status(403).json({ success: false, code: 'PERMISSION_DENIED', error: 'ليس لديك صلاحية إضافة منتجات جديدة.' });
+    }
+
+    const canCost = rbacService.hasPermission(_pPerms, 'products.view_cost');
+    const canPrice = rbacService.hasPermission(_pPerms, 'products.view_price');
+    const nextSell = (!canPrice && prevProd) ? (parseFloat(prevProd.sellPrice) || 0) : (parseFloat(sellPrice) || 0);
+    const nextCost = (!canCost && prevProd) ? (parseFloat(prevProd.costPrice) || 0) : (canCost ? (parseFloat(costPrice) || 0) : 0);
 
     const saved = await dataStore.saveProduct({
       id,
@@ -2511,7 +2524,7 @@ app.post('/api/products', requireAnyPermission(['products.create', 'products.edi
       }
     }
 
-    res.json({ success: true, product: saved, restockPendingCount });
+    res.json({ success: true, product: permissionRedactor.redactProduct(saved, _pPerms), restockPendingCount });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -2568,7 +2581,7 @@ app.post('/api/products/:id/barcode', requirePermission('products.manage_barcode
     const saved = await dataStore.saveProduct(updatedTarget);
     res.json({ 
       success: true, 
-      product: saved,
+      product: permissionRedactor.redactProduct(saved, getReqPerms(req)),
       message: `تم ربط الباركود (${cleanBarcode}) بالصنف بنجاح`
     });
   } catch (err) {
@@ -2578,7 +2591,7 @@ app.post('/api/products/:id/barcode', requirePermission('products.manage_barcode
 });
 
 // البحث عن منتج بواسطة الباركود
-app.get('/api/barcodes/lookup', (req, res) => {
+app.get('/api/barcodes/lookup', requireAnyPermission(['catalog.view', 'products.manage_barcodes', 'invoices.create', 'inventory.view', 'inventory.stocktake']), (req, res) => {
   try {
     const rawBarcode = req.query.barcode || req.query.code || '';
     const cleanBarcode = String(rawBarcode).trim();
@@ -2596,7 +2609,7 @@ app.get('/api/barcodes/lookup', (req, res) => {
       return res.json({
         success: true,
         registered: true,
-        product: {
+        product: permissionRedactor.redactProduct({
           id: matched.id,
           code: matched.code || 'بدون كود',
           name: matched.name || 'بدون اسم',
@@ -2608,7 +2621,7 @@ app.get('/api/barcodes/lookup', (req, res) => {
           stock: matched.stock !== undefined ? matched.stock : 0,
           image: matched.image || '',
           barcode: String(matched.barcode).trim()
-        }
+        }, getReqPerms(req))
       });
     }
 
@@ -2625,7 +2638,7 @@ app.get('/api/barcodes/lookup', (req, res) => {
 });
 
 // البحث السريع في المنتجات بالاسم أو رقم الصنف لربط الباركود
-app.get('/api/products/search', (req, res) => {
+app.get('/api/products/search', requireAnyPermission(['catalog.view', 'products.manage_barcodes', 'invoices.create', 'inventory.view', 'inventory.stocktake']), (req, res) => {
   try {
     const q = (req.query.q || '').trim().toLowerCase();
     const limit = Math.min(50, parseInt(req.query.limit) || 20);
@@ -2646,7 +2659,7 @@ app.get('/api/products/search', (req, res) => {
     res.json({
       success: true,
       count: matches.length,
-      products: matches.map(p => ({
+      products: matches.map(p => permissionRedactor.redactProduct({
         id: p.id,
         code: p.code || 'PRD',
         name: p.name,
@@ -2656,7 +2669,7 @@ app.get('/api/products/search', (req, res) => {
         stock: p.stock !== undefined ? p.stock : 0,
         image: p.image || '',
         barcode: p.barcode ? String(p.barcode).trim() : ''
-      }))
+      }, getReqPerms(req)))
     });
   } catch (err) {
     console.error('Product search error:', err);
@@ -2674,9 +2687,12 @@ app.get('/api/products/:id', async (req, res) => {
       return res.status(404).json({ success: false, error: 'المنتج غير موجود' });
     }
     const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
-    const callerPerms = auth.valid && auth.session
-      ? (Array.isArray(auth.session.permissions) ? auth.session.permissions : rbacService.getUserEffectivePermissions(auth.session))
-      : ['products.view_price', 'products.view_stock'];
+    let callerPerms = ['products.view_price', 'products.view_stock'];
+    if (auth.valid && auth.session) {
+      const s = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync().catch(() => null) : dataStore.getSettings()) || {};
+      const live = authSecurity.resolveFreshSessionPermissions(auth.session, s);
+      callerPerms = live.disabled ? [] : live.permissions;
+    }
     const safeProduct = permissionRedactor.redactProduct(product, callerPerms);
     res.json({ success: true, product: safeProduct });
   } catch (err) {
@@ -2685,7 +2701,7 @@ app.get('/api/products/:id', async (req, res) => {
 });
 
 // جلب باركودات منتج محدد
-app.get('/api/products/:id/barcodes', (req, res) => {
+app.get('/api/products/:id/barcodes', requireAnyPermission(['catalog.view', 'products.manage_barcodes', 'inventory.view', 'inventory.stocktake']), (req, res) => {
   try {
     const { id } = req.params;
     const products = dataStore.getProducts();
@@ -2756,7 +2772,7 @@ app.post('/api/barcodes/reassign', requirePermission('products.manage_barcodes')
     res.json({
       success: true,
       message: `تم نقل الباركود (${cleanBarcode}) إلى الصنف "${targetProduct.name}" بنجاح`,
-      product: saved,
+      product: permissionRedactor.redactProduct(saved, getReqPerms(req)),
       previousOwner: previousOwnerInfo
     });
   } catch (err) {
@@ -2787,7 +2803,7 @@ app.delete('/api/products/:id/barcode', requirePermission('products.manage_barco
     res.json({
       success: true,
       message: `تم حذف الباركود (${oldBarcode}) من الصنف بنجاح`,
-      product: saved
+      product: permissionRedactor.redactProduct(saved, getReqPerms(req))
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -3321,7 +3337,7 @@ app.delete('/api/receipts/:id/checks/:checkId', requirePermission('checks.manage
 
     const currentChecks = dataStore.getReceiptChecks(targetId);
     const mandatory = receipt ? dataStore.isVoucherCheckMandatory(receipt) : false;
-    if (mandatory && currentChecks.length <= 1 && (!req.authSession || req.authSession.role !== 'admin')) {
+    if (mandatory && currentChecks.length <= 1 && (!req.authSession || !rbacService.isAdminTierRole(req.authSession.role))) {
       return res.status(400).json({
         success: false,
         error: 'لا يمكن حذف آخر صورة شيك لسند قبض جديد إلزامي. يمكنك استبدالها بصورة جديدة.'
@@ -3804,7 +3820,7 @@ app.post('/api/invoices', requirePermission('invoices.create'), async (req, res)
     } = req.body;
 
     // ربط الفاتورة بالموظف الحقيقي المسجل بالجلسة إن وجد
-    const employeeName = (req.authSession && req.authSession.role !== 'admin')
+    const employeeName = (req.authSession && !rbacService.isAdminTierRole(req.authSession.role))
       ? req.authSession.userName
       : (rawEmployeeName || req.authSession?.userName || '');
 
@@ -4003,7 +4019,7 @@ app.post('/api/invoices', requirePermission('invoices.create'), async (req, res)
 
     const invoiceResponse = {
       success: true,
-      invoice: newInvoice,
+      invoice: permissionRedactor.redactInvoice(newInvoice, getReqPerms(req), { isDetail: true }),
       telegramNotification: telegramResult
     };
     resolveIdempotency(invoiceFingerprint, invoiceResponse);
@@ -4245,7 +4261,7 @@ app.post('/api/telegram/test', requirePermission('telegram.test'), async (req, r
 
     if (!telegramBotToken || !telegramChatId) {
       const auth = await authSecurity.resolveRequestAuth(req);
-      if (auth.valid && auth.session && auth.session.role === 'admin') {
+      if (auth.valid && auth.session && (rbacService.isAdminTierRole(auth.session.role) || rbacService.hasPermission(getReqPerms(req), 'telegram.test'))) {
         const saved = await getServerSettingsWithTelegram(true);
         if (!telegramBotToken) telegramBotToken = saved.telegramBotToken;
         if (!telegramChatId) telegramChatId = saved.telegramChatId;
@@ -4309,7 +4325,7 @@ app.get('/api/dashboard', requireAnyPermission(['dashboard.view', 'home.view', '
 app.post('/api/inventory/update', requirePermission('inventory.stocktake'), async (req, res) => {
   try {
     const { updates, editorName: rawEditorName } = req.body;
-    const editorName = (req.authSession && req.authSession.role !== 'admin')
+    const editorName = (req.authSession && !rbacService.isAdminTierRole(req.authSession.role))
       ? req.authSession.userName
       : (rawEditorName || req.authSession?.userName || 'موظف الجرد');
     if (!Array.isArray(updates) || updates.length === 0) {
@@ -4553,7 +4569,7 @@ app.post('/api/inventory/send-pdf-telegram', requirePermission('inventory.report
 });
 
 // إرسال أي ملف PDF رسمي (فاتورة، سند قبض، محضر جرد، تقرير مالي، تقرير مخزون) مباشرة لتيليجرام
-app.post('/api/telegram/send-pdf-document', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/telegram/send-pdf-document', requireAnyPermission(['invoices.export', 'receipts.export', 'inventory.reports', 'profits.reports_export', 'customers.export', 'notifications.send']), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
 
@@ -4654,7 +4670,7 @@ app.post('/api/receipts', requirePermission('receipts.create'), async (req, res)
       paymentMethod
     } = req.body;
 
-    const employeeName = (req.authSession && req.authSession.role !== 'admin')
+    const employeeName = (req.authSession && !rbacService.isAdminTierRole(req.authSession.role))
       ? req.authSession.userName
       : (rawEmployeeName || req.authSession?.userName || '');
 
@@ -4736,7 +4752,7 @@ app.post('/api/receipts', requirePermission('receipts.create'), async (req, res)
       targetLabel: `#${receipt.receiptNumber} — ${customerName}`,
       details: { amount, paymentMethod, isSupplier: Boolean(isSupplier || accountType === 'supplier') }
     });
-    res.json({ success: true, receipt });
+    res.json({ success: true, receipt: permissionRedactor.redactReceipt(receipt, getReqPerms(req)) });
   } catch (err) {
     if (typeof receiptFingerprint !== 'undefined') releaseIdempotency(receiptFingerprint);
     res.status(500).json({ success: false, error: err.message });
@@ -4873,8 +4889,19 @@ app.post('/api/customers', requireAnyPermission(['customers.create', 'customers.
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, error: 'اسم الزبون مطلوب' });
     }
-    const saved = await dataStore.saveCustomer({ id, systemNumber, name, phone, balance, notes });
-    res.json({ success: true, customer: saved });
+    const _cuPerms = getReqPerms(req);
+    const prevCust = id ? (typeof dataStore.getCustomerById === 'function' ? dataStore.getCustomerById(id) : (dataStore.getCustomers() || []).find(c => c && c.id === id)) : null;
+    if (prevCust && !rbacService.hasPermission(_cuPerms, 'customers.edit')) {
+      return res.status(403).json({ success: false, code: 'PERMISSION_DENIED', error: 'ليس لديك صلاحية تعديل بيانات العملاء.' });
+    }
+    if (!prevCust && !rbacService.hasPermission(_cuPerms, 'customers.create')) {
+      return res.status(403).json({ success: false, code: 'PERMISSION_DENIED', error: 'ليس لديك صلاحية إضافة عملاء جدد.' });
+    }
+    const safePhone = (prevCust && !rbacService.hasPermission(_cuPerms, 'customers.view_phones')) ? prevCust.phone : phone;
+    const safeNotes = (prevCust && !rbacService.hasPermission(_cuPerms, 'customers.view_addresses')) ? prevCust.notes : notes;
+    const safeBalance = (prevCust && !rbacService.hasPermission(_cuPerms, 'customers.view_financial')) ? prevCust.balance : balance;
+    const saved = await dataStore.saveCustomer({ id, systemNumber, name, phone: safePhone, balance: safeBalance, notes: safeNotes });
+    res.json({ success: true, customer: permissionRedactor.redactContact(saved, _cuPerms, { isSupplier: false }) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -4935,7 +4962,7 @@ app.post('/api/customers/upload-excel', requirePermission('customers.import'), p
 });
 
 // تحميل نموذج Excel فارغ استرشادي لتعبئة الزبائن
-app.get('/api/customers/download-template', (req, res) => {
+app.get('/api/customers/download-template', requirePermission('customers.import'), (req, res) => {
   try {
     const buffer = excelParser.generateCustomerTemplate();
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -4971,10 +4998,7 @@ app.get('/api/suppliers/:id/statement', requirePermission('suppliers.view_statem
     if (!statement) {
       return res.status(404).json({ success: false, error: 'المورد غير موجود' });
     }
-    const _stPerms = getReqPerms(req);
-    const _safeSupp = statement.supplier ? permissionRedactor.redactContact(statement.supplier, _stPerms, { isSupplier: true }) : statement.supplier;
-    const _safeSuppSum = rbacService.hasPermission(_stPerms, 'suppliers.view_financial') ? statement.summary : undefined;
-    res.json({ success: true, statement: { ...statement, supplier: _safeSupp, summary: _safeSuppSum } });
+    res.json({ success: true, statement: permissionRedactor.redactStatement(statement, getReqPerms(req), { isSupplier: true }) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -5002,10 +5026,7 @@ app.get('/api/customers/:id/statement', requireAnyPermission(['customers.view_hi
     if (!statement) {
       return res.status(404).json({ success: false, error: 'الزبون غير موجود' });
     }
-    const _stPerms = getReqPerms(req);
-    const _safeCust = statement.customer ? permissionRedactor.redactContact(statement.customer, _stPerms, { isSupplier: false }) : statement.customer;
-    const _safeCustSum = rbacService.hasPermission(_stPerms, 'customers.view_financial') ? statement.summary : undefined;
-    res.json({ success: true, statement: { ...statement, customer: _safeCust, summary: _safeCustSum } });
+    res.json({ success: true, statement: permissionRedactor.redactStatement(statement, getReqPerms(req), { isSupplier: false }) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
