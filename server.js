@@ -15,6 +15,7 @@ const authSecurity = require('./authSecurity');
 const deviceCrypto = require('./deviceCrypto');
 const securityStore = require('./securityStore');
 const rbacService = require('./rbacService');
+const permissionRedactor = require('./permissionRedactor');
 const totpSecurity = require('./totpSecurity');
 const telegramOtpService = require('./telegramOtpService');
 let sharp = null;
@@ -23,6 +24,7 @@ const requireAuth = (req, res, next) => authSecurity.requireTrustedSession({ adm
 const requireAdmin = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: true }, req, res, next);
 const requirePermission = (perm) => (req, res, next) => authSecurity.requireTrustedSession({ requiredPermission: perm }, req, res, next);
 const requireAnyPermission = (perms) => (req, res, next) => authSecurity.requireTrustedSession({ anyPermissions: perms }, req, res, next);
+const getReqPerms = (req) => (Array.isArray(req?.authSession?.permissions) ? req.authSession.permissions : []);
 const { computeDashboardStats } = require('./dashboardStats');
 const { getDefaultBrandLogo } = require('./brandLogos');
 const {
@@ -704,7 +706,7 @@ app.post('/api/telegram/webhook', async (req, res) => {
 });
 
 // 12) تفعيل Telegram Webhook من لوحة الإدارة
-app.post('/api/admin/telegram/setup-webhook', requireAdmin, async (req, res) => {
+app.post('/api/admin/telegram/setup-webhook', requirePermission('telegram.webhook'), async (req, res) => {
   try {
     const { settings, botToken } = await authSecurity.resolveAuthTelegramSettings();
     if (!botToken) return res.status(400).json({ success: false, error: 'Bot Token غير مضبوط' });
@@ -2029,7 +2031,7 @@ app.post('/api/admin/reports/send-checks-due-telegram', requirePermission('notif
   }
 });
 
-app.get('/api/admin/restock-alerts', requireAuth, async (req, res) => {
+app.get('/api/admin/restock-alerts', requireAnyPermission(['store.restock_view', 'store.view']), async (req, res) => {
   try {
     const alerts = await dataStore.getRestockAlertsAsync();
     const products = typeof dataStore.getProductsAsync === 'function'
@@ -2100,7 +2102,7 @@ app.get('/api/admin/restock-alerts', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/admin/restock-alerts/:id/status', requireAuth, async (req, res) => {
+app.post('/api/admin/restock-alerts/:id/status', requirePermission('store.restock_manage'), async (req, res) => {
   try {
     const updated = await dataStore.updateRestockAlertStatus(req.params.id, req.body?.status || 'notified');
     if (!updated) return res.status(404).json({ success: false, error: 'الطلب غير موجود' });
@@ -2110,7 +2112,7 @@ app.post('/api/admin/restock-alerts/:id/status', requireAuth, async (req, res) =
   }
 });
 
-app.post('/api/admin/restock-alerts/mark-product-notified', requireAuth, async (req, res) => {
+app.post('/api/admin/restock-alerts/mark-product-notified', requirePermission('store.restock_manage'), async (req, res) => {
   try {
     const productId = String(req.body?.productId || '').trim();
     const alertIds = Array.isArray(req.body?.alertIds) ? req.body.alertIds.map(String) : [];
@@ -2136,7 +2138,7 @@ app.post('/api/admin/restock-alerts/mark-product-notified', requireAuth, async (
 // ================================================================
 
 // 1. جلب إعدادات وتخصيص المتجر الكاملة
-app.get(['/api/admin/store-config', '/api/store-config'], requireAuth, async (req, res) => {
+app.get(['/api/admin/store-config', '/api/store-config'], requireAnyPermission(['store.view', 'store.config_manage']), async (req, res) => {
   try {
     const config = typeof dataStore.getStoreConfigAsync === 'function'
       ? await dataStore.getStoreConfigAsync()
@@ -2185,7 +2187,7 @@ app.get(['/api/categories', '/api/public/categories'], async (req, res) => {
 });
 
 // مزامنة وجلب الأقسام والماركات الفعلية من الأصناف إلى إعدادات المتجر بنقرة واحدة
-app.post('/api/admin/store/sync-taxonomy', requireAdmin, async (req, res) => {
+app.post('/api/admin/store/sync-taxonomy', requirePermission('store.sync_taxonomy'), async (req, res) => {
   try {
     const target = (req.body && req.body.target) || 'all'; // 'categories' | 'brands' | 'all'
     const [currentConfig, products] = await Promise.all([
@@ -2263,7 +2265,7 @@ app.post('/api/admin/store/sync-taxonomy', requireAdmin, async (req, res) => {
 });
 
 // 2. تحديث وتخصيص إعدادات المتجر الكاملة
-app.post(['/api/admin/store-config', '/api/store-config'], requireAdmin, async (req, res) => {
+app.post(['/api/admin/store-config', '/api/store-config'], requirePermission('store.config_manage'), async (req, res) => {
   try {
     const updated = await dataStore.saveStoreConfig(req.body);
     res.json({ success: true, config: updated, message: 'تم حفظ إعدادات المتجر بنجاح.' });
@@ -2283,7 +2285,7 @@ app.get('/api/refresh-from-cloud', requireAuth, async (req, res) => {
 });
 
 // 3. جلب جميع الطلبات الإلكترونية
-app.get('/api/admin/orders', requireAuth, async (req, res) => {
+app.get('/api/admin/orders', requireAnyPermission(['store.orders_view', 'store.view']), async (req, res) => {
   try {
     let orders = dataStore.getOrders();
     // إذا كانت القائمة فارغة على سيرفر الأدمن، حاول السحب الفوري من Supabase
@@ -2303,7 +2305,7 @@ app.get('/api/admin/orders', requireAuth, async (req, res) => {
 });
 
 // 4. اعتماد طلب إلكتروني وخصم المخزون
-app.post('/api/admin/orders/:id/approve', requireAuth, async (req, res) => {
+app.post('/api/admin/orders/:id/approve', requirePermission('store.orders_approve'), async (req, res) => {
   try {
     const orderId = req.params.id;
     const actor = authSecurity.getAuditActor(req, req.body.approvedBy || 'Admin');
@@ -2329,7 +2331,7 @@ app.post('/api/admin/orders/:id/approve', requireAuth, async (req, res) => {
 });
 
 // 5. إلغاء طلب إلكتروني
-app.post('/api/admin/orders/:id/cancel', requireAuth, async (req, res) => {
+app.post('/api/admin/orders/:id/cancel', requirePermission('store.orders_cancel'), async (req, res) => {
   try {
     const orderId = req.params.id;
     const reason = req.body.reason || 'Cancelled by admin';
@@ -2352,7 +2354,7 @@ app.post('/api/admin/orders/:id/cancel', requireAuth, async (req, res) => {
 // 6. تعديل الاسم المخصص لصنف للظهور في المتجر
 
 // تعديل القسم المخصص لصنف في متجر الزبائن مع منع التكرار
-app.post('/api/admin/store/custom-category', requireAdmin, async (req, res) => {
+app.post('/api/admin/store/custom-category', requirePermission('store.config_manage'), async (req, res) => {
   try {
     const { productId, category } = req.body;
     if (!productId) return res.status(400).json({ success: false, error: 'معرف الصنف مطلوب' });
@@ -2363,7 +2365,7 @@ app.post('/api/admin/store/custom-category', requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/admin/store/custom-name', requireAdmin, async (req, res) => {
+app.post('/api/admin/store/custom-name', requirePermission('store.config_manage'), async (req, res) => {
   try {
     const { productId, customName } = req.body;
     if (!productId) return res.status(400).json({ success: false, error: 'معرف الصنف مطلوب' });
@@ -2375,7 +2377,7 @@ app.post('/api/admin/store/custom-name', requireAdmin, async (req, res) => {
 });
 
 // 7. تفعيل/تعطيل إظهار صنف غير متوفر بالمخزون يدوياً
-app.post('/api/admin/store/toggle-manual-show', requireAdmin, async (req, res) => {
+app.post('/api/admin/store/toggle-manual-show', requirePermission('store.config_manage'), async (req, res) => {
   try {
     const { productId, forceShow } = req.body;
     if (!productId) return res.status(400).json({ success: false, error: 'معرف الصنف مطلوب' });
@@ -2391,12 +2393,10 @@ app.post('/api/admin/store/toggle-manual-show', requireAdmin, async (req, res) =
 app.get('/api/products', async (req, res) => {
   try {
     const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
-    const canSeeCost = Boolean(auth.valid && auth.session && (auth.session.role === 'admin' || auth.session.hideCosts === false));
-    const redactCost = (p) => {
-      if (!p || canSeeCost) return p;
-      const { costPrice, ...safe } = p;
-      return safe;
-    };
+    const callerPerms = auth.valid && auth.session
+      ? (Array.isArray(auth.session.permissions) ? auth.session.permissions : rbacService.getUserEffectivePermissions(auth.session))
+      : ['products.view_price', 'products.view_stock'];
+    const redactCost = (p) => permissionRedactor.redactProduct(p, callerPerms);
 
     const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
     const full = req.query.full === '1';
@@ -2432,7 +2432,7 @@ app.get('/api/products', async (req, res) => {
 });
 
 // تنظيف وحذف جميع الأصناف المجمدة والملغية من قاعدة البيانات والسيرفر
-app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], requireAdmin, async (req, res) => {
+app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], requirePermission('products.purge_suspended'), async (req, res) => {
   try {
     const result = await dataStore.purgeSuspendedProducts();
     res.json(result);
@@ -2442,7 +2442,7 @@ app.post(['/api/admin/purge-suspended', '/api/products/purge-suspended'], requir
 });
 
 // إضافة أو تعديل منتج
-app.post('/api/products', requireAuth, async (req, res) => {
+app.post('/api/products', requireAnyPermission(['products.create', 'products.edit']), async (req, res) => {
   try {
     const { id, code, barcode, name, brand, brandAr, mainCategory, category, costPrice, sellPrice, stock, image, thumb, images, description } = req.body;
     if (!name || name.trim() === '') {
@@ -2518,7 +2518,7 @@ app.post('/api/products', requireAuth, async (req, res) => {
 });
 
 // تعيين باركود لصنف مع فحص ومنع التكرار
-app.post('/api/products/:id/barcode', requireAuth, async (req, res) => {
+app.post('/api/products/:id/barcode', requirePermission('products.manage_barcodes'), async (req, res) => {
   try {
     const { id } = req.params;
     const { barcode } = req.body;
@@ -2674,8 +2674,10 @@ app.get('/api/products/:id', async (req, res) => {
       return res.status(404).json({ success: false, error: 'المنتج غير موجود' });
     }
     const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
-    const canSeeCost = Boolean(auth.valid && auth.session && (auth.session.role === 'admin' || auth.session.hideCosts === false));
-    const safeProduct = canSeeCost ? product : (({ costPrice, ...rest }) => rest)(product);
+    const callerPerms = auth.valid && auth.session
+      ? (Array.isArray(auth.session.permissions) ? auth.session.permissions : rbacService.getUserEffectivePermissions(auth.session))
+      : ['products.view_price', 'products.view_stock'];
+    const safeProduct = permissionRedactor.redactProduct(product, callerPerms);
     res.json({ success: true, product: safeProduct });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -2706,7 +2708,7 @@ app.get('/api/products/:id/barcodes', (req, res) => {
 });
 
 // إعادة تعيين أو نقل باركود من صنف إلى صنف آخر بصلاحية إدارية صريحة
-app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
+app.post('/api/barcodes/reassign', requirePermission('products.manage_barcodes'), async (req, res) => {
   try {
     const { barcode, targetProductId, note } = req.body;
     const cleanBarcode = String(barcode || '').trim();
@@ -2764,7 +2766,7 @@ app.post('/api/barcodes/reassign', requireAuth, async (req, res) => {
 });
 
 // إزالة باركود من صنف
-app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
+app.delete('/api/products/:id/barcode', requirePermission('products.manage_barcodes'), async (req, res) => {
   try {
     const { id } = req.params;
     const products = dataStore.getProducts();
@@ -2793,7 +2795,7 @@ app.delete('/api/products/:id/barcode', requireAuth, async (req, res) => {
 });
 
 // حذف منتج
-app.delete('/api/products/:id', requireAdmin, async (req, res) => {
+app.delete('/api/products/:id', requirePermission('products.delete'), async (req, res) => {
   try {
     const target = dataStore.getProductById(req.params.id);
     const deleted = await dataStore.deleteProduct(req.params.id);
@@ -2831,7 +2833,7 @@ async function ensureProductImageBucket() {
 }
 
 // رفع صورة للمنتج (مع دعم التخزين السحابي الدائم في Supabase وبديل Base64 الآمن)
-app.post('/api/upload', requireAuth, upload.single('image'), async (req, res) => {
+app.post('/api/upload', requireAnyPermission(['products.upload_images', 'settings.edit']), upload.single('image'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, error: 'لم يتم اختيار أي صورة' });
@@ -3004,7 +3006,7 @@ async function removeCheckImageFiles(checkObj) {
 }
 
 // 1. رفع صورة شيك وتحويلها تلقائياً إلى WebP خفيفة جداً + صورة مصغرة (Thumbnail)
-app.post('/api/checks/upload-image', requireAuth, upload.single('image'), async (req, res) => {
+app.post('/api/checks/upload-image', requirePermission('checks.manage'), upload.single('image'), async (req, res) => {
   const rawPath = req.file ? req.file.path : null;
   try {
     if (!req.file) {
@@ -3151,7 +3153,7 @@ app.post('/api/checks/upload-image', requireAuth, upload.single('image'), async 
 });
 
 // 2. عرض صورة الشيك المحمية (يتطلب جلسة موثقة فقط)
-app.get('/api/checks/image/:filename', requireAuth, async (req, res) => {
+app.get('/api/checks/image/:filename', requirePermission('checks.view'), async (req, res) => {
   try {
     const filename = String(req.params.filename || '').trim();
     if (!SAFE_CHECK_FILENAME_RE.test(filename)) {
@@ -3221,7 +3223,7 @@ app.get('/api/checks/policy', requireAuth, async (req, res) => {
 });
 
 // 4. جلب الشيكات المرفقة بسند معين
-app.get('/api/receipts/:id/checks', requireAuth, async (req, res) => {
+app.get('/api/receipts/:id/checks', requirePermission('checks.view'), async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
       await dataStore.getReceiptChecksMapAsync();
@@ -3250,7 +3252,7 @@ app.get('/api/receipts/:id/checks', requireAuth, async (req, res) => {
 });
 
 // 5. حفظ أو تحديث صور وبيانات الشيكات لسند موجود (جديد أو قديم اختيارياً)
-app.post('/api/receipts/:id/checks', requireAuth, async (req, res) => {
+app.post('/api/receipts/:id/checks', requirePermission('checks.manage'), async (req, res) => {
   try {
     const rid = String(req.params.id || '').trim();
     const receipts = dataStore.getReceipts();
@@ -3309,7 +3311,7 @@ app.post('/api/receipts/:id/checks', requireAuth, async (req, res) => {
 });
 
 // 6. حذف شيك واحد من سند
-app.delete('/api/receipts/:id/checks/:checkId', requireAuth, async (req, res) => {
+app.delete('/api/receipts/:id/checks/:checkId', requirePermission('checks.manage'), async (req, res) => {
   try {
     const rid = String(req.params.id || '').trim();
     const cid = String(req.params.checkId || '').trim();
@@ -3690,7 +3692,7 @@ app.post('/api/sync/vouchers', requireSyncAuth, async (req, res) => {
 });
 
 // API مرادف لجلب السندات مع تصفية نوع السند
-app.get('/api/vouchers', requireAuth, async (req, res) => {
+app.get('/api/vouchers', requireAnyPermission(['receipts.view', 'dashboard.view']), async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
       await dataStore.getReceiptChecksMapAsync().catch(() => {});
@@ -3708,7 +3710,7 @@ app.get('/api/vouchers', requireAuth, async (req, res) => {
         full: full === '1',
         direct: direct === '1'
       });
-      return res.json({ success: true, vouchers: result.items, receipts: result.items, pagination: result.pagination });
+      const _rPerms = getReqPerms(req); const _rItems = result.items.map(r => permissionRedactor.redactReceipt(r, _rPerms)); return res.json({ success: true, vouchers: _rItems, receipts: _rItems, pagination: result.pagination });
     }
 
     let receipts = typeof dataStore.getReceiptsAsync === 'function'
@@ -3723,7 +3725,7 @@ app.get('/api/vouchers', requireAuth, async (req, res) => {
       ? (r => dataStore.slimReceiptForList(r, { full: full === '1' }))
       : (r => r);
     const slimmed = receipts.map(slimFn);
-    res.json({ success: true, vouchers: slimmed, receipts: slimmed, total: slimmed.length });
+    const _rPerms = getReqPerms(req); const _rItems = slimmed.map(r => permissionRedactor.redactReceipt(r, _rPerms)); res.json({ success: true, vouchers: _rItems, receipts: _rItems, total: _rItems.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -3734,7 +3736,7 @@ app.get('/api/vouchers', requireAuth, async (req, res) => {
 // -------------------------------------------------------------
 
 // جلب جميع الفواتير
-app.get('/api/invoices', requireAuth, async (req, res) => {
+app.get('/api/invoices', requireAnyPermission(['invoices.view', 'invoices.view_previous', 'dashboard.view']), async (req, res) => {
   try {
     const { page, limit, type, filter, search, from, to, sortOrder, light, summaryOnly, direct } = req.query;
     const isLight = light === '1' || summaryOnly === '1';
@@ -3751,7 +3753,7 @@ app.get('/api/invoices', requireAuth, async (req, res) => {
         light: isLight,
         direct: direct === '1'
       });
-      return res.json({ success: true, invoices: result.items, pagination: result.pagination });
+      const _iPerms = getReqPerms(req); return res.json({ success: true, invoices: result.items.map(inv => permissionRedactor.redactInvoice(inv, _iPerms)), pagination: result.pagination });
     }
 
     const rawInvoices = typeof dataStore.getInvoicesAsync === 'function'
@@ -3761,14 +3763,14 @@ app.get('/api/invoices', requireAuth, async (req, res) => {
       ? (inv => dataStore.slimInvoiceForList(inv, { light: isLight }))
       : (inv => inv);
     const invoices = rawInvoices.map(slimFn);
-    res.json({ success: true, invoices, total: invoices.length });
+    const _iPerms = getReqPerms(req); res.json({ success: true, invoices: invoices.map(inv => permissionRedactor.redactInvoice(inv, _iPerms)), total: invoices.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // جلب تفاصيل فاتورة واحدة
-app.get('/api/invoices/:id', requireAuth, async (req, res) => {
+app.get('/api/invoices/:id', requireAnyPermission(['invoices.view', 'invoices.view_details']), async (req, res) => {
   try {
     const invoice = typeof dataStore.getInvoiceByIdAsync === 'function'
       ? await dataStore.getInvoiceByIdAsync(req.params.id)
@@ -3776,14 +3778,14 @@ app.get('/api/invoices/:id', requireAuth, async (req, res) => {
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'الفاتورة غير موجودة' });
     }
-    res.json({ success: true, invoice });
+    res.json({ success: true, invoice: permissionRedactor.redactInvoice(invoice, getReqPerms(req), { isDetail: true }) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // إنشاء فاتورة جديدة (مبيعات أو مشتريات)
-app.post('/api/invoices', requireAuth, async (req, res) => {
+app.post('/api/invoices', requirePermission('invoices.create'), async (req, res) => {
   try {
     const {
       invoiceType, // 'sales' or 'purchase' or 'quotation'
@@ -4028,7 +4030,7 @@ app.post('/api/invoices', requireAuth, async (req, res) => {
 });
 
 // إعادة إرسال الفاتورة لتيليجرام يدوياً إذا رغب المستخدم
-app.post('/api/invoices/:id/resend-telegram', requireAuth, async (req, res) => {
+app.post('/api/invoices/:id/resend-telegram', requirePermission('invoices.resend_telegram'), async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.id);
     if (!invoice) {
@@ -4048,7 +4050,7 @@ app.post('/api/invoices/:id/resend-telegram', requireAuth, async (req, res) => {
 });
 
 // تحويل فاتورة العرض إلى فاتورة مبيعات فعلية
-app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => {
+app.post('/api/invoices/:id/convert-to-sales', requirePermission('invoices.convert'), async (req, res) => {
   try {
     const { employeeName } = req.body;
     const result = await dataStore.convertQuotationToSalesInvoice(req.params.id, employeeName || 'مسؤول المبيعات');
@@ -4076,7 +4078,7 @@ app.post('/api/invoices/:id/convert-to-sales', requireAuth, async (req, res) => 
 // -------------------------------------------------------------
 
 // جلب جميع الكفالات
-app.get('/api/warranties', requireAuth, async (req, res) => {
+app.get('/api/warranties', requirePermission('warranties.view'), async (req, res) => {
   try {
     if (typeof dataStore.getWarrantiesAsync === 'function') {
       await dataStore.getWarrantiesAsync();
@@ -4090,7 +4092,7 @@ app.get('/api/warranties', requireAuth, async (req, res) => {
 });
 
 // جلب كفالة واحدة
-app.get('/api/warranties/:id', requireAuth, (req, res) => {
+app.get('/api/warranties/:id', requirePermission('warranties.view'), (req, res) => {
   try {
     const warranty = dataStore.getWarrantyById(req.params.id);
     if (!warranty) return res.status(404).json({ success: false, error: 'الكفالة غير موجودة' });
@@ -4101,7 +4103,7 @@ app.get('/api/warranties/:id', requireAuth, (req, res) => {
 });
 
 // إنشاء كفالة يدوياً (بدون فاتورة)
-app.post('/api/warranties/manual', requireAuth, async (req, res) => {
+app.post('/api/warranties/manual', requirePermission('warranties.create'), async (req, res) => {
   try {
     const { customerName } = req.body;
     if (!customerName || !customerName.trim()) {
@@ -4116,7 +4118,7 @@ app.post('/api/warranties/manual', requireAuth, async (req, res) => {
 });
 
 // إنشاء كفالة يدوياً لفاتورة موجودة
-app.post('/api/warranties/from-invoice/:invoiceId', requireAuth, async (req, res) => {
+app.post('/api/warranties/from-invoice/:invoiceId', requirePermission('warranties.create'), async (req, res) => {
   try {
     const invoice = dataStore.getInvoiceById(req.params.invoiceId);
     if (!invoice) return res.status(404).json({ success: false, error: 'الفاتورة غير موجودة' });
@@ -4132,7 +4134,7 @@ app.post('/api/warranties/from-invoice/:invoiceId', requireAuth, async (req, res
 });
 
 // تحديث بيانات كفالة (مدة الكفالة، السيريال، العنوان)
-app.patch('/api/warranties/:id', requireAuth, async (req, res) => {
+app.patch('/api/warranties/:id', requirePermission('warranties.edit'), async (req, res) => {
   try {
     const updated = await dataStore.updateWarranty(req.params.id, req.body);
     if (!updated) return res.status(404).json({ success: false, error: 'الكفالة غير موجودة' });
@@ -4143,7 +4145,7 @@ app.patch('/api/warranties/:id', requireAuth, async (req, res) => {
 });
 
 // حذف كفالة
-app.delete('/api/warranties/:id', requireAdmin, async (req, res) => {
+app.delete('/api/warranties/:id', requirePermission('warranties.delete'), async (req, res) => {
   try {
     const deleted = await dataStore.deleteWarranty(req.params.id);
     res.json({ success: true, deleted });
@@ -4263,7 +4265,7 @@ app.post('/api/telegram/test', requirePermission('telegram.test'), async (req, r
 });
 
 // إحصائيات لوحة التحكم مع دعم فلاتر المدة الزمنية وحساب رأس المال الكلي للمخزون
-app.get('/api/dashboard', requireAuth, async (req, res) => {
+app.get('/api/dashboard', requireAnyPermission(['dashboard.view', 'home.view', 'profits.view', 'profits.view_revenue']), async (req, res) => {
   try {
     const [invoices, products, receipts, suppliers, customers, orders] = await Promise.all([
       typeof dataStore.getInvoicesAsync === 'function' ? dataStore.getInvoicesAsync() : Promise.resolve(dataStore.getInvoices()),
@@ -4296,7 +4298,7 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
 
     res.json({
       success: true,
-      stats
+      stats: permissionRedactor.redactDashboardStats(stats, getReqPerms(req))
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -4304,7 +4306,7 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
 });
 
 // تحديث كميات الجرد دفعةً واحدة
-app.post('/api/inventory/update', requireAuth, async (req, res) => {
+app.post('/api/inventory/update', requirePermission('inventory.stocktake'), async (req, res) => {
   try {
     const { updates, editorName: rawEditorName } = req.body;
     const editorName = (req.authSession && req.authSession.role !== 'admin')
@@ -4345,7 +4347,7 @@ app.post('/api/inventory/update', requireAuth, async (req, res) => {
 });
 
 // إرسال تقرير نتائج الجرد إلى تيليجرام
-app.post('/api/inventory/send-report-telegram', requireAuth, async (req, res) => {
+app.post('/api/inventory/send-report-telegram', requirePermission('inventory.reports'), async (req, res) => {
   try {
     const { title, searchQuery, category, brand, summary, items } = req.body;
     const settings = dataStore.getSettings();
@@ -4404,7 +4406,7 @@ app.post('/api/inventory/send-report-telegram', requireAuth, async (req, res) =>
 });
 
 // إرسال استمارة كشف الجرد الفعلي للموظفين (يدوي) إلى تيليجرام كملف Excel احترافي
-app.post('/api/inventory/send-stocktake-excel-telegram', requireAuth, async (req, res) => {
+app.post('/api/inventory/send-stocktake-excel-telegram', requirePermission('inventory.reports'), async (req, res) => {
   try {
     const { items, scopeLabel, sizeLabel } = req.body;
     const settings = dataStore.getSettings();
@@ -4497,7 +4499,7 @@ app.post('/api/inventory/send-stocktake-excel-telegram', requireAuth, async (req
 });
 
 // إرسال ملف PDF الفعلي لتقرير الجرد إلى تيليجرام
-app.post('/api/inventory/send-pdf-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/inventory/send-pdf-telegram', requirePermission('inventory.reports'), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
 
@@ -4596,7 +4598,7 @@ app.post('/api/telegram/send-pdf-document', requireAuth, pdfUpload.single('pdfFi
 // -------------------------------------------------------------
 
 // جلب جميع السندات
-app.get('/api/receipts', requireAuth, async (req, res) => {
+app.get('/api/receipts', requireAnyPermission(['receipts.view', 'dashboard.view']), async (req, res) => {
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
       await dataStore.getReceiptChecksMapAsync().catch(() => {});
@@ -4614,7 +4616,7 @@ app.get('/api/receipts', requireAuth, async (req, res) => {
         full: full === '1',
         direct: direct === '1'
       });
-      return res.json({ success: true, receipts: result.items, pagination: result.pagination });
+      const _rPerms = getReqPerms(req); return res.json({ success: true, receipts: result.items.map(r => permissionRedactor.redactReceipt(r, _rPerms)), pagination: result.pagination });
     }
 
     const rawReceipts = typeof dataStore.getReceiptsAsync === 'function'
@@ -4624,14 +4626,14 @@ app.get('/api/receipts', requireAuth, async (req, res) => {
       ? (r => dataStore.slimReceiptForList(r, { full: full === '1' }))
       : (r => r);
     const receipts = rawReceipts.map(slimFn);
-    res.json({ success: true, receipts, total: receipts.length });
+    const _rPerms = getReqPerms(req); res.json({ success: true, receipts: receipts.map(r => permissionRedactor.redactReceipt(r, _rPerms)), total: receipts.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // إنشاء سند قبض جديد
-app.post('/api/receipts', requireAuth, async (req, res) => {
+app.post('/api/receipts', requirePermission('receipts.create'), async (req, res) => {
   try {
     const {
       employeeName: rawEmployeeName,
@@ -4746,7 +4748,7 @@ app.post('/api/receipts', requireAuth, async (req, res) => {
 // -------------------------------------------------------------
 
 // جلب جميع الزبائن والأرصدة (مع إمكانية تضمين الموردين كحسابات)
-app.get('/api/customers', requireAuth, async (req, res) => {
+app.get('/api/customers', requireAnyPermission(['customers.view', 'invoices.create', 'receipts.create', 'dashboard.view']), async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
   try {
@@ -4771,7 +4773,7 @@ app.get('/api/customers', requireAuth, async (req, res) => {
         isSupplier: false,
         systemNumber: c.systemNumber || c.shamelCode || ''
       }));
-      return res.json({ success: true, customers, pagination: result.pagination });
+      const _cPerms = getReqPerms(req); return res.json({ success: true, customers: customers.map(c => permissionRedactor.redactContact(c, _cPerms, { isSupplier: false })), pagination: result.pagination });
     }
 
     const rawList = typeof dataStore.getCustomersAsync === 'function' ? await dataStore.getCustomersAsync(force) : dataStore.getCustomers();
@@ -4808,21 +4810,26 @@ app.get('/api/customers', requireAuth, async (req, res) => {
           source: s.source
         });
       });
+      const _cPerms = getReqPerms(req);
+      const _safeCustomers = customers.map(c => permissionRedactor.redactContact(c, _cPerms, { isSupplier: false }));
+      const _safeSuppliers = rbacService.hasPermission(_cPerms, 'suppliers.view')
+        ? suppliers.map(sp => permissionRedactor.redactContact(sp, _cPerms, { isSupplier: true }))
+        : [];
       return res.json({
         success: true,
-        customers: [...customers, ...suppliers],
-        totalCustomers: customers.length,
-        totalSuppliers: suppliers.length
+        customers: [..._safeCustomers, ..._safeSuppliers],
+        totalCustomers: _safeCustomers.length,
+        totalSuppliers: _safeSuppliers.length
       });
     }
 
-    res.json({ success: true, customers, total: customers.length });
+    const _cPerms = getReqPerms(req); res.json({ success: true, customers: customers.map(c => permissionRedactor.redactContact(c, _cPerms, { isSupplier: false })), total: customers.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.get('/api/suppliers', requireAuth, async (req, res) => {
+app.get('/api/suppliers', requireAnyPermission(['suppliers.view', 'invoices.create', 'dashboard.view']), async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
   try {
@@ -4845,7 +4852,7 @@ app.get('/api/suppliers', requireAuth, async (req, res) => {
         const displayBal = s.shamelBalance !== undefined ? s.shamelBalance : (parseFloat(s.balance) || 0);
         return Object.assign({}, s, { balance: displayBal });
       });
-      return res.json({ success: true, suppliers, pagination: result.pagination });
+      const _sPerms = getReqPerms(req); return res.json({ success: true, suppliers: suppliers.map(sp => permissionRedactor.redactContact(sp, _sPerms, { isSupplier: true })), pagination: result.pagination });
     }
 
     const rawSuppList = typeof dataStore.getSuppliersAsync === 'function' ? await dataStore.getSuppliersAsync(force) : dataStore.getSuppliers();
@@ -4853,14 +4860,14 @@ app.get('/api/suppliers', requireAuth, async (req, res) => {
       var displayBal = s.shamelBalance !== undefined ? s.shamelBalance : (parseFloat(s.balance) || 0);
       return slimFn(Object.assign({}, s, { balance: displayBal }));
     });
-    res.json({ success: true, suppliers, total: suppliers.length });
+    const _sPerms = getReqPerms(req); res.json({ success: true, suppliers: suppliers.map(sp => permissionRedactor.redactContact(sp, _sPerms, { isSupplier: true })), total: suppliers.length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // إضافة أو تعديل زبون
-app.post('/api/customers', requireAuth, async (req, res) => {
+app.post('/api/customers', requireAnyPermission(['customers.create', 'customers.edit']), async (req, res) => {
   try {
     const { id, systemNumber, name, phone, balance, notes } = req.body;
     if (!name || !name.trim()) {
@@ -4874,7 +4881,7 @@ app.post('/api/customers', requireAuth, async (req, res) => {
 });
 
 // استيراد جماعي من CSV
-app.post('/api/customers/bulk', requireAdmin, async (req, res) => {
+app.post('/api/customers/bulk', requirePermission('customers.import'), async (req, res) => {
   try {
     const { customers } = req.body;
     if (!Array.isArray(customers) || customers.length === 0) {
@@ -4888,7 +4895,7 @@ app.post('/api/customers/bulk', requireAdmin, async (req, res) => {
 });
 
 // استيراد ملف Excel أو CSV للزبائن
-app.post('/api/customers/upload-excel', requireAdmin, pdfUpload.single('file'), async (req, res) => {
+app.post('/api/customers/upload-excel', requirePermission('customers.import'), pdfUpload.single('file'), async (req, res) => {
   try {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, error: 'لم يتم استلام أي ملف' });
@@ -4943,7 +4950,7 @@ app.get('/api/customers/download-template', (req, res) => {
 
 // جلب كشف حساب زبون تفصيلي
 // جلب كشف حساب مورد تفصيلي
-app.get('/api/suppliers/:id/statement', requireAuth, async (req, res) => {
+app.get('/api/suppliers/:id/statement', requirePermission('suppliers.view_statement'), async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
@@ -4964,13 +4971,16 @@ app.get('/api/suppliers/:id/statement', requireAuth, async (req, res) => {
     if (!statement) {
       return res.status(404).json({ success: false, error: 'المورد غير موجود' });
     }
-    res.json({ success: true, statement });
+    const _stPerms = getReqPerms(req);
+    const _safeSupp = statement.supplier ? permissionRedactor.redactContact(statement.supplier, _stPerms, { isSupplier: true }) : statement.supplier;
+    const _safeSuppSum = rbacService.hasPermission(_stPerms, 'suppliers.view_financial') ? statement.summary : undefined;
+    res.json({ success: true, statement: { ...statement, supplier: _safeSupp, summary: _safeSuppSum } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.get('/api/customers/:id/statement', requireAuth, async (req, res) => {
+app.get('/api/customers/:id/statement', requireAnyPermission(['customers.view_history', 'customers.view_financial']), async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
     if (typeof dataStore.getReceiptChecksMapAsync === 'function') {
@@ -4992,14 +5002,17 @@ app.get('/api/customers/:id/statement', requireAuth, async (req, res) => {
     if (!statement) {
       return res.status(404).json({ success: false, error: 'الزبون غير موجود' });
     }
-    res.json({ success: true, statement });
+    const _stPerms = getReqPerms(req);
+    const _safeCust = statement.customer ? permissionRedactor.redactContact(statement.customer, _stPerms, { isSupplier: false }) : statement.customer;
+    const _safeCustSum = rbacService.hasPermission(_stPerms, 'customers.view_financial') ? statement.summary : undefined;
+    res.json({ success: true, statement: { ...statement, customer: _safeCust, summary: _safeCustSum } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // إرسال كشف حساب الزبون الرسمي مع ملف PDF لتيليجرام
-app.post('/api/customers/:id/send-statement-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/customers/:id/send-statement-telegram', requirePermission('customers.export'), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -5048,7 +5061,7 @@ app.post('/api/customers/:id/send-statement-telegram', requireAuth, pdfUpload.si
 });
 
 // إرسال كشف شامل لديون وأرصدة كافة الزبائن مع ملف PDF لتيليجرام
-app.post('/api/customers/send-debts-report-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/customers/send-debts-report-telegram', requirePermission('customers.export'), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -5102,7 +5115,7 @@ app.post('/api/customers/send-debts-report-telegram', requireAuth, pdfUpload.sin
 });
 
 // إرسال التقرير المالي والأرباح كملف PDF لتيليجرام
-app.post('/api/financial-report/send-pdf-telegram', requireAdmin, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/financial-report/send-pdf-telegram', requirePermission('profits.reports_export'), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = dataStore.getSettings();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -5155,7 +5168,7 @@ app.post('/api/financial-report/send-pdf-telegram', requireAdmin, pdfUpload.sing
 });
 
 // إرسال سند قبض مع ملف PDF لتيليجرام
-app.post('/api/receipts/:id/send-pdf-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/receipts/:id/send-pdf-telegram', requirePermission('receipts.export'), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -5225,7 +5238,7 @@ ${remText}
 });
 
 // حذف زبون
-app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
+app.delete('/api/customers/:id', requirePermission('customers.delete'), async (req, res) => {
   try {
     const deleted = await dataStore.deleteCustomer(req.params.id);
     if (deleted) {
@@ -5243,7 +5256,7 @@ app.delete('/api/customers/:id', requireAdmin, async (req, res) => {
 });
 
 // إرسال تذكير استحقاق دفعة مالية لزبون عبر تيليجرام مع مرفق PDF اختياري
-app.post('/api/customers/:id/send-reminder-telegram', requireAuth, pdfUpload.single('pdfFile'), async (req, res) => {
+app.post('/api/customers/:id/send-reminder-telegram', requirePermission('customers.export'), pdfUpload.single('pdfFile'), async (req, res) => {
   try {
     const settings = await getServerSettingsWithTelegram();
     if (!settings.telegramBotToken || !settings.telegramChatId) {
@@ -5322,7 +5335,7 @@ app.post('/api/customers/:id/send-reminder-telegram', requireAuth, pdfUpload.sin
 
 
 // حذف سند قبض
-app.delete('/api/receipts/:id', requireAdmin, async (req, res) => {
+app.delete('/api/receipts/:id', requirePermission('receipts.delete'), async (req, res) => {
   try {
     const existingChecks = typeof dataStore.getReceiptChecks === 'function'
       ? dataStore.getReceiptChecks(req.params.id)
@@ -5545,7 +5558,7 @@ app.post('/api/backups/restore', requirePermission('backups.restore'), pdfUpload
 const brandClassifier = require('./brandClassifier');
 
 // جلب التدقيق الكامل لجميع الأصناف والماركات
-app.get('/api/brands-classification/audit', requireAuth, async (req, res) => {
+app.get('/api/brands-classification/audit', requirePermission('brands_audit.view'), async (req, res) => {
   try {
     const products = dataStore.getProducts();
     const dictionary = await brandClassifier.loadDictionaryAsync();
@@ -5558,7 +5571,7 @@ app.get('/api/brands-classification/audit', requireAuth, async (req, res) => {
 });
 
 // فحص تعارض الماركة عند إضافة أو تعديل منتج (Real-time conflict detection)
-app.post('/api/brands-classification/check-conflict', requireAuth, async (req, res) => {
+app.post('/api/brands-classification/check-conflict', requirePermission('brands_audit.view'), async (req, res) => {
   try {
     const { name, model, brand } = req.body;
     const dictionary = await brandClassifier.loadDictionaryAsync();
@@ -5579,7 +5592,7 @@ app.post('/api/brands-classification/check-conflict', requireAuth, async (req, r
 });
 
 // تطبيق التغييرات المعتمدة على الماركات
-app.post('/api/brands-classification/apply', requireAdmin, async (req, res) => {
+app.post('/api/brands-classification/apply', requirePermission('brands_audit.apply'), async (req, res) => {
   try {
     const { items, allHighConfidence, editorName } = req.body;
     let itemsToUpdate = [];
@@ -5622,7 +5635,7 @@ app.post('/api/brands-classification/apply', requireAdmin, async (req, res) => {
 });
 
 // التراجع عن آخر عملية تعديل للماركات
-app.post('/api/brands-classification/rollback', requireAdmin, async (req, res) => {
+app.post('/api/brands-classification/rollback', requirePermission('brands_audit.rollback'), async (req, res) => {
   try {
     const result = await brandClassifier.rollbackLastChange(dataStore);
     if (!result.success) {
@@ -5636,7 +5649,7 @@ app.post('/api/brands-classification/rollback', requireAdmin, async (req, res) =
 });
 
 // جلب قاموس الماركات
-app.get('/api/brands-classification/dictionary', requireAuth, async (req, res) => {
+app.get('/api/brands-classification/dictionary', requirePermission('brands_audit.view'), async (req, res) => {
   try {
     const dict = await brandClassifier.loadDictionaryAsync();
     res.json({ success: true, dictionary: dict });
@@ -5646,7 +5659,7 @@ app.get('/api/brands-classification/dictionary', requireAuth, async (req, res) =
 });
 
 // حفظ / تعديل قاموس الماركات
-app.post('/api/brands-classification/dictionary', requireAdmin, async (req, res) => {
+app.post('/api/brands-classification/dictionary', requirePermission('brands_audit.dictionary'), async (req, res) => {
   try {
     const { dictionary } = req.body;
     if (!Array.isArray(dictionary)) {
@@ -5663,7 +5676,7 @@ app.post('/api/brands-classification/dictionary', requireAdmin, async (req, res)
 });
 
 // جلب سجل التدقيق وتاريخ التعديلات
-app.get('/api/brands-classification/logs', requireAuth, async (req, res) => {
+app.get('/api/brands-classification/logs', requirePermission('brands_audit.view'), async (req, res) => {
   try {
     const logs = await brandClassifier.loadAuditLogsAsync();
     res.json({ success: true, logs });
