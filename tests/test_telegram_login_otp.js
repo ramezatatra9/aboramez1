@@ -259,6 +259,61 @@ async function run() {
   assert.ok(!auditJson.includes(code1), 'Audit log must not contain plaintext OTP');
   assert.ok(!auditJson.includes(code4), 'Audit log must not contain plaintext OTP');
 
+  // 9) Per-user telegramLoginOtpEnabled: enabled user gets OTP, disabled user logs in directly,
+  //    and disabled Telegram OTP does NOT bypass Google Authenticator TOTP
+  const cashierPinHash = deviceCrypto.hashPin('2222');
+  const totpOnlyPinHash = deviceCrypto.hashPin('5555');
+  resetState({
+    telegramLoginOtpEnabled: true,
+    securityUsers: [
+      { ...baseUser, telegramLoginOtpEnabled: true },
+      {
+        id: 'u-cashier-no-otp',
+        name: 'كاشير بدون OTP',
+        pin: cashierPinHash,
+        pinLength: 4,
+        role: 'cashier',
+        active: true,
+        telegramLoginOtpEnabled: false
+      },
+      {
+        id: 'u-totp-only',
+        name: 'مستخدم TOTP فقط',
+        pin: totpOnlyPinHash,
+        pinLength: 4,
+        role: 'admin',
+        active: true,
+        telegramLoginOtpEnabled: false,
+        totpEnabled: true,
+        totpSecretEnc: totpEnc
+      }
+    ]
+  });
+
+  // Admin with telegramLoginOtpEnabled: true -> receives Telegram OTP
+  const adminRes = await authSecurity.authenticatePinLogin({ req: makeReq(), res: makeRes(), pin: '4321' });
+  assert.strictEqual(adminRes.requires2FA, true);
+  assert.strictEqual(adminRes.code, 'TELEGRAM_OTP_REQUIRED');
+  assert.strictEqual(state.sentMessages.length, 1);
+
+  // Cashier with telegramLoginOtpEnabled: false -> logs in directly without Telegram OTP
+  const cashierRes = await authSecurity.authenticatePinLogin({ req: makeReq(), res: makeRes(), pin: '2222' });
+  assert.strictEqual(cashierRes.ok, true, 'User with telegramLoginOtpEnabled=false should bypass Telegram OTP');
+  assert.strictEqual(cashierRes.user.telegramLoginOtpEnabled, false);
+  assert.strictEqual(state.sentMessages.length, 1, 'No Telegram message should be sent for opted-out user');
+
+  // User with TOTP enabled and Telegram OTP disabled -> still requires TOTP only (no Telegram message)
+  const totpOnlyRes = await authSecurity.authenticatePinLogin({ req: makeReq(), res: makeRes(), pin: '5555' });
+  assert.strictEqual(totpOnlyRes.requires2FA, true);
+  assert.deepStrictEqual(totpOnlyRes.channels, ['totp']);
+  assert.strictEqual(state.sentMessages.length, 1, 'No Telegram message when user opted out of Telegram OTP');
+
+  // Global policy OFF overrides per-user ON
+  state.settings.telegramLoginOtpEnabled = false;
+  const globalOffRes = await authSecurity.authenticatePinLogin({ req: makeReq(), res: makeRes(), pin: '4321' });
+  assert.strictEqual(globalOffRes.ok, true);
+  assert.strictEqual(state.sentMessages.length, 1);
+
   console.log('✅ All Telegram Login OTP tests passed!');
 }
 

@@ -487,6 +487,7 @@
         load2FAStatus(false);
       } else if (subtab === 'telegram-otp') {
         if (!sdState.loaded.users) loadUsersAndRoles(false);
+        else renderTelegramOtpUsersTable();
         loadTelegramOtpTokens(false);
       } else if (subtab === 'policies') {
         if (!sdState.loaded.users && typeof window.loadSecuritySettingsTab === 'function') window.loadSecuritySettingsTab();
@@ -950,9 +951,11 @@
 
   function updateOtpUserSelect() {
     const sel = document.getElementById('sdOtpTargetUserSelect');
-    if (!sel) return;
-    sel.innerHTML = `<option value="">حسابي الحالي</option>` +
-      sdState.users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} ${u.telegramChatId ? '(مربوط بـ Telegram)' : ''}</option>`).join('');
+    if (sel) {
+      sel.innerHTML = `<option value="">حسابي الحالي</option>` +
+        sdState.users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} ${u.telegramChatId ? '(مربوط بـ Telegram)' : ''}</option>`).join('');
+    }
+    if (typeof renderTelegramOtpUsersTable === 'function') renderTelegramOtpUsersTable();
   }
 
   function getRoleObj(roleId) {
@@ -1013,6 +1016,7 @@
                 ${isSelf ? '<span class="sd-badge is-neutral">حسابك</span>' : ''}
                 <span class="sd-badge ${isActive ? 'is-success' : 'is-danger'}">${isActive ? 'نشط' : 'معطّل'}</span>
                 ${u.totpEnabled ? '<span class="sd-badge is-success">2FA مفعّل</span>' : '<span class="sd-badge is-neutral">بدون 2FA</span>'}
+                ${u.telegramLoginOtpEnabled !== false ? '<span class="sd-badge is-info">تيليجرام OTP</span>' : '<span class="sd-badge is-neutral">بدون تيليجرام OTP</span>'}
                 ${u.telegramChatId ? '<span class="sd-badge is-info">Telegram مربوط</span>' : ''}
               </div>
               <div class="sd-user-meta">
@@ -1362,6 +1366,10 @@
             <label class="switch-toggle-wrap"><input type="checkbox" id="sdModalUserHideCosts" ${(!u || u.hideCosts !== false) ? 'checked' : ''}><span class="toggle-slider"></span></label>
           </div>
           <div class="sd-toggle-row">
+            <div class="sd-toggle-info"><strong>كود تحقق عبر تيليجرام عند الدخول (دقيقة)</strong><span>يرسل البوت كود 6 أرقام لهذا المستخدم عند كل تسجيل دخول (عندما تكون الميزة مفعّلة عاماً).</span></div>
+            <label class="switch-toggle-wrap"><input type="checkbox" id="sdModalUserTgOtp" ${(!u || u.telegramLoginOtpEnabled !== false) ? 'checked' : ''}><span class="toggle-slider"></span></label>
+          </div>
+          <div class="sd-toggle-row">
             <div class="sd-toggle-info"><strong>تخصيص صلاحيات دقيقة لهذا المستخدم</strong><span>يتجاوز صلاحيات الدور الافتراضي عند التفعيل.</span></div>
             <label class="switch-toggle-wrap"><input type="checkbox" id="sdModalUserUseCustomPerms" ${u && u.useCustomPermissions ? 'checked' : ''} onchange="document.getElementById('sdUserCustomPermsWrap').style.display = this.checked ? 'block' : 'none';"><span class="toggle-slider"></span></label>
           </div>
@@ -1398,6 +1406,7 @@
           jobTitle: document.getElementById('sdModalUserJob')?.value?.trim() || '',
           phone: document.getElementById('sdModalUserPhone')?.value?.trim() || '',
           telegramChatId: document.getElementById('sdModalUserTg')?.value?.trim() || '',
+          telegramLoginOtpEnabled: Boolean(document.getElementById('sdModalUserTgOtp')?.checked),
           role: document.getElementById('sdModalUserRole')?.value || 'cashier',
           active: Boolean(document.getElementById('sdModalUserActive')?.checked),
           hideCosts: Boolean(document.getElementById('sdModalUserHideCosts')?.checked),
@@ -2071,6 +2080,61 @@
   }
 
   // ── Security Center: Telegram OTP ──
+  function renderTelegramOtpUsersTable() {
+    const tbody = document.getElementById('sdTelegramOtpUsersTableBody');
+    if (!tbody) return;
+    if (!Array.isArray(sdState.users) || sdState.users.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--sd-text-muted); padding:1rem;">لا يوجد مستخدمون مسجلون حالياً.</td></tr>`;
+      return;
+    }
+    const canManage = hasPerm('security.manage_telegram_otp') || hasPerm('users.edit');
+    const isSelfSuper = Boolean(window.currentUser && window.currentUser.isSuperAdmin);
+    tbody.innerHTML = sdState.users.map(u => {
+      const r = getRoleObj(u.role);
+      const isEnabled = u.telegramLoginOtpEnabled !== false;
+      const isProtected = Boolean(u.isSuperAdmin && !isSelfSuper);
+      const disabled = !canManage || isProtected;
+      const tgInfo = u.telegramChatId
+        ? `<code dir="ltr">${esc(u.telegramChatId)}</code>`
+        : `<span class="sd-badge is-neutral">المعرّف العام</span>`;
+      return `
+        <tr>
+          <td><strong>${esc(u.name)}</strong>${u.isSuperAdmin ? ' <span class="sd-badge is-warning">🛡️ محمي</span>' : ''}</td>
+          <td><span class="sd-badge is-info">${esc(r.icon || '👤')} ${esc(u.roleName || r.shortName || r.name)}</span></td>
+          <td>${tgInfo}</td>
+          <td style="text-align:center;">
+            <label class="switch-toggle-wrap" title="${disabled ? 'غير مصرح بالتعديل' : (isEnabled ? 'إلغاء كود تيليجرام لهذا المستخدم' : 'تفعيل كود تيليجرام لهذا المستخدم')}">
+              <input type="checkbox" ${isEnabled ? 'checked' : ''} ${disabled ? 'disabled' : ''} onchange="SettingsDashboard.toggleUserTelegramOtp('${esc(u.id)}', this.checked, this)">
+              <span class="toggle-slider"></span>
+            </label>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function toggleUserTelegramOtp(userId, enabled, checkboxEl) {
+    if (checkboxEl) checkboxEl.disabled = true;
+    try {
+      const data = await apiJson(`/api/admin/telegram-otp/user/${encodeURIComponent(userId)}`, {
+        method: 'POST',
+        body: { enabled: Boolean(enabled) }
+      });
+      if (data && data.user) {
+        const idx = sdState.users.findIndex(u => u.id === userId);
+        if (idx !== -1) sdState.users[idx] = { ...sdState.users[idx], ...data.user };
+      }
+      renderUsers();
+      renderTelegramOtpUsersTable();
+      toast(data.message || (enabled ? 'تم تفعيل كود تيليجرام للمستخدم' : 'تم إلغاء كود تيليجرام للمستخدم'), 'success');
+    } catch (err) {
+      if (checkboxEl) checkboxEl.checked = !enabled;
+      toast(formatArabicError(err, 'تعذر تحديث إعداد Telegram OTP للمستخدم'), 'error');
+    } finally {
+      if (checkboxEl) checkboxEl.disabled = false;
+    }
+  }
+
   async function loadTelegramOtpTokens(force = false) {
     const tbody = document.getElementById('sdOtpTokensTableBody');
     if (!tbody) return;
@@ -2369,6 +2433,8 @@
     open2FARegenerateRecoveryModal,
     confirmAdminReset2FA,
     loadTelegramOtpTokens,
+    renderTelegramOtpUsersTable,
+    toggleUserTelegramOtp,
     requestTelegramOtp,
     revokeTelegramOtp,
     saveSecurityPolicies,

@@ -230,6 +230,7 @@ function registerAdminSecurityRoutes(app, { requireAuth, requirePermission, requ
         disabledUntil: null,
         hideCosts: isAdminTier ? false : (body.hideCosts !== false),
         telegramChatId: String(body.telegramChatId || '').trim().slice(0, 32),
+        telegramLoginOtpEnabled: body.telegramLoginOtpEnabled !== false,
         phone: String(body.phone || '').trim().slice(0, 32),
         jobTitle: String(body.jobTitle || '').trim().slice(0, 60),
         useCustomPermissions: Boolean(body.useCustomPermissions),
@@ -347,6 +348,7 @@ function registerAdminSecurityRoutes(app, { requireAuth, requirePermission, requ
         disabledUntil: body.disabledUntil !== undefined ? (body.disabledUntil || null) : (prevRaw.disabledUntil || null),
         hideCosts: rbacService.isAdminTierRole(desiredRole) ? false : (body.hideCosts !== undefined ? Boolean(body.hideCosts) : prevRaw.hideCosts),
         telegramChatId: body.telegramChatId !== undefined ? String(body.telegramChatId || '').trim().slice(0, 32) : (prevRaw.telegramChatId || ''),
+        telegramLoginOtpEnabled: body.telegramLoginOtpEnabled !== undefined ? Boolean(body.telegramLoginOtpEnabled) : (prevRaw.telegramLoginOtpEnabled !== false),
         phone: body.phone !== undefined ? String(body.phone || '').trim().slice(0, 32) : (prevRaw.phone || ''),
         jobTitle: body.jobTitle !== undefined ? String(body.jobTitle || '').trim().slice(0, 60) : (prevRaw.jobTitle || ''),
         useCustomPermissions: body.useCustomPermissions !== undefined ? Boolean(body.useCustomPermissions) : Boolean(prevRaw.useCustomPermissions),
@@ -1064,6 +1066,53 @@ function registerAdminSecurityRoutes(app, { requireAuth, requirePermission, requ
       const result = await telegramOtpService.revokeOtpToken(otpId, authSecurity.getAuditActor(req), 'ADMIN_REVOKED');
       if (!result.ok) return res.status(result.status || 400).json({ success: false, error: result.error });
       res.json({ success: true, message: 'تم إبطال رابط التحقق بنجاح.' });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/admin/telegram-otp/user/:userId', requireAnyPermission(['security.manage_telegram_otp', 'users.edit']), async (req, res) => {
+    try {
+      const targetId = String(req.params.userId || '').trim();
+      const enabled = Boolean(req.body?.enabled);
+      const settings = (await dataStore.getSettingsAsync(true)) || {};
+      const parsedUsers = authSecurity.getConfiguredSecurityUsers(settings);
+      const rawUsers = Array.isArray(settings.securityUsers) ? [...settings.securityUsers] : [];
+      const idx = rawUsers.findIndex(u => u && u.id === targetId);
+      if (idx === -1) return res.status(404).json({ success: false, error: 'المستخدم غير موجود.' });
+      const target = parsedUsers.find(u => u.id === targetId);
+      if (target && rbacService.isSuperAdminUser(target, parsedUsers) && !isActorSuperAdmin(req)) {
+        return res.status(403).json({ success: false, error: 'محمي: لا يمكن تعديل تحقق Telegram لحساب Super Admin.' });
+      }
+      const nowIso = new Date().toISOString();
+      rawUsers[idx] = { ...rawUsers[idx], telegramLoginOtpEnabled: enabled, updatedAt: nowIso };
+      const actor = authSecurity.getAuditActor(req);
+      await dataStore.saveSettings({
+        securityUsers: rawUsers,
+        settingsUpdatedAt: nowIso,
+        settingsUpdatedBy: actor.actorName
+      });
+      await securityStore.appendAuditLog({
+        ...actor,
+        action: enabled ? 'USER_TELEGRAM_OTP_ENABLED' : 'USER_TELEGRAM_OTP_DISABLED',
+        category: 'security',
+        targetId,
+        targetLabel: target ? target.name : targetId,
+        details: { telegramLoginOtpEnabled: enabled }
+      });
+      const refreshedUsers = authSecurity.getConfiguredSecurityUsers({ ...settings, securityUsers: rawUsers });
+      const safeUser = authSecurity.sanitizeUserForAdminList(
+        refreshedUsers.find(u => u.id === targetId),
+        settings,
+        refreshedUsers
+      );
+      res.json({
+        success: true,
+        user: safeUser,
+        message: enabled
+          ? `تم تفعيل كود تحقق تيليجرام عند الدخول للمستخدم "${safeUser?.name || targetId}".`
+          : `تم إلغاء كود تحقق تيليجرام عند الدخول للمستخدم "${safeUser?.name || targetId}".`
+      });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

@@ -337,6 +337,7 @@ function getConfiguredSecurityUsers(settings) {
         disabledUntil,
         hideCosts: isAdminTier ? false : (u.hideCosts !== false),
         telegramChatId: String(u.telegramChatId || '').trim(),
+        telegramLoginOtpEnabled: u.telegramLoginOtpEnabled !== false,
         phone: String(u.phone || '').trim(),
         jobTitle: String(u.jobTitle || '').trim(),
         customPermissions: u.customPermissions && typeof u.customPermissions === 'object' ? {
@@ -376,7 +377,8 @@ function buildSafeUserForClient(user, settings = {}, allUsers = null) {
     permissions: effectivePermissions,
     totpEnabled: Boolean(user.totpEnabled),
     twoFactorSetupRequired,
-    telegramLinked: Boolean(user.telegramChatId)
+    telegramLinked: Boolean(user.telegramChatId),
+    telegramLoginOtpEnabled: user.telegramLoginOtpEnabled !== false
   };
 }
 
@@ -401,6 +403,7 @@ function sanitizeUserForAdminList(u, settings = {}, allUsers = []) {
     pinIsHashed: deviceCrypto.isHashedPin(u.pin),
     pinLength: u.pinLength || 4,
     telegramChatId: u.telegramChatId || '',
+    telegramLoginOtpEnabled: u.telegramLoginOtpEnabled !== false,
     phone: u.phone || '',
     jobTitle: u.jobTitle || '',
     customPermissions: u.customPermissions || { grant: [], deny: [] },
@@ -1443,7 +1446,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
   // إذا كان قفل الأجهزة معطّلاً من الإعدادات
   if (!deviceLockEnabled) {
     const useTotp = Boolean(matchedUser.totpEnabled && matchedUser.totpSecretEnc);
-    const tgTarget = settings.telegramLoginOtpEnabled !== false
+    const tgTarget = (settings.telegramLoginOtpEnabled !== false && matchedUser.telegramLoginOtpEnabled !== false)
       ? await resolveUserTelegramOtpTarget(matchedUser, settings)
       : { configured: false };
     const useTelegram = Boolean(tgTarget.configured);
@@ -1588,7 +1591,7 @@ async function authenticatePinLogin({ req, res, pin, deviceId, publicKeyJwk, cha
 
     // تدوير الجلسة القديمة لمنع Session Fixation
     const useTotp = Boolean(matchedUser.totpEnabled && matchedUser.totpSecretEnc);
-    const tgTarget = settings.telegramLoginOtpEnabled !== false
+    const tgTarget = (settings.telegramLoginOtpEnabled !== false && matchedUser.telegramLoginOtpEnabled !== false)
       ? await resolveUserTelegramOtpTarget(matchedUser, settings)
       : { configured: false };
     const useTelegram = Boolean(tgTarget.configured);

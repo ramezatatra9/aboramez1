@@ -4847,6 +4847,33 @@
               <div class="sd-card">
                 <div class="sd-card-header">
                   <div class="sd-card-title-wrap">
+                    <h3 class="sd-card-title">تخصيص كود تيليجرام لكل مستخدم</h3>
+                    <p class="sd-card-desc">فعّل أو عطّل إرسال كود تحقق تيليجرام عند الدخول (صالح لمدة دقيقة) لكل مستخدم على حدة.</p>
+                  </div>
+                  <button type="button" class="btn btn-xs btn-secondary" onclick="SettingsDashboard.loadUsersAndRoles(true)">🔄 تحديث</button>
+                </div>
+                <div class="sd-card-body">
+                  <div class="sd-table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>المستخدم</th>
+                          <th>الدور</th>
+                          <th>معرّف Telegram</th>
+                          <th style="text-align:center;">كود تيليجرام عند الدخول</th>
+                        </tr>
+                      </thead>
+                      <tbody id="sdTelegramOtpUsersTableBody">
+                        <tr><td colspan="4" style="text-align:center; color:var(--sd-text-muted); padding:1rem;">جاري تحميل المستخدمين...</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sd-card">
+                <div class="sd-card-header">
+                  <div class="sd-card-title-wrap">
                     <h3 class="sd-card-title">إرسال طلب تحقق فوري</h3>
                     <p class="sd-card-desc">أنشئ وأرسل رابط تحقق تجريبياً أو أمنياً لمرة واحدة عبر Telegram.</p>
                   </div>

@@ -1263,6 +1263,7 @@ app.post('/api/admin/users', requireAnyPermission(['users.edit', 'users.manage_r
           active,
           hideCosts: rbacService.isAdminTierRole(desiredRole) ? false : (u.hideCosts !== false),
           telegramChatId: u.telegramChatId !== undefined ? String(u.telegramChatId || '').trim() : (prevRaw.telegramChatId || ''),
+          telegramLoginOtpEnabled: u.telegramLoginOtpEnabled !== undefined ? Boolean(u.telegramLoginOtpEnabled) : (prevRaw.telegramLoginOtpEnabled !== false),
           phone: u.phone !== undefined ? String(u.phone || '').trim() : (prevRaw.phone || ''),
           jobTitle: u.jobTitle !== undefined ? String(u.jobTitle || '').trim() : (prevRaw.jobTitle || ''),
           createdAt: u.createdAt || (prev && prev.createdAt) || new Date().toISOString()
