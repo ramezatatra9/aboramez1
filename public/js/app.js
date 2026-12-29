@@ -3099,7 +3099,7 @@ function _doRenderCatalog() {
   let paginationHtml = '';
   if (displayedCount < totalCount) {
     paginationHtml = `
-      <div class="catalog-pagination-box" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.5rem; margin-top: 1rem; text-align: center; gap: 0.75rem;">
+      <div class="catalog-pagination-box" style="grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.5rem; margin-top: 1rem; text-align: center; gap: 0.75rem;">
         <div style="font-size: 0.92rem;">
           تم عرض <strong>${Math.min(displayedCount, totalCount).toLocaleString('en-US')}</strong> من أصل <strong>${totalCount.toLocaleString('en-US')}</strong> منتج
         </div>
@@ -3115,7 +3115,7 @@ function _doRenderCatalog() {
     `;
   } else if (totalCount > state.catalogPageSize) {
     paginationHtml = `
-      <div class="catalog-pagination-box" style="display: flex; justify-content: center; padding: 1.15rem; border-style: dashed; margin-top: 1rem; text-align: center;">
+      <div class="catalog-pagination-box" style="grid-column: 1 / -1; display: flex; justify-content: center; padding: 1.15rem; border-style: dashed; margin-top: 1rem; text-align: center;">
         <span style="font-size: 0.88rem;">✨ تم عرض جميع الأصناف المطابقة بالكامل (${totalCount.toLocaleString('en-US')} منتج)</span>
       </div>
     `;
@@ -3191,6 +3191,7 @@ function _doRenderCatalog() {
   }
 
   let zeroDividerAdded = false;
+  const canSeeStock = !window.PermissionGuard || window.PermissionGuard.can('products.view_stock');
   let cardsHtml = pageProducts.map(prod => {
     const cost = parseFloat(prod.costPrice) || 0;
     const sell = parseFloat(prod.sellPrice) || 0;
@@ -3202,7 +3203,10 @@ function _doRenderCatalog() {
 
     const currentStock = Math.max(0, parseInt(prod.stock) || 0);
     const isZeroStock = currentStock === 0;
+    const isLowStock = !isZeroStock && currentStock < 3;
     const imageUrl = prod.image || DEFAULT_PRODUCT_IMG;
+    const stockStateClass = isZeroStock ? 'is-zero' : (isLowStock ? 'is-low' : 'is-ok');
+    const stockLabelText = isZeroStock ? 'نفد (0)' : (isLowStock ? `منخفض: ${currentStock}` : `الكمية: ${currentStock}`);
 
     let dividerHtml = '';
     if (isZeroStock && !zeroDividerAdded) {
@@ -3223,20 +3227,21 @@ function _doRenderCatalog() {
       <div class="product-card ${isZeroStock ? 'is-out-of-stock' : ''}" onclick="openProductDetailSheet('${prod.id}')" style="cursor: pointer;">
         <div class="product-img-wrapper" title="انقر لعرض تفاصيل الصنف بالكامل">
           <img src="${imageUrl}" alt="${escapeHtml(prod.name)}" loading="lazy" onerror="this.src=DEFAULT_PRODUCT_IMG">
-          ${(Array.isArray(prod.images) && prod.images.length > 1) ? `<span class="badge" style="position: absolute; top: 8px; left: 8px; background: rgba(15, 23, 42, 0.85); color: #fff; font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; backdrop-filter: blur(4px); font-weight: 700; border: 1px solid rgba(255,255,255,0.2);">📷 ${prod.images.length} صور</span>` : ''}
           <span class="product-category-tag">${escapeHtml(prod.category || 'عام')}</span>
           ${prod.brand && prod.brand !== 'أخرى' ? `<span class="product-brand-tag">🏷️ ${escapeHtml(prod.brand)}</span>` : ''}
-          <span class="product-stock-tag ${isZeroStock ? 'zero-stock-badge' : ''}">${isZeroStock ? '⚠️ غير متوفر (0)' : `المتوفر: ${currentStock}`}</span>
+          ${(Array.isArray(prod.images) && prod.images.length > 1) ? `<span class="product-photos-count-tag">📷 ${prod.images.length}</span>` : ''}
+          ${canSeeStock ? `<span class="product-stock-tag ${isZeroStock ? 'zero-stock-badge' : (isLowStock ? 'low-stock-badge' : 'in-stock-badge')}">${isZeroStock ? 'نفد (0)' : `المتوفر: ${currentStock}`}</span>` : ''}
           ${isZeroStock ? `<div class="zero-stock-overlay-badge"><span>نفد من المخزون</span></div>` : ''}
-          <div class="product-img-preview-overlay" style="position: absolute; bottom: 8px; right: 8px; background: rgba(15, 23, 42, 0.75); color: #fff; padding: 0.25rem 0.55rem; border-radius: 6px; font-size: 0.75rem; font-weight: 700; backdrop-filter: blur(4px); display: inline-flex; align-items: center; gap: 0.3rem;">
+          <div class="product-img-preview-overlay">
             <span>👁️</span>
             <span>معاينة</span>
           </div>
         </div>
 
         <div class="product-content">
-          <div class="product-code-row" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+          <div class="product-code-row">
             <span class="product-code">${escapeHtml(prod.code || 'بدون كود')}</span>
+            ${canSeeStock ? `<span class="product-inline-qty ${stockStateClass}" title="الكمية المتوفرة في المخزون">📦 ${stockLabelText}</span>` : ''}
           </div>
           <h3 class="product-title" title="${escapeHtml(prod.name)}">${escapeHtml(prod.name)}</h3>
 
@@ -3265,15 +3270,15 @@ function _doRenderCatalog() {
             </div>
           </div>
 
-          <div class="product-actions" style="display: flex; gap: 0.35rem; flex-wrap: wrap;" onclick="event.stopPropagation()">
+          <div class="product-actions" style="display: flex; gap: 0.35rem; flex-wrap: nowrap; align-items: center;" onclick="event.stopPropagation()">
             ${inCartQty > 0 ? `
-              <div class="quantity-control" style="flex: 1; min-width: 130px; justify-content: space-between;">
+              <div class="quantity-control" style="flex: 1; min-width: 0; justify-content: space-between;">
                 <button class="quantity-btn" onclick="updateCartQuantity('${prod.id}', ${inCartQty - 1})">-</button>
                 <span class="quantity-input" style="line-height: 32px;">${inCartQty} بالفاتورة</span>
                 <button class="quantity-btn" onclick="updateCartQuantity('${prod.id}', ${inCartQty + 1})">+</button>
               </div>
             ` : `
-              <button class="btn ${isZeroStock ? 'btn-outline-danger' : 'btn-primary'}" style="flex: 1; min-width: 130px;" onclick="addToCart('${prod.id}')">
+              <button class="btn ${isZeroStock ? 'btn-outline-danger' : 'btn-primary'}" style="flex: 1; min-width: 0; white-space: nowrap;" onclick="addToCart('${prod.id}')">
                 <span>➕</span>
                 <span>${isZeroStock ? 'إضافة رغم النفاد' : 'إضافة للفاتورة'}</span>
               </button>
