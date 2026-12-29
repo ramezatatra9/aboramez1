@@ -1851,8 +1851,10 @@
             <button class="chip active" data-vfilter="all" onclick="filterVouchersByType('all', this)">كافة السندات</button>
             <button class="chip" data-vfilter="receipt" onclick="filterVouchersByType('receipt', this)">📥 سندات القبض (R)</button>
             <button class="chip" data-vfilter="payment" onclick="filterVouchersByType('payment', this)">📤 سندات الصرف (P)</button>
+            <button class="chip" data-vfilter="checks" onclick="filterVouchersByType('checks', this)">📝 بشيكات</button>
+            <button class="chip" data-vfilter="endorsed" onclick="filterVouchersByType('endorsed', this)">🔁 شيكات مجيّرة</button>
           </div>
-          <input type="text" id="receiptsSearchInput" placeholder="بحث باسم الزبون أو الموظف أو رقم السند..." oninput="handleReceiptsSearch(this.value)">
+          <input type="text" id="receiptsSearchInput" placeholder="بحث باسم الزبون، الموظف، رقم السند، أو شيك مجير..." oninput="handleReceiptsSearch(this.value)">
           </div>
 
           <div class="filter-date-bar" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; padding: 0.45rem 0.75rem;">

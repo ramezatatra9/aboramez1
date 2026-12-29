@@ -1157,6 +1157,13 @@ function isVoucherCheckMandatory(r) {
   return createdTs >= policyTs;
 }
 
+function isEndorsedCheckText(r) {
+  if (!r || typeof r !== 'object') return false;
+  if (r.isEndorsedCheck === true || r.isEndorsed === true || String(r.checkStatus || '').toLowerCase() === 'endorsed') return true;
+  const hay = `${r.description || ''} ${r.notes || ''} ${r.checkNotes || ''}`.toLowerCase();
+  return /مجير|مجيّر|تجيير|مظهر|مظهّر|تظهير|محوّل|تحويل شيك|endors|transfer.*check|check.*transfer/.test(hay);
+}
+
 function sanitizeCheckRecord(ch, fallback = {}) {
   if (!ch || typeof ch !== 'object') return null;
   const rawFileName = String(ch.fileName || '').trim();
@@ -1169,13 +1176,14 @@ function sanitizeCheckRecord(ch, fallback = {}) {
   const inlineDataUrl = (typeof ch.inlineDataUrl === 'string' && ch.inlineDataUrl.startsWith('data:image/')) ? ch.inlineDataUrl : '';
   const thumbDataUrl = (typeof ch.thumbDataUrl === 'string' && ch.thumbDataUrl.startsWith('data:image/')) ? ch.thumbDataUrl : '';
 
+  const isEndorsed = Boolean(ch.isEndorsed || String(ch.status || '').toLowerCase() === 'endorsed');
   const hasValidImage = Boolean(
     safeFileName ||
     safeImgUrl.startsWith('/api/checks/image/') ||
     safeImgUrl.startsWith('data:image/') ||
     inlineDataUrl
   );
-  if (!hasValidImage) return null;
+  if (!hasValidImage && !isEndorsed && !String(ch.checkNumber || '').trim()) return null;
 
   const finalImageUrl = safeImgUrl.startsWith('/api/checks/image/')
     ? safeImgUrl
@@ -1192,6 +1200,12 @@ function sanitizeCheckRecord(ch, fallback = {}) {
     dueDate: String(ch.dueDate || '').trim().slice(0, 20),
     amount: Math.max(0, Number(ch.amount) || 0),
     notes: String(ch.notes || '').trim().slice(0, 300),
+    status: isEndorsed ? 'endorsed' : String(ch.status || (hasValidImage ? 'in_system' : 'endorsed')).slice(0, 24),
+    isEndorsed,
+    ...(ch.endorsedTo ? { endorsedTo: String(ch.endorsedTo).trim().slice(0, 140) } : {}),
+    ...(ch.endorsedToType ? { endorsedToType: String(ch.endorsedToType).trim().slice(0, 30) } : {}),
+    ...(ch.endorsedAt ? { endorsedAt: String(ch.endorsedAt).trim().slice(0, 40) } : {}),
+    ...(ch.endorsedNote ? { endorsedNote: String(ch.endorsedNote).trim().slice(0, 240) } : {}),
     fileName: safeFileName,
     thumbFileName: safeThumbFileName,
     imageUrl: finalImageUrl,
@@ -1203,7 +1217,7 @@ function sanitizeCheckRecord(ch, fallback = {}) {
     width: Math.max(0, parseInt(ch.width, 10) || 0),
     height: Math.max(0, parseInt(ch.height, 10) || 0),
     format: String(ch.format || 'webp').toLowerCase().slice(0, 12),
-    storage: String(ch.storage || (safeFileName ? 'local' : 'inline')).slice(0, 20),
+    storage: String(ch.storage || (safeFileName ? 'local' : (hasValidImage ? 'inline' : 'endorsed'))).slice(0, 20),
     uploadedBy: String(ch.uploadedBy || fallback.uploadedBy || '').trim().slice(0, 100),
     uploadedAt: ch.uploadedAt || new Date().toISOString()
   };
@@ -1218,22 +1232,46 @@ function getReceiptChecksSync(receiptId) {
 function enrichReceiptWithChecks(r, { stripInline = false } = {}) {
   if (!r) return r;
   const rawChecks = getReceiptChecksSync(r.id);
+  const embeddedChecks = (rawChecks.length === 0 && Array.isArray(r.checks) && r.checks.length > 0) ? r.checks : [];
+  const baseChecks = rawChecks.length > 0 ? rawChecks : embeddedChecks;
   const checks = stripInline
-    ? rawChecks.map(c => {
+    ? baseChecks.map(c => {
         if (!c || (!c.inlineDataUrl && !c.thumbDataUrl)) return c;
         const { inlineDataUrl, ...rest } = c;
         // احتفظ بـ thumbDataUrl فقط إذا كان imageUrl ليس مسار خادم
         return rest;
       })
-    : rawChecks;
-  const isCheck = isCheckVoucher(r);
+    : baseChecks;
+  const isCheck = isCheckVoucher(r) || checks.length > 0;
   const mandatory = isVoucherCheckMandatory(r);
+  const missingCheckInSystem = Boolean(isCheck && checks.length === 0);
+  const hasEndorsedRecord = checks.some(c => c && (c.isEndorsed || String(c.status || '').toLowerCase() === 'endorsed'));
+  const textEndorsed = isEndorsedCheckText(r);
+  const isEndorsedCheck = Boolean(isCheck && (missingCheckInSystem || hasEndorsedRecord || textEndorsed));
+  const checkStatus = !isCheck
+    ? 'none'
+    : (isEndorsedCheck ? 'endorsed' : 'in_system');
+  const checkStatusLabel = !isCheck
+    ? ''
+    : (missingCheckInSystem
+        ? 'شيك مجيّر / محوّل إلى مورد أو زبون'
+        : (isEndorsedCheck ? 'شيك مجيّر' : 'متوفر في النظام'));
+  const checkStatusReason = !isCheck
+    ? null
+    : (missingCheckInSystem
+        ? 'missing_in_system'
+        : (hasEndorsedRecord || textEndorsed ? 'marked_endorsed' : null));
   return {
     ...r,
     checks,
     checksCount: checks.length,
     hasChecks: checks.length > 0,
     isCheckVoucher: isCheck,
+    isEndorsedCheck,
+    missingCheckInSystem,
+    checkStatus,
+    checkStatusLabel,
+    checkStatusReason,
     checksRequired: mandatory,
     needsCheckImages: Boolean(mandatory && checks.length === 0)
   };
@@ -3301,6 +3339,11 @@ const dataStore = {
         checksCount: enrichedVch.checksCount || 0,
         hasChecks: Boolean(enrichedVch.hasChecks),
         isCheckVoucher: Boolean(enrichedVch.isCheckVoucher),
+        isEndorsedCheck: Boolean(enrichedVch.isEndorsedCheck),
+        missingCheckInSystem: Boolean(enrichedVch.missingCheckInSystem),
+        checkStatus: enrichedVch.checkStatus || 'none',
+        checkStatusLabel: enrichedVch.checkStatusLabel || '',
+        checkStatusReason: enrichedVch.checkStatusReason || null,
         checksRequired: Boolean(enrichedVch.checksRequired),
         needsCheckImages: Boolean(enrichedVch.needsCheckImages),
         debit,
@@ -5011,9 +5054,24 @@ const dataStore = {
         const cashAmt = Number(raw.cashAmount ?? raw.cash_amount) || 0;
         const checkAmt = Number(raw.checkAmount ?? raw.check_amount) || 0;
 
+        const rawPm = String(raw.paymentMethod || '').toLowerCase();
+        const rawCheckCount = Number(raw.checksCount ?? raw.checkCount ?? (Array.isArray(raw.checks) ? raw.checks.length : 0)) || 0;
         let payMethod = raw.paymentMethod || 'cash';
         if (checkAmt > 0 && cashAmt === 0) payMethod = 'check';
         else if (checkAmt > 0 && cashAmt > 0) payMethod = 'mixed';
+        else if (/شيك|check|cheque|مجير|مجيّر|تجيير/.test(rawPm) || rawCheckCount > 0 || raw.isCheck === true || raw.isEndorsed === true) {
+          payMethod = cashAmt > 0 ? 'mixed' : 'check';
+        }
+        const rawChecksList = Array.isArray(raw.checks)
+          ? raw.checks.map(ch => sanitizeCheckRecord(ch, { uploadedBy: editorName })).filter(Boolean)
+          : [];
+        const descText = raw.description || (vchTypeAr + ' #' + vchNo);
+        const notesText = raw.notes || '';
+        const endorsedFlag = Boolean(
+          raw.isEndorsed || raw.isEndorsedCheck ||
+          String(raw.checkStatus || '').toLowerCase() === 'endorsed' ||
+          isEndorsedCheckText({ description: descText, notes: notesText })
+        );
 
         const targetId = 'shamel-vch-' + (shamelId || vchNo);
         const lookupKey = targetId.toUpperCase();
@@ -5051,8 +5109,11 @@ const dataStore = {
           amount: amt,
           cashAmount: cashAmt,
           checkAmount: checkAmt,
-          description: raw.description || (vchTypeAr + ' #' + vchNo),
-          notes: raw.notes || '',
+          ...(rawChecksList.length > 0 ? { checks: rawChecksList } : {}),
+          ...(endorsedFlag ? { isEndorsedCheck: true, checkStatus: 'endorsed' } : {}),
+          ...(raw.endorsedTo ? { endorsedTo: String(raw.endorsedTo).trim().slice(0, 140) } : {}),
+          description: descText,
+          notes: notesText,
           source: 'shamel_sync',
           syncedAt: now,
           syncedBy: editorName

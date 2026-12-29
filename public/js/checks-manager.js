@@ -929,6 +929,13 @@
   // ==========================================================
   // شارات ومصغرات عرض الشيكات داخل جدول السندات وكشف الحساب
   // ==========================================================
+  function isEndorsedMissing(r) {
+    if (!r) return false;
+    const isCheck = Boolean(r.isCheckVoucher || r.paymentMethod === 'check' || r.paymentMethod === 'mixed' || Number(r.checkAmount) > 0);
+    const checks = Array.isArray(r.checks) ? r.checks : [];
+    return Boolean(r.isEndorsedCheck || r.checkStatus === 'endorsed' || (isCheck && checks.length === 0));
+  }
+
   function getReceiptCheckBadgeHtml(r) {
     if (!r) return '';
     const isCheck = Boolean(r.isCheckVoucher || r.paymentMethod === 'check' || r.paymentMethod === 'mixed' || Number(r.checkAmount) > 0);
@@ -936,7 +943,11 @@
     if (!isCheck && checks.length === 0) return '';
 
     if (checks.length > 0) {
+      const endorsedBadge = r.isEndorsedCheck || checks.some(c => c && (c.isEndorsed || c.status === 'endorsed'))
+        ? `<span class="chk-status-pill endorsed" title="شيك مجيّر / محوّل">🔁 مجيّر</span>`
+        : '';
       return `
+        ${endorsedBadge}
         <button type="button" class="chk-status-pill has-images" onclick="window.checksManager.openReceiptChecksLightbox('${_esc(r.id)}', 0)" title="معاينة صور الشيكات">
           🖼️ ${checks.length} شيك
         </button>
@@ -945,15 +956,18 @@
         </button>
       `;
     }
+    const endorsedPill = `<span class="chk-status-pill endorsed" title="الشيك غير موجود في النظام — يُعتبر شيكاً مجيّراً ومحولاً إلى مورد أو زبون">🔁 شيك مجيّر / محوّل</span>`;
     if (r.needsCheckImages) {
       return `
-        <button type="button" class="chk-status-pill needs-images" onclick="window.checksManager.openForExistingReceipt('${_esc(r.id)}')" title="سند شيكات جديد - مطلوب إرفاق صورة الشيك">
-          ⚠️ رفع صورة الشيك
+        ${endorsedPill}
+        <button type="button" class="chk-status-pill needs-images" onclick="window.checksManager.openForExistingReceipt('${_esc(r.id)}')" title="سند شيكات جديد - يمكنك رفع صورة الشيك لتوثيقه">
+          📸 رفع صورة
         </button>
       `;
     }
     return `
-      <button type="button" class="chk-status-pill legacy-optional" onclick="window.checksManager.openForExistingReceipt('${_esc(r.id)}')" title="سند قديم - إرفاق صورة الشيك اختياري">
+      ${endorsedPill}
+      <button type="button" class="chk-status-pill legacy-optional" onclick="window.checksManager.openForExistingReceipt('${_esc(r.id)}')" title="إرفاق صورة الشيك اختياري">
         📎 أرفق شيك
       </button>
     `;
@@ -978,8 +992,11 @@
         return `<img class="stmt-check-thumb" src="${_esc(src)}" alt="شيك ${idx + 1}" title="${_esc(tip || 'انقر لتكبير صورة الشيك')}" onclick="window.checksManager.openReceiptChecksLightbox('${_esc(m.id)}', ${idx})">`;
       }).join('');
       const more = checks.length > 4 ? `<span style="font-size:0.72rem;color:#047857;font-weight:800;">+${checks.length - 4}</span>` : '';
+      const endorsedNote = (m.isEndorsedCheck || checks.some(c => c && (c.isEndorsed || c.status === 'endorsed')))
+        ? `<div style="font-size:0.72rem;color:#6d28d9;font-weight:800;margin-top:2px;">🔁 شيك مجيّر / محوّل إلى مورد أو زبون</div>`
+        : '';
       return `
-        ${splitNote}
+        ${splitNote}${endorsedNote}
         <div class="stmt-checks-strip">
           ${thumbs}${more}
           <button type="button" class="chk-status-pill has-images no-print chk-no-print" onclick="window.checksManager.openReceiptChecksLightbox('${_esc(m.id)}', 0)">
@@ -992,12 +1009,14 @@
       `;
     }
 
+    const endorsedNotice = `<div style="font-size:0.74rem;color:#5b21b6;font-weight:800;margin-top:3px;background:#f5f3ff;border:1px solid #c4b5fd;padding:2px 7px;border-radius:6px;display:inline-block;">🔁 شيك مجيّر / محوّل إلى مورد أو زبون</div>`;
     if (m.needsCheckImages) {
       return `
         ${splitNote}
+        <div>${endorsedNotice}</div>
         <div class="stmt-checks-strip no-print chk-no-print">
           <button type="button" class="chk-status-pill needs-images" onclick="window.checksManager.openForExistingReceipt('${_esc(m.id)}')">
-            ⚠️ رفع صورة الشيك (إجباري)
+            📸 إرفاق صورة الشيك
           </button>
         </div>
       `;
@@ -1005,6 +1024,7 @@
 
     return `
       ${splitNote}
+      <div>${endorsedNotice}</div>
       <div class="stmt-checks-strip no-print chk-no-print">
         <button type="button" class="chk-status-pill legacy-optional" onclick="window.checksManager.openForExistingReceipt('${_esc(m.id)}')">
           📎 إرفاق صورة (اختياري)
@@ -1014,24 +1034,46 @@
   }
 
   function getPrintableReceiptChecksHtml(receipt) {
-    if (!receipt || !Array.isArray(receipt.checks) || receipt.checks.length === 0) return '';
+    if (!receipt) return '';
+    const checks = Array.isArray(receipt.checks) ? receipt.checks : [];
+    const endorsed = isEndorsedMissing(receipt);
+    if (checks.length === 0) {
+      if (!endorsed) return '';
+      return `
+        <div class="receipt-endorsed-check-box">
+          <div>
+            <div class="endorsed-title">🔁 شيك مجيّر / محوّل إلى مورد أو زبون</div>
+            <div class="endorsed-desc">
+              لا يتوفر هذا الشيك حالياً ضمن الشيكات المحفوظة في النظام، ولذلك يُعتبر تلقائياً <strong>شيكاً مجيّراً ومحوّلاً</strong> إلى مورد أو زبون.
+              ${receipt.endorsedTo ? `<br>الجهة المحوّل إليها: <strong>${_esc(receipt.endorsedTo)}</strong>` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-secondary no-print chk-no-print" onclick="window.checksManager.openForExistingReceipt('${_esc(receipt.id)}')">
+            📸 إرفاق صورة الشيك
+          </button>
+        </div>
+      `;
+    }
     const cur = _cur();
-    const tiles = receipt.checks.map((ch, idx) => {
+    const tiles = checks.map((ch, idx) => {
       const src = ch.thumbUrl || ch.imageUrl || ch.inlineDataUrl || '';
-      if (!src) return '';
+      const chEndorsedTag = (ch.isEndorsed || ch.status === 'endorsed')
+        ? `<div style="font-size:0.68rem;color:#6d28d9;font-weight:800;margin-top:2px;">🔁 شيك مجيّر${ch.endorsedTo ? ` ← ${_esc(ch.endorsedTo)}` : ''}</div>`
+        : '';
       return `
         <div class="receipt-check-tile">
-          <img src="${_esc(src)}" alt="شيك ${idx + 1}" onclick="window.checksManager.openReceiptChecksLightbox('${_esc(receipt.id)}', ${idx})">
+          ${src ? `<img src="${_esc(src)}" alt="شيك ${idx + 1}" onclick="window.checksManager.openReceiptChecksLightbox('${_esc(receipt.id)}', ${idx})">` : `<div style="padding:14px 8px;background:#f5f3ff;border-radius:6px;color:#6d28d9;font-size:0.74rem;font-weight:800;text-align:center;">🔁 شيك مجيّر</div>`}
           <div style="font-size:0.74rem;font-weight:800;color:#0f172a;margin-top:4px;">${ch.checkNumber ? `شيك #${_esc(ch.checkNumber)}` : `شيك ${idx + 1}`}</div>
           <div style="font-size:0.7rem;color:#475569;">${_esc(ch.bankName || '')}${ch.dueDate ? ` • ${_esc(ch.dueDate)}` : ''}</div>
           ${Number(ch.amount) > 0 ? `<div style="font-size:0.74rem;color:#047857;font-weight:800;">${Number(ch.amount).toLocaleString('en-US')} ${cur}</div>` : ''}
+          ${chEndorsedTag}
         </div>
       `;
     }).join('');
     return `
       <div class="receipt-checks-preview-section">
         <div style="font-weight:800;font-size:0.86rem;color:#065f46;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
-          <span>🧾 مرفقات الشيكات (${receipt.checks.length})</span>
+          <span>🧾 مرفقات الشيكات (${checks.length})${endorsed ? ' • <span style="color:#6d28d9;">🔁 مجيّر / محوّل</span>' : ''}</span>
           <button type="button" class="btn btn-xs btn-success no-print chk-no-print" onclick="window.checksManager.openForExistingReceipt('${_esc(receipt.id)}')">✏️ إدارة الشيكات</button>
         </div>
         <div class="receipt-checks-grid">${tiles}</div>

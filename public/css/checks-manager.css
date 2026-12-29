@@ -130,6 +130,40 @@
   border-color: #cbd5e1;
 }
 
+.chk-status-pill.endorsed {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border-color: #c4b5fd;
+  font-weight: 800;
+}
+
+.receipt-endorsed-check-box {
+  margin-top: 0.9rem;
+  padding: 0.85rem 1rem;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border: 1.5px solid #a78bfa;
+  border-radius: 10px;
+  color: #4c1d95;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.receipt-endorsed-check-box .endorsed-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #5b21b6;
+  margin-bottom: 0.2rem;
+}
+
+.receipt-endorsed-check-box .endorsed-desc {
+  font-size: 0.8rem;
+  color: #6d28d9;
+  line-height: 1.5;
+}
+
 .stmt-checks-strip {
   display: flex;
   align-items: center;

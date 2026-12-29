@@ -803,6 +803,13 @@ function buildPrintableReceiptHtml(receipt) {
           <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; width: 170px; color: #64748b; font-weight: 700;">طريقة الدفع:</td>
           <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; font-weight: 800;">${methodLabel}</td>
         </tr>
+        ${((receipt.isCheckVoucher || receipt.paymentMethod === 'check' || receipt.paymentMethod === 'mixed' || Number(receipt.checkAmount) > 0) && (receipt.isEndorsedCheck || receipt.checkStatus === 'endorsed' || !Array.isArray(receipt.checks) || receipt.checks.length === 0)) ? `
+        <tr style="background: #f5f3ff;">
+          <td style="padding: 10px 14px; border-bottom: 1px dashed #a78bfa; width: 170px; color: #5b21b6; font-weight: 800;">حالة الشيك:</td>
+          <td style="padding: 10px 14px; border-bottom: 1px dashed #a78bfa; font-weight: 800; color: #4c1d95;">
+            🔁 شيك مجيّر / محوّل إلى مورد أو زبون (غير موجود حالياً في النظام)${receipt.endorsedTo ? ` — الجهة المحوّل إليها: ${escapeHtml(receipt.endorsedTo)}` : ''}
+          </td>
+        </tr>` : ''}
         ${receipt.description ? `
         <tr>
           <td style="padding: 10px 14px; border-bottom: 1px dashed #cbd5e1; width: 170px; color: #64748b; font-weight: 700;">وذلك لقاء (البيان):</td>
@@ -6142,6 +6149,14 @@ function renderReceiptsTable() {
       filtered = filtered.filter(r => r.voucherType !== 'payment' && r.typeCode !== 'P');
     } else if (state.vouchersFilter === 'payment') {
       filtered = filtered.filter(r => r.voucherType === 'payment' || r.typeCode === 'P');
+    } else if (state.vouchersFilter === 'checks') {
+      filtered = filtered.filter(r => r.isCheckVoucher || r.paymentMethod === 'check' || r.paymentMethod === 'mixed' || Number(r.checkAmount) > 0 || (Array.isArray(r.checks) && r.checks.length > 0));
+    } else if (state.vouchersFilter === 'endorsed') {
+      filtered = filtered.filter(r => {
+        const isChk = Boolean(r.isCheckVoucher || r.paymentMethod === 'check' || r.paymentMethod === 'mixed' || Number(r.checkAmount) > 0);
+        const hasChk = Array.isArray(r.checks) && r.checks.length > 0;
+        return Boolean(r.isEndorsedCheck || r.checkStatus === 'endorsed' || (isChk && !hasChk));
+      });
     }
   }
 
@@ -6161,23 +6176,36 @@ function renderReceiptsTable() {
 
   if (state.receiptsSearch) {
     const s = state.receiptsSearch.toLowerCase();
-    filtered = filtered.filter(r =>
-      (r.receiptNumber && String(r.receiptNumber).toLowerCase().includes(s)) ||
-      (r.voucherNumber && String(r.voucherNumber).toLowerCase().includes(s)) ||
-      (r.customerName && r.customerName.toLowerCase().includes(s)) ||
-      (r.partyName && r.partyName.toLowerCase().includes(s)) ||
-      (r.partyCode && r.partyCode.toLowerCase().includes(s)) ||
-      (r.employeeName && r.employeeName.toLowerCase().includes(s)) ||
-      (r.customerPhone && r.customerPhone.includes(s)) ||
-      (r.description && r.description.toLowerCase().includes(s))
-    );
+    filtered = filtered.filter(r => {
+      const isChk = Boolean(r.isCheckVoucher || r.paymentMethod === 'check' || r.paymentMethod === 'mixed' || Number(r.checkAmount) > 0);
+      const isEndorsed = Boolean(r.isEndorsedCheck || r.checkStatus === 'endorsed' || (isChk && (!Array.isArray(r.checks) || r.checks.length === 0)));
+      const endorsedText = isEndorsed ? 'شيك مجير مجيّر تجيير محول محوّل endorsed' : '';
+      return (
+        (r.receiptNumber && String(r.receiptNumber).toLowerCase().includes(s)) ||
+        (r.voucherNumber && String(r.voucherNumber).toLowerCase().includes(s)) ||
+        (r.customerName && r.customerName.toLowerCase().includes(s)) ||
+        (r.partyName && r.partyName.toLowerCase().includes(s)) ||
+        (r.partyCode && r.partyCode.toLowerCase().includes(s)) ||
+        (r.employeeName && r.employeeName.toLowerCase().includes(s)) ||
+        (r.customerPhone && r.customerPhone.includes(s)) ||
+        (r.description && r.description.toLowerCase().includes(s)) ||
+        (r.notes && r.notes.toLowerCase().includes(s)) ||
+        (r.checkStatusLabel && r.checkStatusLabel.toLowerCase().includes(s)) ||
+        (r.endorsedTo && r.endorsedTo.toLowerCase().includes(s)) ||
+        endorsedText.includes(s)
+      );
+    });
   }
 
   const filteredSum = filtered.reduce((acc, r) => acc + (parseFloat(r.amount) || 0), 0);
   if (totalAmountLabelEl) {
     totalAmountLabelEl.textContent = state.vouchersFilter === 'payment'
       ? 'إجمالي سندات الصرف'
-      : (state.vouchersFilter === 'receipt' ? 'إجمالي السندات المقبوضة' : 'إجمالي السندات المعروضة');
+      : (state.vouchersFilter === 'endorsed'
+          ? 'إجمالي سندات الشيكات المجيّرة'
+          : (state.vouchersFilter === 'checks'
+              ? 'إجمالي سندات الشيكات'
+              : (state.vouchersFilter === 'receipt' ? 'إجمالي السندات المقبوضة' : 'إجمالي السندات المعروضة')));
   }
   if (totalAmountEl) totalAmountEl.textContent = `${Math.round(filteredSum).toLocaleString('en-US')} ${cur}`;
   if (totalCountEl) totalCountEl.textContent = filtered.length;
@@ -6279,16 +6307,20 @@ function viewReceipt(id) {
     mixed: `مختلط: كاش (${(Number(receipt.cashAmount) || 0).toLocaleString('en-US')} ${cur}) + شيك (${(Number(receipt.checkAmount) || 0).toLocaleString('en-US')} ${cur})`
   }[receipt.paymentMethod] || 'نقداً';
 
-  const checksSectionHtml = (window.checksManager && Array.isArray(receipt.checks) && receipt.checks.length > 0)
+  const isPaymentVch = receipt.voucherType === 'payment' || receipt.typeCode === 'P';
+  const isCheckVch = Boolean(receipt.isCheckVoucher || receipt.paymentMethod === 'check' || receipt.paymentMethod === 'mixed' || Number(receipt.checkAmount) > 0);
+  const hasChecksInSys = Array.isArray(receipt.checks) && receipt.checks.length > 0;
+  const isEndorsedVch = Boolean(receipt.isEndorsedCheck || receipt.checkStatus === 'endorsed' || (isCheckVch && !hasChecksInSys));
+
+  const checksSectionHtml = window.checksManager
     ? window.checksManager.getPrintableReceiptChecksHtml(receipt)
-    : ((window.checksManager && (receipt.paymentMethod === 'check' || receipt.paymentMethod === 'mixed' || Number(receipt.checkAmount) > 0))
-        ? `<div class="receipt-checks-preview-section no-print chk-no-print" style="background:${receipt.needsCheckImages ? '#fef3c7' : '#f8fafc'};border-color:${receipt.needsCheckImages ? '#f59e0b' : '#cbd5e1'};display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
-            <span style="font-size:0.84rem;font-weight:700;color:${receipt.needsCheckImages ? '#92400e' : '#475569'};">
-              ${receipt.needsCheckImages ? '⚠️ سند شيكات جديد بدون صور شيكات مرفقة (مطلوب)' : 'ℹ️ سند شيكات قديم — لا توجد صور شيكات مرفقة (اختياري)'}
-            </span>
-            <button type="button" class="btn btn-sm ${receipt.needsCheckImages ? 'btn-warning' : 'btn-secondary'}" onclick="window.checksManager.openForExistingReceipt('${escapeHtml(receipt.id)}')">
-              📸 ${receipt.needsCheckImages ? 'رفع صور الشيكات الآن' : 'إرفاق صور شيكات'}
-            </button>
+    : (isEndorsedVch
+        ? `<div class="receipt-endorsed-check-box" style="margin-top:0.9rem;padding:0.85rem 1rem;background:#f5f3ff;border:1.5px solid #a78bfa;border-radius:10px;color:#4c1d95;">
+            <div style="font-size:0.9rem;font-weight:800;color:#5b21b6;margin-bottom:0.2rem;">🔁 شيك مجيّر / محوّل إلى مورد أو زبون</div>
+            <div style="font-size:0.8rem;color:#6d28d9;line-height:1.5;">
+              لا يتوفر هذا الشيك حالياً في النظام، ولذلك يُعتبر تلقائياً <strong>شيكاً مجيّراً ومحوّلاً</strong> إلى مورد أو زبون.
+              ${receipt.endorsedTo ? `<br>الجهة المحوّل إليها: <strong>${escapeHtml(receipt.endorsedTo)}</strong>` : ''}
+            </div>
           </div>`
         : '');
 
@@ -6305,9 +6337,9 @@ function viewReceipt(id) {
       </div>
 
       <div style="text-align: left;">
-        <div class="receipt-badge-title">سند قبض مالي</div>
+        <div class="receipt-badge-title" style="${isPaymentVch ? 'background:#fef2f2;color:#b91c1c;border-color:#fecaca;' : ''}">${isPaymentVch ? 'سند صرف مالي' : 'سند قبض مالي'}</div>
         <div style="margin-top: 0.4rem; font-weight: 800; font-family: monospace; font-size: 1.1rem; color: #1e293b;">
-          رقم: RCP-${receipt.receiptNumber}
+          رقم: ${isPaymentVch ? 'PAY' : 'RCP'}-${receipt.voucherNumber || receipt.receiptNumber}
         </div>
         <div style="font-size: 0.8rem; color: #64748b;">${dateStr}</div>
       </div>
