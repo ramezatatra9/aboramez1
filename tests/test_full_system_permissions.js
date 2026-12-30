@@ -312,7 +312,7 @@ test('Every non-public API route in server.js and adminSecurityRoutes.js enforce
       if (routePath.includes('/api/auth/') || routePath.includes('/api/public/') || routePath.includes('/api/internal/')) return;
       const cleanPaths = [...routePath.matchAll(/'([^']+)'/g)].map(x => x[1]);
       if (cleanPaths.every(p => allowPublicOrSelfSanitized.has(p) || p.startsWith('/api/public/'))) return;
-      const hasMiddleware = /requirePermission|requireAnyPermission|requireAuth|requireSyncAuth/.test(m[3]);
+      const hasMiddleware = /requirePermission|requireAnyPermission|requireSyncOrAnyPermission|requireAuth|requireSyncAuth/.test(m[3]);
       assert.ok(hasMiddleware, `Unguarded API route in ${file}:${i + 1}: ${routePath}`);
     });
   }

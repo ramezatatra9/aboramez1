@@ -24,7 +24,11 @@ const requireAuth = (req, res, next) => authSecurity.requireTrustedSession({ adm
 const requireAdmin = (req, res, next) => authSecurity.requireTrustedSession({ adminOnly: true }, req, res, next);
 const requirePermission = (perm) => (req, res, next) => authSecurity.requireTrustedSession({ requiredPermission: perm }, req, res, next);
 const requireAnyPermission = (perms) => (req, res, next) => authSecurity.requireTrustedSession({ anyPermissions: perms }, req, res, next);
-const getReqPerms = (req) => (Array.isArray(req?.authSession?.permissions) ? req.authSession.permissions : []);
+const getReqPerms = (req) => (
+  req && req.isSyncClient && Array.isArray(req.syncPermissions)
+    ? req.syncPermissions
+    : (Array.isArray(req?.authSession?.permissions) ? req.authSession.permissions : [])
+);
 const { computeDashboardStats } = require('./dashboardStats');
 const { getDefaultBrandLogo } = require('./brandLogos');
 const {
@@ -3450,18 +3454,58 @@ function safeCompareSecret(a, b) {
   try { return require('crypto').timingSafeEqual(sa, sb); } catch (_) { return false; }
 }
 
-function requireSyncAuth(req, res, next) {
-  const providedKey = req.headers['x-api-key'] || 
-                     (req.headers.authorization && req.headers.authorization.replace(/^Bearer\s+/i, '')) ||
-                     req.query.apiKey;
+const SYNC_CUSTOMER_READ_PERMISSIONS = [
+  'customers.view',
+  'customers.view_names',
+  'customers.view_phones',
+  'customers.view_addresses',
+  'customers.view_financial',
+  'customers.view_history'
+];
+const SYNC_SUPPLIER_READ_PERMISSIONS = [
+  'suppliers.view',
+  'suppliers.view_phones',
+  'suppliers.view_financial'
+];
+const SYNC_CONTACT_READ_PERMISSIONS = [
+  ...SYNC_CUSTOMER_READ_PERMISSIONS,
+  ...SYNC_SUPPLIER_READ_PERMISSIONS
+];
 
-  if (!providedKey || !safeCompareSecret(providedKey, SYNC_API_KEY)) {
+function getSyncApiKeyFromRequest(req) {
+  return String(
+    req.headers['x-api-key'] ||
+    (req.headers.authorization && req.headers.authorization.replace(/^Bearer\s+/i, '')) ||
+    req.query.apiKey ||
+    ''
+  ).trim();
+}
+
+function hasValidSyncApiKey(req) {
+  const providedKey = getSyncApiKeyFromRequest(req);
+  return Boolean(providedKey && safeCompareSecret(providedKey, SYNC_API_KEY));
+}
+
+function requireSyncAuth(req, res, next) {
+  if (!hasValidSyncApiKey(req)) {
     return res.status(401).json({
       success: false,
       error: 'غير مصرح: مفتاح المزامنة (API Key) غير صالح أو مفقود'
     });
   }
+  req.isSyncClient = true;
   next();
+}
+
+function requireSyncOrAnyPermission(perms, syncPermissions = []) {
+  return (req, res, next) => {
+    if (hasValidSyncApiKey(req)) {
+      req.isSyncClient = true;
+      req.syncPermissions = Array.isArray(syncPermissions) ? syncPermissions : [];
+      return next();
+    }
+    return requireAnyPermission(perms)(req, res, next);
+  };
 }
 
 // 1. فحص صحة الاتصال وحالة المزامنة
@@ -3586,6 +3630,11 @@ app.get('/api/sync/contacts/status', requireSyncAuth, (req, res) => {
 });
 
 // 5. مزامنة دفعة زبائن من الشامل
+app.get('/api/sync/customers', requireSyncAuth, (req, res) => {
+  req.syncPermissions = SYNC_CONTACT_READ_PERMISSIONS;
+  return handleGetCustomers(req, res);
+});
+
 app.post('/api/sync/customers', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.customers;
@@ -3617,6 +3666,11 @@ app.post('/api/sync/customers', requireSyncAuth, async (req, res) => {
 });
 
 // 6. مزامنة دفعة موردين من الشامل
+app.get('/api/sync/suppliers', requireSyncAuth, (req, res) => {
+  req.syncPermissions = SYNC_SUPPLIER_READ_PERMISSIONS;
+  return handleGetSuppliers(req, res);
+});
+
 app.post('/api/sync/suppliers', requireSyncAuth, async (req, res) => {
   try {
     const items = req.body.items || req.body.suppliers;
@@ -4837,7 +4891,7 @@ app.post('/api/receipts', requirePermission('receipts.create'), async (req, res)
 // -------------------------------------------------------------
 
 // جلب جميع الزبائن والأرصدة (مع إمكانية تضمين الموردين كحسابات)
-app.get('/api/customers', requireAnyPermission(['customers.view', 'invoices.create', 'receipts.create', 'dashboard.view']), async (req, res) => {
+async function handleGetCustomers(req, res) {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
   try {
@@ -4916,9 +4970,11 @@ app.get('/api/customers', requireAnyPermission(['customers.view', 'invoices.crea
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+}
 
-app.get('/api/suppliers', requireAnyPermission(['suppliers.view', 'invoices.create', 'dashboard.view']), async (req, res) => {
+app.get('/api/customers', requireSyncOrAnyPermission(['customers.view', 'invoices.create', 'receipts.create', 'dashboard.view'], SYNC_CONTACT_READ_PERMISSIONS), handleGetCustomers);
+
+async function handleGetSuppliers(req, res) {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
   try {
@@ -4953,7 +5009,9 @@ app.get('/api/suppliers', requireAnyPermission(['suppliers.view', 'invoices.crea
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+}
+
+app.get('/api/suppliers', requireSyncOrAnyPermission(['suppliers.view', 'invoices.create', 'dashboard.view'], SYNC_SUPPLIER_READ_PERMISSIONS), handleGetSuppliers);
 
 // إضافة أو تعديل زبون
 app.post('/api/customers', requireAnyPermission(['customers.create', 'customers.edit']), async (req, res) => {
