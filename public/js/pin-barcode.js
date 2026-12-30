@@ -238,6 +238,9 @@ function handleForcedLockout(code, devStatus, message) {
     return;
   }
   window.currentUser = null;
+  if (typeof window.onAuthLocked === 'function') {
+    try { window.onAuthLocked(); } catch (_) {}
+  }
   if (typeof state !== 'undefined') state.settingsUnlocked = false;
   showPinLockScreen();
 
@@ -590,7 +593,9 @@ function applyUserRole(user, silentRestore = false) {
 
   try { updateRoleRestrictedNavigation(user.role, user); } catch (e) {}
 
-  if (hasSettingsPerm && typeof loadSettings === 'function') {
+  if (typeof window.onAuthUserReady === 'function') {
+    try { window.onAuthUserReady(user, { silentRestore }); } catch (e) { console.warn('onAuthUserReady error:', e); }
+  } else if (hasSettingsPerm && typeof loadSettings === 'function') {
     loadSettings(true);
   }
 
@@ -670,6 +675,9 @@ function showPinLockScreen() {
 
 async function lockAppScreen() {
   window.currentUser = null;
+  if (typeof window.onAuthLocked === 'function') {
+    try { window.onAuthLocked(); } catch (_) {}
+  }
   try {
     await fetch('/api/auth/logout', { method: 'POST' });
   } catch (_) {}

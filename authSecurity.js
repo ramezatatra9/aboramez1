@@ -1154,14 +1154,30 @@ async function createServerSession({ req, res, user, device, requestId = null, s
 }
 
 // ── Resolve & Verify Every Protected Request (Fresh DB, Zero Stale Cache) ──
-async function resolveRequestAuth(req) {
+async function resolveRequestAuth(req, preloadedSettings = null) {
+  if (req && req._resolvedAuthPromise) {
+    return req._resolvedAuthPromise;
+  }
+  const p = _resolveRequestAuthImpl(req, preloadedSettings);
+  if (req) req._resolvedAuthPromise = p;
+  return p;
+}
+
+async function _resolveRequestAuthImpl(req, preloadedSettings = null) {
   const { token, source } = getRequestSessionToken(req);
   if (!token) {
     return { valid: false, revoked: false, deviceStatus: null, reason: 'NO_SESSION' };
   }
 
   const tokenHash = deviceCrypto.sha256Hex(token);
-  const sess = await securityStore.getSessionByTokenHash(tokenHash);
+  const settingsPromise = preloadedSettings
+    ? Promise.resolve(preloadedSettings)
+    : (typeof dataStore.getSettingsAsync === 'function' ? dataStore.getSettingsAsync() : Promise.resolve(dataStore.getSettings()));
+
+  const [sess, rawSettings] = await Promise.all([
+    securityStore.getSessionByTokenHash(tokenHash),
+    settingsPromise
+  ]);
   if (!sess) {
     return { valid: false, revoked: false, deviceStatus: null, reason: 'SESSION_NOT_FOUND' };
   }
@@ -1180,7 +1196,7 @@ async function resolveRequestAuth(req) {
     return { valid: false, revoked: false, deviceStatus: null, reason: 'SESSION_IDLE_TIMEOUT' };
   }
 
-  const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
+  const settings = rawSettings || {};
   const deviceLockEnabled = settings.deviceLockEnabled !== false;
   let device = null;
 
@@ -2161,15 +2177,18 @@ async function completeApprovedRequest({ req, res, requestId, deviceId, publicKe
 async function inspectClientDeviceStatus(req, queryDeviceId = null) {
   const settings = (await dataStore.getSettingsAsync()) || {};
   const deviceLockEnabled = settings.deviceLockEnabled !== false;
-  const auth = await resolveRequestAuth(req);
-  const devices = await securityStore.listDevices();
-  const hasAnyDeviceInSystem = devices.length > 0;
   const pendingRequestId = readPendingRequestIdFromCookie(req, settings);
 
-  let pendingReq = null;
-  if (pendingRequestId) {
-    pendingReq = await securityStore.getApprovalRequestById(pendingRequestId);
-    if (pendingReq) pendingReq = await refreshRequestExpiryIfNeeded(pendingReq);
+  const [auth, devices, initialPendingReq] = await Promise.all([
+    resolveRequestAuth(req, settings),
+    securityStore.listDevices(),
+    pendingRequestId ? securityStore.getApprovalRequestById(pendingRequestId) : Promise.resolve(null)
+  ]);
+  const hasAnyDeviceInSystem = devices.length > 0;
+
+  let pendingReq = initialPendingReq;
+  if (pendingReq) {
+    pendingReq = await refreshRequestExpiryIfNeeded(pendingReq);
   }
 
   const candidateId = queryDeviceId || (auth.valid && auth.device ? auth.device.deviceId : null) || (pendingReq ? pendingReq.deviceId : null);
@@ -2450,7 +2469,7 @@ async function requireTrustedSession({ adminOnly = false, requiredPermission = n
   try {
     const settings = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync() : dataStore.getSettings()) || {};
     const deviceLockEnabled = settings.deviceLockEnabled !== false;
-    const auth = await resolveRequestAuth(req);
+    const auth = await resolveRequestAuth(req, settings);
 
     if (auth.revoked) {
       clearAuthCookies(res);

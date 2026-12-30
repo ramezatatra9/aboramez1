@@ -1310,19 +1310,109 @@ async function checkDatabaseStatus() {
   }
 }
 
+function _canLoadPerm(perms) {
+  if (!window.currentUser) return false;
+  if (!window.PermissionGuard) return true;
+  return Array.isArray(perms)
+    ? window.PermissionGuard.canAny(perms, window.currentUser)
+    : window.PermissionGuard.can(perms, window.currentUser);
+}
+
+let _ordersFetchPromise = null;
+function fetchAdminOrdersOnce(force = false) {
+  if (!force && _ordersFetchPromise) return _ordersFetchPromise;
+  if (!_canLoadPerm(['store.orders_view', 'store.view'])) return Promise.resolve();
+  _ordersFetchPromise = fetch('/api/admin/orders', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (data && data.success && Array.isArray(data.orders)) {
+        _storeManagerOrders = data.orders;
+        state._ordersLoaded = true;
+        if (typeof updatePendingOrdersBadges === 'function') updatePendingOrdersBadges();
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      _ordersFetchPromise = null;
+    });
+  return _ordersFetchPromise;
+}
+
+function hydrateAllPermittedDataInParallel({ force = false } = {}) {
+  if (!window.currentUser) return;
+  const tasks = [];
+  if (force || !state._settingsLoadedAuth) {
+    tasks.push(loadSettings(force));
+  }
+  if (_canLoadPerm(['invoices.view', 'invoices.view_previous', 'dashboard.view']) && (force || !state._invoicesLoaded)) {
+    tasks.push(loadInvoices());
+  }
+  if (_canLoadPerm(['receipts.view', 'dashboard.view']) && (force || !state._receiptsLoaded)) {
+    tasks.push(loadReceipts());
+  }
+  if (_canLoadPerm(['customers.view', 'invoices.create', 'receipts.create', 'dashboard.view']) && (force || !state._customersLoaded)) {
+    tasks.push(loadCustomers());
+  }
+  if (_canLoadPerm(['dashboard.view', 'home.view', 'profits.view', 'profits.view_revenue']) && (force || !state._dashboardLoaded)) {
+    tasks.push(loadDashboard());
+  }
+  if (_canLoadPerm(['store.orders_view', 'store.view']) && (force || !state._ordersLoaded)) {
+    tasks.push(fetchAdminOrdersOnce(force));
+  }
+  if (tasks.length > 0) {
+    Promise.allSettled(tasks).catch(() => {});
+  }
+}
+
+window.onAuthUserReady = function onAuthUserReady(user, opts = {}) {
+  const silentRestore = Boolean(opts && opts.silentRestore);
+  const canSeeCost = _canLoadPerm('products.view_cost');
+  const canSeeStock = _canLoadPerm(['products.view_stock', 'inventory.view_quantities']);
+  const needsProductReload = !silentRestore
+    || !state._productsLoaded
+    || !state._productsLoadedAuth
+    || (canSeeCost && !state._productsCostVisible)
+    || (canSeeStock && !state._productsStockVisible);
+
+  // Immediately re-render existing products with real permissions (0ms latency)
+  if (Array.isArray(state.products) && state.products.length > 0) {
+    renderCatalog(true);
+    const isInvActive = document.getElementById('tab-inventory')?.classList.contains('active');
+    if (isInvActive && typeof renderInventoryList === 'function') {
+      renderInventoryList();
+    }
+  }
+
+  // Reload products immediately if pre-auth fetch stripped costPrice/stock or this is a fresh login
+  if (needsProductReload) {
+    loadProducts({ force: true, immediate: true }).then(() => {
+      const isInvActive = document.getElementById('tab-inventory')?.classList.contains('active');
+      if (isInvActive && typeof renderInventoryList === 'function') {
+        renderInventoryList();
+      }
+    }).catch(() => {});
+  }
+
+  // Fire all permitted secondary data endpoints concurrently without waiting on products/settings
+  hydrateAllPermittedDataInParallel({ force: !silentRestore });
+};
+
+window.onAuthLocked = function onAuthLocked() {
+  state._settingsLoadedAuth = false;
+  state._productsLoadedAuth = false;
+  state._productsCostVisible = false;
+  state._invoicesLoaded = false;
+  state._receiptsLoaded = false;
+  state._customersLoaded = false;
+  state._dashboardLoaded = false;
+  state._ordersLoaded = false;
+};
+
 async function initApp() {
   updateDateTimeDisplay();
   setInterval(updateDateTimeDisplay, 60000);
   checkDatabaseStatus();
   setInterval(checkDatabaseStatus, 60000);
-
-  // جلب الطلبات الواردة فوراً في الخلفية لتحديث أعداد الإشعارات في الرأس والتبويبات
-  fetch('/api/admin/orders').then(r => r.json()).then(data => {
-    if (data.success && Array.isArray(data.orders)) {
-      _storeManagerOrders = data.orders;
-      updatePendingOrdersBadges();
-    }
-  }).catch(() => {});
 
   // استرجاع اسم الموظف الأخير من الذاكرة المحلية للتسهيل
   const lastEmployee = localStorage.getItem('last_employee_name');
@@ -1378,15 +1468,15 @@ async function initApp() {
 
   let initialTab = ROUTE_MAP[initialPath] || 'catalog';
 
-  // تحميل الإعدادات أولاً لتحديد العملة واسم الشركة
-  await loadSettings();
+  // تحميل الإعدادات والمنتجات بالتوازي الفوري (بدون أي انتظار متسلسل!)
+  const settingsPromise = loadSettings();
 
-  // تحميل بيانات الواجهة المطلوبة أولاً وبأسرع وقت بحسب الصفحة
   // معالجة فتح صنف مباشر عبر الرابط: /product/:id أو /products/:id
   if (initialSection === 'product' || initialSection === 'products') {
     enterPublicViewMode();
     actuallySwitchTab('catalog', false);
-    await loadProducts();
+    const productsPromise = loadProducts({ immediate: true });
+    await Promise.allSettled([settingsPromise, productsPromise]);
     updateCatalogViewModeUI();
     if (initialEntityId) {
       const targetProd = (state.products || []).find(p =>
@@ -1401,59 +1491,83 @@ async function initApp() {
         showToast('لم يتم العثور على الصنف المطلوب', 'warning');
       }
     }
-    Promise.allSettled([loadInvoices(), loadReceipts(), loadCustomers(), loadDashboard()]).catch(() => {});
+    if (window.currentUser) hydrateAllPermittedDataInParallel();
   } else if (initialTab === 'customers') {
     if (initialEntityId) enterPublicViewMode();
     actuallySwitchTab('customers', false);
-    await loadCustomers();
-    renderCustomerTab();
-    if (initialEntityId) {
-      setTimeout(() => openCustomerStatementModal(initialEntityId), 150);
+    const productsPromise = loadProducts({ immediate: true });
+    if (window.currentUser || initialEntityId) {
+      await Promise.allSettled([settingsPromise, loadCustomers(), productsPromise]);
+      renderCustomerTab();
+      if (initialEntityId) {
+        setTimeout(() => openCustomerStatementModal(initialEntityId), 150);
+      }
+      if (window.currentUser) hydrateAllPermittedDataInParallel();
+    } else {
+      await Promise.allSettled([settingsPromise, productsPromise]);
     }
-    Promise.allSettled([loadProducts(), loadInvoices(), loadReceipts(), loadDashboard()]).catch(() => {});
   } else if (initialTab === 'invoices-list') {
     if (initialEntityId) enterPublicViewMode();
     actuallySwitchTab('invoices-list', false);
-    await loadInvoices();
-    if (initialEntityId) {
-      setTimeout(() => openInvoiceViewModalById(initialEntityId), 150);
+    const productsPromise = loadProducts({ immediate: true });
+    if (window.currentUser || initialEntityId) {
+      await Promise.allSettled([settingsPromise, loadInvoices(), productsPromise]);
+      if (initialEntityId) {
+        setTimeout(() => openInvoiceViewModalById(initialEntityId), 150);
+      }
+      if (window.currentUser) hydrateAllPermittedDataInParallel();
+    } else {
+      await Promise.allSettled([settingsPromise, productsPromise]);
     }
-    Promise.allSettled([loadProducts(), loadCustomers(), loadReceipts(), loadDashboard()]).catch(() => {});
-  } else if (initialTab === 'receipts') {
-    actuallySwitchTab('invoices-list', false);
-    await loadInvoices();
-    Promise.allSettled([loadProducts(), loadCustomers(), loadReceipts(), loadDashboard()]).catch(() => {});
   } else if (initialTab === 'receipts') {
     actuallySwitchTab('receipts', false);
-    await loadReceipts();
-    Promise.allSettled([loadProducts(), loadInvoices(), loadCustomers(), loadDashboard()]).catch(() => {});
+    const productsPromise = loadProducts({ immediate: true });
+    if (window.currentUser) {
+      await Promise.allSettled([settingsPromise, loadReceipts(), productsPromise]);
+      hydrateAllPermittedDataInParallel();
+    } else {
+      await Promise.allSettled([settingsPromise, productsPromise]);
+    }
   } else if (initialTab === 'settings') {
     actuallySwitchTab('settings', false);
-    Promise.allSettled([loadProducts(), loadInvoices(), loadReceipts(), loadCustomers()]).catch(() => {});
+    await Promise.allSettled([settingsPromise, loadProducts({ immediate: true })]);
+    if (window.currentUser) hydrateAllPermittedDataInParallel();
   } else if (initialTab === 'inventory') {
     actuallySwitchTab('inventory', false);
-    await loadProducts();
+    await Promise.allSettled([settingsPromise, loadProducts({ immediate: true })]);
     renderInventoryList();
-    Promise.allSettled([loadInvoices(), loadReceipts(), loadCustomers(), loadDashboard()]).catch(() => {});
+    if (window.currentUser) hydrateAllPermittedDataInParallel();
   } else if (initialTab === 'home') {
     actuallySwitchTab('home', false);
-    await loadDashboard();
-    Promise.allSettled([loadProducts(), loadInvoices(), loadReceipts(), loadCustomers()]).catch(() => {});
+    const productsPromise = loadProducts({ immediate: true });
+    if (window.currentUser) {
+      await Promise.allSettled([settingsPromise, loadDashboard(), productsPromise]);
+      hydrateAllPermittedDataInParallel();
+    } else {
+      await Promise.allSettled([settingsPromise, productsPromise]);
+    }
   } else if (initialTab === 'dashboard') {
     actuallySwitchTab('dashboard', false);
-    await loadDashboard();
-    Promise.allSettled([loadProducts(), loadInvoices(), loadReceipts(), loadCustomers()]).catch(() => {});
+    const productsPromise = loadProducts({ immediate: true });
+    if (window.currentUser) {
+      await Promise.allSettled([settingsPromise, loadDashboard(), productsPromise]);
+      hydrateAllPermittedDataInParallel();
+    } else {
+      await Promise.allSettled([settingsPromise, productsPromise]);
+    }
   } else if (initialTab === 'store-manager') {
     actuallySwitchTab('store-manager', false);
-    await loadAdminStoreManager();
+    const productsPromise = loadProducts({ immediate: true });
+    if (window.currentUser) {
+      await Promise.allSettled([settingsPromise, loadAdminStoreManager(), productsPromise]);
+    } else {
+      await Promise.allSettled([settingsPromise, productsPromise]);
+    }
     if (initialSubTab) {
       setTimeout(() => switchStoreSubtab(initialSubTab, false), 100);
     }
-    // تحميل المنتجات فقط (مطلوبة لتخصيص أسماء وأقسام المتجر) - دون تحميل أي فواتير أو ديون أو بيانات محاسبية
-    loadProducts().catch(() => {});
   } else {
-    // الكتالوج أو المبيعات الافتراضية
-    await loadProducts();
+    // الكتالوج أو المبيعات الافتراضية — تحميل الإعدادات والمنتجات بالتوازي الفوري!
     updateCatalogViewModeUI();
     if (initialTab && initialTab !== 'catalog') {
       actuallySwitchTab(initialTab, false);
@@ -1462,7 +1576,8 @@ async function initApp() {
       window.history.replaceState({ tabId: 'catalog', page: cleanPath }, PAGE_TITLES['catalog'], cleanPath);
       document.title = PAGE_TITLES['catalog'];
     }
-    Promise.allSettled([loadInvoices(), loadReceipts(), loadCustomers(), loadDashboard()]).catch(() => {});
+    await Promise.allSettled([settingsPromise, loadProducts({ immediate: true })]);
+    if (window.currentUser) hydrateAllPermittedDataInParallel();
   }
 }
 
@@ -1671,10 +1786,17 @@ function actuallySwitchTab(tabId, updateUrl = true) {
   } else if (tabId === 'home' || tabId === 'dashboard') {
     loadDashboard();
   } else if (tabId === 'catalog') {
-    loadProducts().then(() => {
+    if (Array.isArray(state.products) && state.products.length > 0) {
       renderBrandsRibbon('catalog');
-      renderCatalog();
-    });
+      renderCatalog(true);
+    }
+    const isFresh = state._productsLoaded && state._productsLoadedAuth && (Date.now() - (state._productsLoadedAt || 0) < 60000);
+    if (!isFresh) {
+      loadProducts({ immediate: true }).then(() => {
+        renderBrandsRibbon('catalog');
+        renderCatalog(true);
+      });
+    }
   } else if (tabId === 'create-invoice') {
     updateInvoiceDropdown();
     setInvoiceType(state.invoiceType || 'sales');
@@ -1686,10 +1808,17 @@ function actuallySwitchTab(tabId, updateUrl = true) {
   } else if (tabId === 'customers') {
     loadCustomers().then(() => renderCustomerTab());
   } else if (tabId === 'inventory') {
-    loadProducts().then(() => {
+    if (Array.isArray(state.products) && state.products.length > 0) {
       renderBrandsRibbon('inventory');
       renderInventoryList();
-    });
+    }
+    const isFresh = state._productsLoaded && state._productsLoadedAuth && (Date.now() - (state._productsLoadedAt || 0) < 60000);
+    if (!isFresh) {
+      loadProducts({ immediate: true }).then(() => {
+        renderBrandsRibbon('inventory');
+        renderInventoryList();
+      });
+    }
     const lastEmp = localStorage.getItem('last_employee_name');
     const auditEmp = document.getElementById('invAuditEmployeeName');
     if (lastEmp && auditEmp && !auditEmp.value) auditEmp.value = lastEmp;
@@ -1758,18 +1887,26 @@ function updateDateTimeDisplay() {
 // -------------------------------------------------------------
 // إدارة الإعدادات والربط
 // -------------------------------------------------------------
+let _loadSettingsPromise = null;
 async function loadSettings(force = false) {
-  try {
-    const res = await fetch('/api/settings' + (force ? '?force=1' : ''), { cache: 'no-store' });
-    const data = await res.json();
-    if (data.success && data.settings) {
-      state.settings = data.settings;
-      state._telegramTokenLoaded = Boolean(data.settings.telegramBotToken);
-      applySettingsToUI();
+  if (!force && _loadSettingsPromise) return _loadSettingsPromise;
+  _loadSettingsPromise = (async () => {
+    try {
+      const res = await fetch('/api/settings' + (force ? '?force=1' : ''), { cache: 'no-store' });
+      const data = await res.json();
+      if (data.success && data.settings) {
+        state.settings = data.settings;
+        state._telegramTokenLoaded = Boolean(data.settings.telegramBotToken);
+        if (window.currentUser) state._settingsLoadedAuth = true;
+        applySettingsToUI();
+      }
+    } catch (err) {
+      console.error('فشل جلب الإعدادات:', err);
+    } finally {
+      _loadSettingsPromise = null;
     }
-  } catch (err) {
-    console.error('فشل جلب الإعدادات:', err);
-  }
+  })();
+  return _loadSettingsPromise;
 }
 
 function applySettingsToUI() {
@@ -2096,7 +2233,13 @@ function restoreFromExistingBackup(filename) {
 // -------------------------------------------------------------
 // إدارة المنتجات والكتالوج
 // -------------------------------------------------------------
-async function loadProducts() {
+let _loadProductsPromise = null;
+let _loadProductsReqSeq = 0;
+async function loadProducts(opts = {}) {
+  const force = Boolean(opts && opts.force);
+  const immediate = opts && opts.immediate !== undefined ? Boolean(opts.immediate) : true;
+  if (!force && _loadProductsPromise) return _loadProductsPromise;
+
   const catalogEl = document.getElementById('productsGridContainer');
   if (catalogEl && (!state.products || state.products.length === 0) && !catalogEl.querySelector('.adm-skeleton-grid')) {
     catalogEl.innerHTML = `<div class="adm-skeleton-grid">${
@@ -2110,32 +2253,53 @@ async function loadProducts() {
       `).join('')
     }</div>`;
   }
-  try {
-    const res = await fetch('/api/products', { cache: 'no-store' });
-    const data = await res.json();
-    if (data.success) {
-      state.products = (data.products || []).filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
-      // تسريع فوري للبحث: تجهيز نص الفهرسة لكل منتج مسبقاً (Instant Indexing)
-      for (let i = 0; i < state.products.length; i++) {
-        const p = state.products[i];
-        const raw = (p.name + ' ' + (p.code || '') + ' ' + (p.brand || '') + ' ' + (p.brandAr || '') + ' ' + (p.category || '') + ' ' + (p.mainCategory || '')).toLowerCase();
-        p._searchBlob = raw;
-        p._searchBlobNorm = typeof normalizeArabic === 'function' ? normalizeArabic(raw) : raw;
+
+  const reqSeq = ++_loadProductsReqSeq;
+  const runPromise = (async () => {
+    try {
+      const res = await fetch('/api/products', { cache: 'no-store' });
+      const data = await res.json();
+      if (data.success && reqSeq === _loadProductsReqSeq) {
+        const products = (data.products || []).filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))));
+        // تسريع فوري للبحث: تجهيز نص الفهرسة لكل منتج مسبقاً (Instant Indexing)
+        for (let i = 0; i < products.length; i++) {
+          const p = products[i];
+          const raw = (p.name + ' ' + (p.code || '') + ' ' + (p.brand || '') + ' ' + (p.brandAr || '') + ' ' + (p.category || '') + ' ' + (p.mainCategory || '')).toLowerCase();
+          p._searchBlob = raw;
+          p._searchBlobNorm = typeof normalizeArabic === 'function' ? normalizeArabic(raw) : raw;
+        }
+        state.products = products;
+        state._productsLoaded = true;
+        state._productsLoadedAt = Date.now();
+        state._productsLoadedAuth = data.authenticated !== undefined ? Boolean(data.authenticated) : Boolean(window.currentUser);
+        state._productsCostVisible = data.costVisible !== undefined
+          ? Boolean(data.costVisible)
+          : products.some(p => p.costPrice !== undefined);
+        state._productsStockVisible = data.stockVisible !== undefined
+          ? Boolean(data.stockVisible)
+          : products.some(p => p.stock !== undefined);
+
+        renderBrandsRibbon('catalog');
+        const isInvActive = document.getElementById('tab-inventory')?.classList.contains('active');
+        if (isInvActive) {
+          renderBrandsRibbon('inventory');
+        }
+        renderCatalog(immediate);
+        updateCategoryChips();
+        updateInvoiceDropdown();
+        populateSystemBrandsDatalist();
+        if (typeof window.updateTodaySummary === 'function') window.updateTodaySummary();
       }
-      renderBrandsRibbon('catalog');
-      const isInvActive = document.getElementById('tab-inventory')?.classList.contains('active');
-      if (isInvActive) {
-        renderBrandsRibbon('inventory');
+    } catch (err) {
+      console.error('فشل تحميل المنتجات:', err);
+    } finally {
+      if (_loadProductsPromise === runPromise) {
+        _loadProductsPromise = null;
       }
-      renderCatalog();
-      updateCategoryChips();
-      updateInvoiceDropdown();
-      populateSystemBrandsDatalist();
-      if (typeof window.updateTodaySummary === 'function') window.updateTodaySummary();
     }
-  } catch (err) {
-    console.error('فشل تحميل المنتجات:', err);
-  }
+  })();
+  _loadProductsPromise = runPromise;
+  return runPromise;
 }
 
 // -------------------------------------------------------------
@@ -2930,10 +3094,17 @@ function setupSearchListeners() {
 
 }
 
-// debounce helper فائق الأداء للكتالوج
+// debounce helper فائق الأداء للكتالوج (مع دعم العرض الفوري 0ms عند التحميل الأولي وتحديث الصلاحيات)
 let _renderCatalogTimer = null;
-function renderCatalog() {
-  if (_renderCatalogTimer) clearTimeout(_renderCatalogTimer);
+function renderCatalog(immediate = false) {
+  if (_renderCatalogTimer) {
+    clearTimeout(_renderCatalogTimer);
+    _renderCatalogTimer = null;
+  }
+  if (immediate === true) {
+    _doRenderCatalog();
+    return;
+  }
   _renderCatalogTimer = setTimeout(_doRenderCatalog, 160);
 }
 
@@ -3121,9 +3292,20 @@ function _doRenderCatalog() {
     `;
   }
 
+  // صلاحيات عرض الكمية ورأس المال مطابقة لحجب الخادم (تمنع إخفاء الكمية أثناء انتظار فحص الجلسة)
+  const _hasAuthUser = Boolean(window.currentUser);
+  const canSeeStock = _hasAuthUser
+    ? (!window.PermissionGuard || window.PermissionGuard.canAny(['products.view_stock', 'inventory.view_quantities'], window.currentUser))
+    : Boolean(state._productsStockVisible !== false);
+  const canSeeCost = _hasAuthUser
+    ? (!window.PermissionGuard || window.PermissionGuard.can('products.view_cost', window.currentUser))
+    : Boolean(state._productsCostVisible);
+
   // نمط الجدول المضغوط (Table View Mode)
   if (viewMode === 'table') {
     const rowsHtml = pageProducts.map(prod => {
+      const hasCostVal = prod.costPrice !== undefined && prod.costPrice !== null;
+      const hasStockVal = prod.stock !== undefined && prod.stock !== null;
       const cost = parseFloat(prod.costPrice) || 0;
       const sell = parseFloat(prod.sellPrice) || 0;
       const profit = sell - cost;
@@ -3131,7 +3313,7 @@ function _doRenderCatalog() {
       const cartItem = state.cart.find(item => item.productId === prod.id);
       const inCartQty = cartItem ? cartItem.quantity : 0;
       const currentStock = Math.max(0, parseInt(prod.stock) || 0);
-      const isZeroStock = currentStock === 0;
+      const isZeroStock = hasStockVal && currentStock === 0;
       const stockCls = isZeroStock ? 'zero' : (currentStock < 3 ? 'low' : 'ok');
       const imageUrl = prod.image || DEFAULT_PRODUCT_IMG;
       return `
@@ -3142,15 +3324,15 @@ function _doRenderCatalog() {
             <div class="catalog-table-name">${escapeHtml(prod.name)}</div>
             <div class="catalog-table-sub">${escapeHtml(prod.category || 'عام')}${prod.brand && prod.brand !== 'أخرى' ? ' • ' + escapeHtml(prod.brand) : ''}</div>
           </td>
-          <td><span class="catalog-table-stock ${stockCls}">${isZeroStock ? 'نفد (0)' : currentStock}</span></td>
-          <td onclick="toggleCostPrice(event, '${prod.id}')" style="white-space:nowrap;">
-            <span class="cost-hidden-hint" id="costHint_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 إظهار</span>
-            <span class="cost-val" id="costVal_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'inline-flex' : 'none'};">${cost.toLocaleString('en-US')} ${currency}</span>
-          </td>
+          ${canSeeStock ? `<td>${hasStockVal ? `<span class="catalog-table-stock ${stockCls}">${isZeroStock ? 'نفد (0)' : currentStock}</span>` : '—'}</td>` : ''}
+          ${canSeeCost ? `<td onclick="toggleCostPrice(event, '${prod.id}')" style="white-space:nowrap;">
+            ${hasCostVal ? `<span class="cost-hidden-hint" id="costHint_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'none' : 'inline-block'};">🔒 إظهار</span>
+            <span class="cost-val" id="costVal_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'inline-flex' : 'none'};">${cost.toLocaleString('en-US')} ${currency}</span>` : '—'}
+          </td>` : ''}
           <td><span class="catalog-table-price">${sell.toLocaleString('en-US')} ${currency}</span></td>
-          <td style="white-space:nowrap;">
-            <div id="profitRow_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'flex' : 'none'}; color:var(--adm-success-text); font-weight:800; font-size:0.8rem;">+${profit.toLocaleString('en-US')} (${profitMargin}%)</div>
-          </td>
+          ${canSeeCost ? `<td style="white-space:nowrap;">
+            ${hasCostVal ? `<div id="profitRow_${prod.id}" style="display:${_allCatalogCapitalVisible ? 'flex' : 'none'}; color:var(--adm-success-text); font-weight:800; font-size:0.8rem;">+${profit.toLocaleString('en-US')} (${profitMargin}%)</div>` : '—'}
+          </td>` : ''}
           <td onclick="event.stopPropagation()" style="white-space:nowrap;">
             <div style="display:inline-flex; align-items:center; gap:0.35rem;">
               ${inCartQty > 0 ? `
@@ -3175,10 +3357,10 @@ function _doRenderCatalog() {
               <th>الصورة</th>
               <th>الكود</th>
               <th>اسم الصنف</th>
-              <th>المخزون</th>
-              <th>رأس المال</th>
+              ${canSeeStock ? '<th>المخزون</th>' : ''}
+              ${canSeeCost ? '<th>رأس المال</th>' : ''}
               <th>سعر البيع</th>
-              <th>الربح</th>
+              ${canSeeCost ? '<th>الربح</th>' : ''}
               <th>إجراء</th>
             </tr>
           </thead>
@@ -3191,8 +3373,9 @@ function _doRenderCatalog() {
   }
 
   let zeroDividerAdded = false;
-  const canSeeStock = !window.PermissionGuard || window.PermissionGuard.can('products.view_stock');
   let cardsHtml = pageProducts.map(prod => {
+    const hasCostVal = prod.costPrice !== undefined && prod.costPrice !== null;
+    const hasStockVal = prod.stock !== undefined && prod.stock !== null;
     const cost = parseFloat(prod.costPrice) || 0;
     const sell = parseFloat(prod.sellPrice) || 0;
     const profit = sell - cost;
@@ -3202,8 +3385,8 @@ function _doRenderCatalog() {
     const inCartQty = cartItem ? cartItem.quantity : 0;
 
     const currentStock = Math.max(0, parseInt(prod.stock) || 0);
-    const isZeroStock = currentStock === 0;
-    const isLowStock = !isZeroStock && currentStock < 3;
+    const isZeroStock = hasStockVal && currentStock === 0;
+    const isLowStock = hasStockVal && !isZeroStock && currentStock < 3;
     const imageUrl = prod.image || DEFAULT_PRODUCT_IMG;
     const stockStateClass = isZeroStock ? 'is-zero' : (isLowStock ? 'is-low' : 'is-ok');
     const stockLabelText = isZeroStock ? 'نفد (0)' : (isLowStock ? `منخفض: ${currentStock}` : `الكمية: ${currentStock}`);
@@ -3230,7 +3413,7 @@ function _doRenderCatalog() {
           <span class="product-category-tag">${escapeHtml(prod.category || 'عام')}</span>
           ${prod.brand && prod.brand !== 'أخرى' ? `<span class="product-brand-tag">🏷️ ${escapeHtml(prod.brand)}</span>` : ''}
           ${(Array.isArray(prod.images) && prod.images.length > 1) ? `<span class="product-photos-count-tag">📷 ${prod.images.length}</span>` : ''}
-          ${canSeeStock ? `<span class="product-stock-tag ${isZeroStock ? 'zero-stock-badge' : (isLowStock ? 'low-stock-badge' : 'in-stock-badge')}">${isZeroStock ? 'نفد (0)' : `المتوفر: ${currentStock}`}</span>` : ''}
+          ${(canSeeStock && hasStockVal) ? `<span class="product-stock-tag ${isZeroStock ? 'zero-stock-badge' : (isLowStock ? 'low-stock-badge' : 'in-stock-badge')}">${isZeroStock ? 'نفد (0)' : `المتوفر: ${currentStock}`}</span>` : ''}
           ${isZeroStock ? `<div class="zero-stock-overlay-badge"><span>نفد من المخزون</span></div>` : ''}
           <div class="product-img-preview-overlay">
             <span>👁️</span>
@@ -3241,13 +3424,14 @@ function _doRenderCatalog() {
         <div class="product-content">
           <div class="product-code-row">
             <span class="product-code">${escapeHtml(prod.code || 'بدون كود')}</span>
-            ${canSeeStock ? `<span class="product-inline-qty ${stockStateClass}" title="الكمية المتوفرة في المخزون">📦 ${stockLabelText}</span>` : ''}
+            ${(canSeeStock && hasStockVal) ? `<span class="product-inline-qty ${stockStateClass}" title="الكمية المتوفرة في المخزون">📦 ${stockLabelText}</span>` : ''}
           </div>
           <h3 class="product-title" title="${escapeHtml(prod.name)}">${escapeHtml(prod.name)}</h3>
 
           <!-- مصفوفة الأسعار الشفافة للموظفين (متوافقة 100% مع كل الثيمات) -->
           <div class="employee-pricing-box">
-            <div class="price-row prod-cost-field" onclick="toggleCostPrice(event, '${prod.id}')" title="انقر لإظهار أو إخفاء سعر رأس المال لهذا الصنف">
+            ${(canSeeCost && hasCostVal) ? `
+            <div class="price-row prod-cost-field" data-sensitive="cost" onclick="toggleCostPrice(event, '${prod.id}')" title="انقر لإظهار أو إخفاء سعر رأس المال لهذا الصنف">
               <span class="price-label">
                 <span>💰</span>
                 <span>رأس المال:</span>
@@ -3260,14 +3444,17 @@ function _doRenderCatalog() {
                 </span>
               </div>
             </div>
+            ` : ''}
             <div class="price-row">
               <span class="price-label">🏷️ سعر البيع:</span>
               <span class="price-val sell-val">${sell.toLocaleString('en-US')} ${currency}</span>
             </div>
-            <div class="price-row col-profit" id="profitRow_${prod.id}" style="display: ${_allCatalogCapitalVisible ? 'flex' : 'none'};">
+            ${(canSeeCost && hasCostVal) ? `
+            <div class="price-row col-profit" data-sensitive="profit" id="profitRow_${prod.id}" style="display: ${_allCatalogCapitalVisible ? 'flex' : 'none'};">
               <span class="price-label">🟢 الربح:</span>
               <span class="price-val profit-val">+${profit.toLocaleString('en-US')} ${currency} (${profitMargin}%)</span>
             </div>
+            ` : ''}
           </div>
 
           <div class="product-actions" style="display: flex; gap: 0.35rem; flex-wrap: nowrap; align-items: center;" onclick="event.stopPropagation()">
@@ -4924,18 +5111,27 @@ async function submitInvoice(isQuotation) {
 // -------------------------------------------------------------
 // أرشيف وسجل الفواتير
 // -------------------------------------------------------------
+let _loadInvoicesPromise = null;
 async function loadInvoices() {
+  if (_loadInvoicesPromise) return _loadInvoicesPromise;
   window._latestInvoiceMap = null; // inv-invalidate
+  _loadInvoicesPromise = (async () => {
     try {
-    const res = await fetch('/api/invoices');
-    const data = await res.json();
-    if (data.success) {
-      state.invoices = data.invoices || [];
-      renderInvoicesTable();
+      const res = await fetch('/api/invoices');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        state.invoices = data.invoices || [];
+        state._invoicesLoaded = true;
+        renderInvoicesTable();
+      }
+    } catch (err) {
+      console.error('فشل جلب الفواتير:', err);
+    } finally {
+      _loadInvoicesPromise = null;
     }
-  } catch (err) {
-    console.error('فشل جلب الفواتير:', err);
-  }
+  })();
+  return _loadInvoicesPromise;
 }
 
 function isSalesInvoiceRecord(inv) {
@@ -5469,10 +5665,12 @@ async function loadDashboard() {
     }
 
     const res = await fetch(url);
+    if (!res.ok) return;
     const data = await res.json();
     if (data.success && data.stats) {
       const stats = data.stats;
       state.lastDashboardStats = stats;
+      state._dashboardLoaded = true;
       if (typeof window.renderHomeDashboard === 'function') {
         try { window.renderHomeDashboard(stats); } catch (e) { console.error('renderHomeDashboard error:', e); }
       }
@@ -6085,18 +6283,27 @@ async function resendCurrentReceiptPdfTelegram() {
   }
 }
 
+let _loadReceiptsPromise = null;
 async function loadReceipts() {
+  if (_loadReceiptsPromise) return _loadReceiptsPromise;
   window._latestReceiptMap = null; // rcp-invalidate
+  _loadReceiptsPromise = (async () => {
     try {
-    const res = await fetch('/api/receipts');
-    const data = await res.json();
-    if (data.success) {
-      state.receipts = data.receipts || [];
-      renderReceiptsTable();
+      const res = await fetch('/api/receipts');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        state.receipts = data.receipts || [];
+        state._receiptsLoaded = true;
+        renderReceiptsTable();
+      }
+    } catch (err) {
+      console.error('فشل جلب سندات القبض:', err);
+    } finally {
+      _loadReceiptsPromise = null;
     }
-  } catch (err) {
-    console.error('فشل جلب سندات القبض:', err);
-  }
+  })();
+  return _loadReceiptsPromise;
 }
 
 let _rcpSearchDebTimer = null;
@@ -7254,86 +7461,97 @@ function openAddProductModalForInvoice() {
 // ============================================================
 // إدارة ديون وأرصدة الزبائن والموردين (Dedicated Customers & Suppliers System)
 // ============================================================
+let _loadCustomersPromise = null;
 async function loadCustomers() {
-  try {
-    const fetchOpts = { cache: 'no-store' };
-    const [resCust, resSupp] = await Promise.all([
-      fetch('/api/customers', fetchOpts),
-      fetch('/api/suppliers', fetchOpts)
-    ]);
-    let dataCust = resCust.ok ? await resCust.json() : { customers: [] };
-    let dataSupp = resSupp.ok ? await resSupp.json() : { suppliers: [] };
+  if (_loadCustomersPromise) return _loadCustomersPromise;
+  _loadCustomersPromise = (async () => {
+    try {
+      const fetchOpts = { cache: 'no-store' };
+      const canCust = !window.currentUser || _canLoadPerm(['customers.view', 'invoices.create', 'receipts.create', 'dashboard.view']);
+      const canSupp = !window.currentUser || _canLoadPerm(['suppliers.view', 'customers.view']);
+      const [resCust, resSupp] = await Promise.all([
+        canCust ? fetch('/api/customers', fetchOpts) : Promise.resolve(null),
+        canSupp ? fetch('/api/suppliers', fetchOpts) : Promise.resolve(null)
+      ]);
+      const custAuthDenied = resCust && (resCust.status === 401 || resCust.status === 403);
+      const suppAuthDenied = resSupp && (resSupp.status === 401 || resSupp.status === 403);
+      let dataCust = (resCust && resCust.ok) ? await resCust.json() : { customers: [] };
+      let dataSupp = (resSupp && resSupp.ok) ? await resSupp.json() : { suppliers: [] };
 
-    let rawCustomersArr = Array.isArray(dataCust.customers) ? dataCust.customers : [];
-    let rawSuppliersArr = Array.isArray(dataSupp.suppliers) ? dataSupp.suppliers : [];
+      let rawCustomersArr = Array.isArray(dataCust.customers) ? dataCust.customers : [];
+      let rawSuppliersArr = Array.isArray(dataSupp.suppliers) ? dataSupp.suppliers : [];
 
-    // حماية ضد رجوع مصفوفة فارغة مؤقتة من الخادم السحابي عند التشغيل البارد
-    if ((rawCustomersArr.length === 0 && rawSuppliersArr.length === 0) || !resCust.ok || !resSupp.ok) {
-      try {
-        const retryRes = await fetch('/api/customers?includeSuppliers=true&force=1', fetchOpts);
-        if (retryRes.ok) {
-          const retryData = await retryRes.json();
-          const allAccounts = Array.isArray(retryData.customers) ? retryData.customers : [];
-          if (allAccounts.length > 0) {
-            rawCustomersArr = allAccounts.filter(a => !a.isSupplier && a.accountType !== 'supplier');
-            rawSuppliersArr = allAccounts.filter(a => a.isSupplier || a.accountType === 'supplier');
+      // حماية ضد رجوع مصفوفة فارغة مؤقتة من الخادم السحابي عند التشغيل البارد (دون إعادة المحاولة عند المنع 401/403)
+      if (!custAuthDenied && !suppAuthDenied && canCust && rawCustomersArr.length === 0 && rawSuppliersArr.length === 0) {
+        try {
+          const retryRes = await fetch('/api/customers?includeSuppliers=true&force=1', fetchOpts);
+          if (retryRes.ok) {
+            const retryData = await retryRes.json();
+            const allAccounts = Array.isArray(retryData.customers) ? retryData.customers : [];
+            if (allAccounts.length > 0) {
+              rawCustomersArr = allAccounts.filter(a => !a.isSupplier && a.accountType !== 'supplier');
+              rawSuppliersArr = allAccounts.filter(a => a.isSupplier || a.accountType === 'supplier');
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+
+      const customersList = rawCustomersArr.map(c => {
+        // shamelBalance: الرصيد النهائي من الشامل — لا يتأثر بالسندات/الفواتير المحلية
+        // إن لم يكن موجوداً (سجلات قديمة قبل المزامنة) نستخدم balance كبديل مؤقت
+        const displayBal = c.shamelBalance !== undefined ? parseFloat(c.shamelBalance) || 0 : parseFloat(c.balance) || 0;
+        return {
+          ...c,
+          balance: displayBal,
+          shamelBalance: displayBal,
+          accountType: 'customer',
+          isSupplier: false,
+          systemNumber: c.systemNumber || c.shamelCode || ''
+        };
+      });
+
+      const suppliersList = rawSuppliersArr.map(s => {
+        // shamelBalance: الرصيد النهائي من الشامل — هذا هو ما يُعرَض في الجدول
+        const displayBal = s.shamelBalance !== undefined ? parseFloat(s.shamelBalance) || 0 : parseFloat(s.balance) || 0;
+        return {
+          id: s.id,
+          systemNumber: s.shamelCode || s.systemNumber || '',
+          shamelCode: s.shamelCode,
+          name: s.name,
+          phone: s.phone || s.mobile || '',
+          balance: displayBal,
+          shamelBalance: displayBal,
+          notes: s.notes || (displayBal !== 0 ? `مستحق دائن للمورد بذمة المعرض: ${displayBal.toLocaleString('en-US')} شيكل` : 'حساب خالص'),
+          accountType: 'supplier',
+          isSupplier: true,
+          isStopped: Boolean(s.isStopped),
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+          syncedAt: s.syncedAt
+        };
+      });
+
+      state.rawCustomers = customersList;
+      state.rawSuppliers = suppliersList;
+      // دمج الزبائن والموردين معاً في سجل الحسابات الموحد
+      state.customers = [...customersList, ...suppliersList];
+      if (!custAuthDenied) state._customersLoaded = true;
+
+      updateCustomerDebtsBadge();
+      renderCustomerTab();
+    } catch (err) {
+      console.error('فشل جلب الزبائن والموردين:', err);
+      if (typeof showToast === 'function') {
+        showToast('تعذر جلب أرصدة الزبائن والموردين من الخادم، يرجى المحاولة مجدداً', 'warning');
+      }
+    } finally {
+      ['custTabTotalDebts', 'custTabCreditTotal', 'custTabNetBalance', 'custTabTotalCount'].forEach(id => {
+        document.getElementById(id)?.classList.remove('kpi-skeleton');
+      });
+      _loadCustomersPromise = null;
     }
-
-    const customersList = rawCustomersArr.map(c => {
-      // shamelBalance: الرصيد النهائي من الشامل — لا يتأثر بالسندات/الفواتير المحلية
-      // إن لم يكن موجوداً (سجلات قديمة قبل المزامنة) نستخدم balance كبديل مؤقت
-      const displayBal = c.shamelBalance !== undefined ? parseFloat(c.shamelBalance) || 0 : parseFloat(c.balance) || 0;
-      return {
-        ...c,
-        balance: displayBal,
-        shamelBalance: displayBal,
-        accountType: 'customer',
-        isSupplier: false,
-        systemNumber: c.systemNumber || c.shamelCode || ''
-      };
-    });
-
-    const suppliersList = rawSuppliersArr.map(s => {
-      // shamelBalance: الرصيد النهائي من الشامل — هذا هو ما يُعرَض في الجدول
-      const displayBal = s.shamelBalance !== undefined ? parseFloat(s.shamelBalance) || 0 : parseFloat(s.balance) || 0;
-      return {
-        id: s.id,
-        systemNumber: s.shamelCode || s.systemNumber || '',
-        shamelCode: s.shamelCode,
-        name: s.name,
-        phone: s.phone || s.mobile || '',
-        balance: displayBal,
-        shamelBalance: displayBal,
-        notes: s.notes || (displayBal !== 0 ? `مستحق دائن للمورد بذمة المعرض: ${displayBal.toLocaleString('en-US')} شيكل` : 'حساب خالص'),
-        accountType: 'supplier',
-        isSupplier: true,
-        isStopped: Boolean(s.isStopped),
-        createdAt: s.createdAt,
-        updatedAt: s.updatedAt,
-        syncedAt: s.syncedAt
-      };
-    });
-
-    state.rawCustomers = customersList;
-    state.rawSuppliers = suppliersList;
-    // دمج الزبائن والموردين معاً في سجل الحسابات الموحد
-    state.customers = [...customersList, ...suppliersList];
-
-    updateCustomerDebtsBadge();
-    renderCustomerTab();
-  } catch (err) {
-    console.error('فشل جلب الزبائن والموردين:', err);
-    if (typeof showToast === 'function') {
-      showToast('تعذر جلب أرصدة الزبائن والموردين من الخادم، يرجى المحاولة مجدداً', 'warning');
-    }
-  } finally {
-    ['custTabTotalDebts', 'custTabCreditTotal', 'custTabNetBalance', 'custTabTotalCount'].forEach(id => {
-      document.getElementById(id)?.classList.remove('kpi-skeleton');
-    });
-  }
+  })();
+  return _loadCustomersPromise;
 }
 
 function updateCustomerDebtsBadge() {
@@ -14529,6 +14747,7 @@ function startAdminOrdersPolling() {
   if (_ordersPollTimer) clearInterval(_ordersPollTimer);
   _ordersPollTimer = setInterval(async () => {
     try {
+      if (!window.currentUser || !_canLoadPerm(['store.orders_view', 'store.view'])) return;
       const res = await fetch('/api/admin/orders');
       if (!res.ok) return;
       const data = await res.json();

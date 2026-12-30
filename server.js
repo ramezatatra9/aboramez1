@@ -2431,35 +2431,51 @@ app.post('/api/admin/store/toggle-manual-show', requirePermission('store.config_
 // جلب جميع المنتجات النشطة واستبعاد الأصناف الملغية والمجمدة (مع دعم Pagination والاستعلام المباشر وتخفيف الوصف الطويل)
 app.get('/api/products', async (req, res) => {
   try {
-    const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
+    const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
+    const full = req.query.full === '1';
+
+    const productsPromise = (hasPaging && typeof dataStore.queryProductsPaginated === 'function')
+      ? dataStore.queryProductsPaginated({
+          page: req.query.page || 1,
+          limit: req.query.limit || 50,
+          search: req.query.search || req.query.q || '',
+          category: req.query.category || '',
+          brand: req.query.brand || '',
+          inStock: req.query.inStock === '1' || req.query.inStock === 'true',
+          full,
+          direct: req.query.direct === '1'
+        })
+      : (typeof dataStore.getProductsAsync === 'function'
+          ? dataStore.getProductsAsync()
+          : Promise.resolve(dataStore.getProducts()));
+
+    const [auth, rawResult] = await Promise.all([
+      authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false })),
+      productsPromise
+    ]);
+
     let callerPerms = ['products.view_price', 'products.view_stock'];
     if (auth.valid && auth.session) {
       const s = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync().catch(() => null) : dataStore.getSettings()) || {};
       const live = authSecurity.resolveFreshSessionPermissions(auth.session, s);
       callerPerms = live.disabled ? [] : live.permissions;
     }
+    const costVisible = rbacService.hasPermission(callerPerms, 'products.view_cost');
+    const stockVisible = rbacService.hasAnyPermission(callerPerms, ['products.view_stock', 'inventory.view_quantities']);
     const redactCost = (p) => permissionRedactor.redactProduct(p, callerPerms);
 
-    const hasPaging = req.query.page !== undefined || req.query.limit !== undefined;
-    const full = req.query.full === '1';
-
-    if (hasPaging && typeof dataStore.queryProductsPaginated === 'function') {
-      const result = await dataStore.queryProductsPaginated({
-        page: req.query.page || 1,
-        limit: req.query.limit || 50,
-        search: req.query.search || req.query.q || '',
-        category: req.query.category || '',
-        brand: req.query.brand || '',
-        inStock: req.query.inStock === '1' || req.query.inStock === 'true',
-        full,
-        direct: req.query.direct === '1'
+    if (hasPaging && rawResult && rawResult.items) {
+      return res.json({
+        success: true,
+        authenticated: Boolean(auth.valid),
+        costVisible,
+        stockVisible,
+        products: rawResult.items.map(redactCost),
+        pagination: rawResult.pagination
       });
-      return res.json({ success: true, products: result.items.map(redactCost), pagination: result.pagination });
     }
 
-    const allProducts = typeof dataStore.getProductsAsync === 'function'
-      ? await dataStore.getProductsAsync()
-      : dataStore.getProducts();
+    const allProducts = Array.isArray(rawResult) ? rawResult : [];
     const slimFn = typeof dataStore.slimProductForList === 'function'
       ? (p => dataStore.slimProductForList(p, { full }))
       : (p => p);
@@ -2467,7 +2483,14 @@ app.get('/api/products', async (req, res) => {
       .filter(p => !p.isSuspended && !(p.name && (p.name.includes('ملغي') || p.name.includes('مجمد'))))
       .map(slimFn)
       .map(redactCost);
-    res.json({ success: true, products, total: products.length });
+    res.json({
+      success: true,
+      authenticated: Boolean(auth.valid),
+      costVisible,
+      stockVisible,
+      products,
+      total: products.length
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -2719,21 +2742,32 @@ app.get('/api/products/search', requireAnyPermission(['catalog.view', 'products.
 // جلب تفاصيل منتج واحد بالكامل (بما في ذلك الوصف الكامل والصور)
 app.get('/api/products/:id', async (req, res) => {
   try {
-    const product = typeof dataStore.getProductByIdAsync === 'function'
-      ? await dataStore.getProductByIdAsync(req.params.id)
-      : dataStore.getProductById(req.params.id);
+    const productPromise = typeof dataStore.getProductByIdAsync === 'function'
+      ? dataStore.getProductByIdAsync(req.params.id)
+      : Promise.resolve(dataStore.getProductById(req.params.id));
+    const [product, auth] = await Promise.all([
+      productPromise,
+      authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }))
+    ]);
     if (!product) {
       return res.status(404).json({ success: false, error: 'المنتج غير موجود' });
     }
-    const auth = await authSecurity.resolveRequestAuth(req).catch(() => ({ valid: false }));
     let callerPerms = ['products.view_price', 'products.view_stock'];
     if (auth.valid && auth.session) {
       const s = (typeof dataStore.getSettingsAsync === 'function' ? await dataStore.getSettingsAsync().catch(() => null) : dataStore.getSettings()) || {};
       const live = authSecurity.resolveFreshSessionPermissions(auth.session, s);
       callerPerms = live.disabled ? [] : live.permissions;
     }
+    const costVisible = rbacService.hasPermission(callerPerms, 'products.view_cost');
+    const stockVisible = rbacService.hasAnyPermission(callerPerms, ['products.view_stock', 'inventory.view_quantities']);
     const safeProduct = permissionRedactor.redactProduct(product, callerPerms);
-    res.json({ success: true, product: safeProduct });
+    res.json({
+      success: true,
+      authenticated: Boolean(auth.valid),
+      costVisible,
+      stockVisible,
+      product: safeProduct
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -4223,7 +4257,7 @@ app.get('/api/settings', async (req, res) => {
     const settings = typeof dataStore.getSettingsAsync === 'function'
       ? await dataStore.getSettingsAsync(force)
       : dataStore.getSettings();
-    const auth = await authSecurity.resolveRequestAuth(req);
+    const auth = await authSecurity.resolveRequestAuth(req, settings);
     let canViewSettings = false;
     let callerPerms = null;
     if (auth.valid && auth.session) {

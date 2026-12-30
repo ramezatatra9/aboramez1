@@ -40,6 +40,40 @@ const _tableMode = {
 
 const _warnedFallback = {};
 const _mutexChains = new Map();
+const _inflightReads = new Map();
+const _readEpoch = { devices: 0, requests: 0, sessions: 0 };
+
+function bumpReadEpoch(key) {
+  if (Object.prototype.hasOwnProperty.call(_readEpoch, key)) {
+    _readEpoch[key] += 1;
+  }
+  const prefix = key + ':';
+  for (const k of _inflightReads.keys()) {
+    if (k === key || k.startsWith(prefix)) {
+      _inflightReads.delete(k);
+    }
+  }
+}
+
+/**
+ * Coalesces simultaneous identical reads strictly while the DB query is in flight.
+ * Never caches past completion (zero stale cache) and invalidates whenever a write starts/finishes.
+ */
+function coalesceRead(domain, cacheKey, fetcher) {
+  const epoch = _readEpoch[domain] || 0;
+  const fullKey = `${domain}:${epoch}:${cacheKey}`;
+  const existing = _inflightReads.get(fullKey);
+  if (existing) return existing;
+  const p = Promise.resolve()
+    .then(fetcher)
+    .finally(() => {
+      if (_inflightReads.get(fullKey) === p) {
+        _inflightReads.delete(fullKey);
+      }
+    });
+  _inflightReads.set(fullKey, p);
+  return p;
+}
 
 function getSb() {
   return supabaseClient.supabase;
@@ -74,8 +108,9 @@ function withTimeout(promise, ms = 7000) {
 }
 
 function runSerialized(key, fn) {
+  bumpReadEpoch(key);
   const prev = _mutexChains.get(key) || Promise.resolve();
-  const next = prev.then(fn, fn);
+  const next = prev.then(fn, fn).finally(() => bumpReadEpoch(key));
   _mutexChains.set(key, next.catch(() => {}));
   return next;
 }
@@ -83,6 +118,7 @@ function runSerialized(key, fn) {
 function resetModeCache() {
   Object.keys(_tableMode).forEach(k => { _tableMode[k] = 'unknown'; });
   Object.keys(_warnedFallback).forEach(k => { delete _warnedFallback[k]; });
+  _inflightReads.clear();
 }
 
 // ── Fallback JSON-in-settings helpers (always fresh read + serialized write) ──
@@ -150,39 +186,44 @@ function normalizeDeviceRecord(d) {
 
 // ── Trusted Devices ──
 async function listDevices() {
-  const sb = getSb();
-  if (!sb) throw new Error('قاعدة البيانات غير متاحة للتحقق من الأجهزة');
-  if (_tableMode.devices !== 'fallback') {
-    const res = await withTimeout(sb.from(TABLES.devices).select('*').order('lastSeenAt', { ascending: false }), 6000);
-    if (isNormalizedTableReady(res)) {
-      if (res.error) throw new Error(`فشل قراءة الأجهزة: ${res.error.message}`);
-      _tableMode.devices = 'table';
-      return (res.data || []).map(normalizeDeviceRecord).filter(Boolean);
+  return coalesceRead('devices', 'all', async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة للتحقق من الأجهزة');
+    if (_tableMode.devices !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.devices).select('*').order('lastSeenAt', { ascending: false }), 6000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(`فشل قراءة الأجهزة: ${res.error.message}`);
+        _tableMode.devices = 'table';
+        return (res.data || []).map(normalizeDeviceRecord).filter(Boolean);
+      }
+      _tableMode.devices = 'fallback';
+      warnFallbackOnce('devices', TABLES.devices);
     }
-    _tableMode.devices = 'fallback';
-    warnFallbackOnce('devices', TABLES.devices);
-  }
-  const rows = await readSettingsArray(SETTINGS_KEYS.devices);
-  return rows.map(normalizeDeviceRecord).filter(Boolean);
+    const rows = await readSettingsArray(SETTINGS_KEYS.devices);
+    return rows.map(normalizeDeviceRecord).filter(Boolean);
+  });
 }
 
 async function getDeviceById(deviceId) {
   if (!deviceId) return null;
-  const sb = getSb();
-  if (!sb) throw new Error('قاعدة البيانات غير متاحة');
-  if (_tableMode.devices !== 'fallback') {
-    const res = await withTimeout(sb.from(TABLES.devices).select('*').eq('deviceId', String(deviceId)).maybeSingle(), 6000);
-    if (isNormalizedTableReady(res)) {
-      if (res.error) throw new Error(`فشل قراءة الجهاز: ${res.error.message}`);
-      _tableMode.devices = 'table';
-      return res.data ? normalizeDeviceRecord(res.data) : null;
+  const idStr = String(deviceId);
+  return coalesceRead('devices', `id:${idStr}`, async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+    if (_tableMode.devices !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.devices).select('*').eq('deviceId', idStr).maybeSingle(), 6000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(`فشل قراءة الجهاز: ${res.error.message}`);
+        _tableMode.devices = 'table';
+        return res.data ? normalizeDeviceRecord(res.data) : null;
+      }
+      _tableMode.devices = 'fallback';
+      warnFallbackOnce('devices', TABLES.devices);
     }
-    _tableMode.devices = 'fallback';
-    warnFallbackOnce('devices', TABLES.devices);
-  }
-  const rows = await readSettingsArray(SETTINGS_KEYS.devices);
-  const found = rows.find(d => d && (d.deviceId === String(deviceId) || d.id === String(deviceId)));
-  return found ? normalizeDeviceRecord(found) : null;
+    const rows = await readSettingsArray(SETTINGS_KEYS.devices);
+    const found = rows.find(d => d && (d.deviceId === idStr || d.id === idStr));
+    return found ? normalizeDeviceRecord(found) : null;
+  });
 }
 
 async function upsertDevice(device) {
@@ -285,20 +326,23 @@ async function listApprovalRequests() {
 
 async function getApprovalRequestById(requestId) {
   if (!requestId) return null;
-  const sb = getSb();
-  if (!sb) throw new Error('قاعدة البيانات غير متاحة');
-  if (_tableMode.requests !== 'fallback') {
-    const res = await withTimeout(sb.from(TABLES.requests).select('*').eq('requestId', String(requestId)).maybeSingle(), 6000);
-    if (isNormalizedTableReady(res)) {
-      if (res.error) throw new Error(`فشل قراءة طلب الموافقة: ${res.error.message}`);
-      _tableMode.requests = 'table';
-      return res.data || null;
+  const idStr = String(requestId);
+  return coalesceRead('requests', `id:${idStr}`, async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة');
+    if (_tableMode.requests !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.requests).select('*').eq('requestId', idStr).maybeSingle(), 6000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(`فشل قراءة طلب الموافقة: ${res.error.message}`);
+        _tableMode.requests = 'table';
+        return res.data || null;
+      }
+      _tableMode.requests = 'fallback';
+      warnFallbackOnce('requests', TABLES.requests);
     }
-    _tableMode.requests = 'fallback';
-    warnFallbackOnce('requests', TABLES.requests);
-  }
-  const all = await readSettingsArray(SETTINGS_KEYS.requests);
-  return all.find(r => r && r.requestId === String(requestId)) || null;
+    const all = await readSettingsArray(SETTINGS_KEYS.requests);
+    return all.find(r => r && r.requestId === idStr) || null;
+  });
 }
 
 async function upsertApprovalRequest(reqObj) {
@@ -421,20 +465,23 @@ async function listSessions() {
 
 async function getSessionByTokenHash(tokenHash) {
   if (!tokenHash) return null;
-  const sb = getSb();
-  if (!sb) throw new Error('قاعدة البيانات غير متاحة للتحقق من الجلسة');
-  if (_tableMode.sessions !== 'fallback') {
-    const res = await withTimeout(sb.from(TABLES.sessions).select('*').eq('tokenHash', String(tokenHash)).maybeSingle(), 6000);
-    if (isNormalizedTableReady(res)) {
-      if (res.error) throw new Error(`فشل قراءة الجلسة: ${res.error.message}`);
-      _tableMode.sessions = 'table';
-      return res.data || null;
+  const hashStr = String(tokenHash);
+  return coalesceRead('sessions', `hash:${hashStr}`, async () => {
+    const sb = getSb();
+    if (!sb) throw new Error('قاعدة البيانات غير متاحة للتحقق من الجلسة');
+    if (_tableMode.sessions !== 'fallback') {
+      const res = await withTimeout(sb.from(TABLES.sessions).select('*').eq('tokenHash', hashStr).maybeSingle(), 6000);
+      if (isNormalizedTableReady(res)) {
+        if (res.error) throw new Error(`فشل قراءة الجلسة: ${res.error.message}`);
+        _tableMode.sessions = 'table';
+        return res.data || null;
+      }
+      _tableMode.sessions = 'fallback';
+      warnFallbackOnce('sessions', TABLES.sessions);
     }
-    _tableMode.sessions = 'fallback';
-    warnFallbackOnce('sessions', TABLES.sessions);
-  }
-  const all = await readSettingsArray(SETTINGS_KEYS.sessions);
-  return all.find(s => s && (s.tokenHash === tokenHash || s.token === tokenHash)) || null;
+    const all = await readSettingsArray(SETTINGS_KEYS.sessions);
+    return all.find(s => s && (s.tokenHash === hashStr || s.token === hashStr)) || null;
+  });
 }
 
 async function saveSession(session) {
